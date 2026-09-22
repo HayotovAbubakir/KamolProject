@@ -1,0 +1,84 @@
+import { useEffect, useId, useRef, useState } from 'react'
+
+export default function SelectMenu({
+  value,
+  onChange,
+  options = [],
+  placeholder = '',
+  disabled = false,
+  className = '',
+  'aria-label': ariaLabel,
+}) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef(null)
+  const listId = useId()
+  const selected = options.find((item) => String(item.value) === String(value))
+  const label = selected?.label || placeholder || '—'
+
+  useEffect(() => {
+    if (!open) return undefined
+
+    const onPointer = (event) => {
+      if (!rootRef.current?.contains(event.target)) setOpen(false)
+    }
+    const onKey = (event) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+
+    document.addEventListener('pointerdown', onPointer)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onPointer)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  return (
+    <div
+      className={`select-menu ${open ? 'is-open' : ''} ${disabled ? 'is-disabled' : ''} ${className}`.trim()}
+      ref={rootRef}
+    >
+      <button
+        type="button"
+        className="select-menu-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-label={ariaLabel || label}
+        disabled={disabled}
+        onClick={() => {
+          if (!disabled) setOpen((current) => !current)
+        }}
+      >
+        <span>{label}</span>
+        <svg width="14" height="14" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+          <path d="m2.5 4.5 3.5 3 3.5-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      </button>
+
+      {open ? (
+        <div className="select-menu-panel" role="listbox" id={listId} aria-label={ariaLabel || label}>
+          {options.map((option) => {
+            const active = String(option.value) === String(value)
+            return (
+              <button
+                type="button"
+                key={String(option.value)}
+                role="option"
+                aria-selected={active}
+                className={active ? 'is-active' : ''}
+                onClick={() => {
+                  onChange(option.value)
+                  setOpen(false)
+                }}
+              >
+                <span>{option.label}</span>
+                {active ? <em>✓</em> : null}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
+    </div>
+  )
+}

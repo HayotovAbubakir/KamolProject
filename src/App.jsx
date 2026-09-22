@@ -1,0 +1,38 @@
+import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { AppProvider } from './context/AppProvider'
+import Layout from './components/Layout'
+import Home from './pages/Home'
+import About from './pages/About'
+import Projects from './pages/Projects'
+import Contact from './pages/Contact'
+import Cart from './pages/Cart'
+import Profile from './pages/Profile'
+import Saved from './pages/Saved'
+import Settings from './pages/Settings'
+import Notifications from './pages/Notifications'
+import Owner from './pages/Owner'
+import Messages from './pages/Messages'
+
+export default function App() {
+  return (
+    <AppProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route element={<Layout />}>
+            <Route index element={<Home />} />
+            <Route path="about" element={<About />} />
+            <Route path="projects" element={<Projects />} />
+            <Route path="contact" element={<Contact />} />
+            <Route path="cart" element={<Cart />} />
+            <Route path="profile" element={<Profile />} />
+            <Route path="saved" element={<Saved />} />
+            <Route path="settings" element={<Settings />} />
+            <Route path="notifications" element={<Notifications />} />
+            <Route path="owner" element={<Owner />} />
+            <Route path="messages" element={<Messages />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </AppProvider>
+  )
+}

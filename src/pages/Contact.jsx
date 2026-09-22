@@ -1,0 +1,146 @@
+import { useState } from 'react'
+import Reveal from '../components/Reveal'
+import { MAPS_EMBED_URL, MAPS_URL } from '../components/Footer'
+import { useApp } from '../context/useApp'
+import { getPageContent } from '../i18n/translations'
+
+export default function Contact() {
+  const { locale, submitContact, t } = useApp()
+  const copy = getPageContent(locale, 'contact')
+  const [form, setForm] = useState({ name: '', email: '', phone: '', message: '' })
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState(false)
+
+  const setField = (key) => (event) => {
+    setForm((prev) => ({ ...prev, [key]: event.target.value }))
+  }
+
+  const onSubmit = (e) => {
+    e.preventDefault()
+    const result = submitContact(form)
+    if (!result.ok) {
+      setSuccess(false)
+      setError(t('contact.error'))
+      return
+    }
+    setError('')
+    setSuccess(true)
+    setForm({ name: '', email: '', phone: '', message: '' })
+  }
+
+  return (
+    <div className="container page-hero">
+      <Reveal variant="blur">
+        <span className="section-kicker">{copy.kicker}</span>
+        <h1>{copy.title}</h1>
+        <p>{copy.intro}</p>
+      </Reveal>
+
+      <div className="contact-layout">
+        <Reveal variant="left" delay={1}>
+          <div className="contact-form-card">
+            <h2 className="section-title" style={{ fontSize: '1.8rem' }}>
+              {copy.formTitle}
+            </h2>
+            <p className="section-copy" style={{ marginTop: '0.6rem' }}>
+              {copy.formCopy}
+            </p>
+
+            <form className="contact-form" onSubmit={onSubmit}>
+              <div className="field">
+                <label htmlFor="contact-name">{copy.name}</label>
+                <input
+                  id="contact-name"
+                  name="name"
+                  type="text"
+                  value={form.name}
+                  onChange={setField('name')}
+                  placeholder={copy.namePlaceholder}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="contact-email">{copy.email}</label>
+                <input
+                  id="contact-email"
+                  name="email"
+                  type="email"
+                  value={form.email}
+                  onChange={setField('email')}
+                  placeholder="kamolprojectuz@gmail.com"
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="contact-phone">{copy.phone}</label>
+                <input
+                  id="contact-phone"
+                  name="phone"
+                  type="tel"
+                  value={form.phone}
+                  onChange={setField('phone')}
+                  placeholder="+998 91 201 71 74"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="contact-message">{copy.message}</label>
+                <textarea
+                  id="contact-message"
+                  name="message"
+                  value={form.message}
+                  onChange={setField('message')}
+                  placeholder={copy.messagePlaceholder}
+                  required
+                />
+              </div>
+              {error ? <p className="form-error">{error}</p> : null}
+              {success ? <p className="form-success">{t('contact.success')}</p> : null}
+              <button type="submit" className="btn btn-primary">
+                {copy.send}
+              </button>
+            </form>
+          </div>
+        </Reveal>
+
+        <div>
+          <Reveal variant="right" delay={1}>
+            <div className="contact-side-card">
+              <h3>{copy.info}</h3>
+              <p>
+                <a href="mailto:kamolprojectuz@gmail.com">kamolprojectuz@gmail.com</a>
+              </p>
+              <p>
+                <a href="tel:+998912017174">+998 91 201 71 74</a>
+              </p>
+              <p>
+                <a href="tel:+998993677174">+998 99 367 71 74</a>
+              </p>
+              <p>{copy.hours}</p>
+            </div>
+          </Reveal>
+          <Reveal variant="right" delay={2}>
+            <div className="contact-side-card">
+              <h3>{copy.location}</h3>
+              <p>{t('footer.place')}</p>
+              <p>{t('footer.city')}</p>
+              <p>
+                <a href={MAPS_URL} target="_blank" rel="noreferrer">
+                  {t('footer.maps')}
+                </a>
+              </p>
+              <div className="contact-map">
+                <iframe
+                  title="Kamol Project map"
+                  src={MAPS_EMBED_URL}
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  allowFullScreen
+                />
+              </div>
+            </div>
+          </Reveal>
+        </div>
+      </div>
+    </div>
+  )
+}

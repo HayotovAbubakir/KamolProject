@@ -1,0 +1,225 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import Reveal from '../components/Reveal'
+import ConstructionFilm from '../components/ConstructionFilm'
+import ProjectSlider from '../components/ProjectSlider'
+import { useApp } from '../context/useApp'
+
+const PATHS = [
+  {
+    id: 'interior',
+    image: '/kamol-interior-day.png',
+    imageDark: '/kamol-interior-night.png',
+  },
+  {
+    id: 'exterior',
+    image: '/kamol-modern-villa-day.png',
+    imageDark: '/kamol-modern-villa.png',
+  },
+  {
+    id: 'technical',
+    image: '/kamol-cadastre-day.png',
+    imageDark: '/kamol-cadastre-night.png',
+  },
+]
+
+export default function Home() {
+  const { projects, locale, t, theme } = useApp()
+  const [activePath, setActivePath] = useState('exterior')
+  const catalogProjects = projects.filter((project) => project.category !== 'technical')
+  const active = PATHS.find((item) => item.id === activePath) || PATHS[1]
+  const points = [
+    t(`home.path.${activePath}.p1`),
+    t(`home.path.${activePath}.p2`),
+    t(`home.path.${activePath}.p3`),
+    t(`home.path.${activePath}.p4`),
+  ].filter((item) => item && !item.startsWith('home.path.'))
+
+  return (
+    <>
+      <section className="home-hero editorial-hero" aria-label="Kamol Project bosh sahifasi">
+        <ConstructionFilm />
+
+        <div className="editorial-hero-copy">
+          <p className="hero-eyebrow">
+            <span />
+            {t('home.eyebrow')}
+          </p>
+          <h1>
+            {t('home.titleA')}
+            <span>{t('home.titleB')}</span>
+          </h1>
+          <div className="editorial-hero-bottom">
+            <p>{t('home.heroCopy')}</p>
+            <Link to="/projects" className="hero-circle-link" aria-label="Loyihalarni ko‘rish">
+              <span>{t('home.projectsCta')}</span>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M5 19 19 5M8 5h11v11" stroke="currentColor" strokeWidth="1.6" />
+              </svg>
+            </Link>
+          </div>
+        </div>
+
+        <div className="hero-scroll-cue" aria-hidden="true">
+          <span>Scroll</span>
+          <i />
+        </div>
+      </section>
+
+      <section className="home-manifesto">
+        <div className="container">
+          <Reveal variant="blur">
+            <div className="manifesto-grid">
+              <span className="manifesto-index">{t('home.approach')}</span>
+              <h2>
+                {t('home.manifestoA')}
+                <em>{t('home.manifestoB')}</em>
+              </h2>
+              <p>{t('home.manifestoCopy')}</p>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
+      <div className="kinetic-marquee" aria-hidden="true">
+        <div className="kinetic-marquee-track">
+          <span>ARCHITECTURE</span>
+          <i>✦</i>
+          <span>CONSTRUCTION</span>
+          <i>✦</i>
+          <span>INTERIOR</span>
+          <i>✦</i>
+          <span>ENGINEERING</span>
+          <i>✦</i>
+          <span>ARCHITECTURE</span>
+          <i>✦</i>
+          <span>CONSTRUCTION</span>
+          <i>✦</i>
+          <span>INTERIOR</span>
+          <i>✦</i>
+          <span>ENGINEERING</span>
+          <i>✦</i>
+        </div>
+      </div>
+
+      <section className="editorial-projects">
+        <div className="container">
+          <Reveal variant="left">
+            <div className="editorial-section-head">
+              <div>
+                <span className="manifesto-index">{t('home.selected')}</span>
+                <h2>{t('home.builtIdeas')}</h2>
+              </div>
+              <Link to="/projects" className="text-arrow-link">
+                {t('home.allProjects')}
+                <span>↗</span>
+              </Link>
+            </div>
+          </Reveal>
+
+          <Reveal variant="scale" delay={1}>
+            {catalogProjects.length ? (
+              <ProjectSlider
+                projects={catalogProjects}
+                locale={locale}
+                viewLabel={t('home.viewProject')}
+              />
+            ) : null}
+          </Reveal>
+        </div>
+      </section>
+
+      <section className="home-paths">
+        <div className="container">
+          <Reveal variant="up">
+            <div className="home-paths-head">
+              <div>
+                <span className="manifesto-index">{t('home.paths')}</span>
+                <h2>{t('home.pathsTitle')}</h2>
+                <p>{t('home.pathsCopy')}</p>
+              </div>
+            </div>
+          </Reveal>
+
+          <div className="home-paths-layout">
+            <Reveal variant="clip" delay={1}>
+              <div className="home-paths-visual lux-media" key={activePath}>
+                <img
+                  src={theme === 'dark' ? active.imageDark : active.image}
+                  alt={t(`home.path.${activePath}.title`)}
+                />
+              </div>
+            </Reveal>
+
+            <div className="home-paths-panel">
+              <div className="home-paths-tabs" role="tablist" aria-label={t('home.pathsTitle')}>
+                {PATHS.map((path) => (
+                  <button
+                    type="button"
+                    key={path.id}
+                    role="tab"
+                    aria-selected={activePath === path.id}
+                    className={activePath === path.id ? 'is-active' : ''}
+                    onClick={() => setActivePath(path.id)}
+                  >
+                    {t(`home.path.${path.id}.title`)}
+                  </button>
+                ))}
+              </div>
+
+              <Reveal variant="right" delay={2}>
+                <div className="home-paths-detail" key={activePath}>
+                  <h3>{t(`home.path.${activePath}.title`)}</h3>
+                  <p>{t(`home.path.${activePath}.copy`)}</p>
+                  <ul>
+                    {points.map((point) => (
+                      <li key={point} className="stagger-child">
+                        <span>✓</span>
+                        {point}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="inline-actions">
+                    <Link
+                      to={activePath === 'technical' ? '/projects?order=technical' : `/projects?category=${activePath}`}
+                      className="btn btn-primary"
+                    >
+                      {activePath === 'technical' ? t('home.pathsOrderCta') : t('home.pathsCta')}
+                    </Link>
+                    <Link to="/contact" className="btn btn-secondary">
+                      {t('home.contact')}
+                    </Link>
+                  </div>
+                </div>
+              </Reveal>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="editorial-cta">
+        <div className="editorial-cta-orbit" aria-hidden="true" />
+        <div className="container">
+          <Reveal variant="scale" delay={1}>
+            <div className="editorial-cta-inner">
+              <span className="manifesto-index">{t('home.next')}</span>
+              <h2>
+                {t('home.lets')}
+                <em>{t('home.build')}</em>
+              </h2>
+              <div className="editorial-cta-bottom">
+                <p>{t('home.ctaCopy')}</p>
+                <Link to="/contact" className="hero-circle-link light">
+                  <span>{t('home.contact')}</span>
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M5 19 19 5M8 5h11v11" stroke="currentColor" strokeWidth="1.6" />
+                  </svg>
+                </Link>
+              </div>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+    </>
+  )
+}

@@ -1,0 +1,662 @@
+import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useSearchParams } from 'react-router-dom'
+import Reveal from '../components/Reveal'
+import PlanCard from '../components/PlanCard'
+import SelectMenu from '../components/SelectMenu'
+import { useApp } from '../context/useApp'
+import { getPageContent } from '../i18n/translations'
+
+const uiCopy = {
+  uz: {
+    search: 'Loyiha nomi yoki yo‘nalish bo‘yicha qidiring',
+    all: 'Barchasi',
+    interior: 'Interyer',
+    exterior: 'Eksteryer',
+    technical: 'Texnik loyiha',
+    newOrder: 'Yangi loyiha buyurtma qilish',
+    found: 'ta loyiha topildi',
+    empty: 'Bu filter bo‘yicha loyiha topilmadi.',
+    tariffs: 'Xizmat tariflari',
+    tariffCopy: 'Maydoningiz va maqsadingizga mos paketni tanlang. Narxlar 1 m² uchun.',
+    popular: 'Eng ko‘p tanlanadi',
+    perMeter: '/ m²',
+    choose: 'Tarifni tanlash',
+    orderTitle: 'Shaxsiy loyiha buyurtmasi',
+    orderCopy: 'Yo‘nalish, tarif va maydonni belgilang. Buyurtma savatga qo‘shiladi.',
+    service: 'Xizmat turi',
+    plan: 'Tarif',
+    area: 'Maydon',
+    name: 'Ismingiz',
+    phone: 'Telefon raqami',
+    brief: 'Loyiha haqida qisqacha',
+    briefPlaceholder: 'Uslub, xonalar, istaklaringiz...',
+    estimate: 'Taxminiy loyiha narxi',
+    send: 'Buyurtma yuborish',
+    close: 'Yopish',
+    basic: 'Start',
+    optimal: 'Optimal',
+    premium: 'Premium',
+    technicalPlan: 'Texnik',
+    technicalTitle: 'Texnik loyiha tayyor holda sotilmaydi',
+    technicalCopy: 'Katalogda tayyor texnik paket yo‘q. Qavat rejalari, kesimlar va kadastr hujjati sizning maydoningizga moslab buyurtma asosida chiziladi.',
+    technicalOrder: 'Texnik loyiha buyurtma qilish',
+    interiorFeatures: [
+      ['Rejalashtirish yechimi', 'Moodboard va uslub yo‘nalishi', 'Mebel joylashuvi', '1 ta tuzatish'],
+      ['Start paketidagi hamma narsa', 'Fotorealistik 3D vizualizatsiya', 'Material va ranglar palitrasi', '2 ta tuzatish'],
+      ['Optimal paketidagi hamma narsa', 'To‘liq ishchi chizmalar', 'Mebel va material spetsifikatsiyasi', 'Mualliflik konsultatsiyasi'],
+    ],
+    exteriorFeatures: [
+      ['Fasad konsepsiyasi', 'Rang va material yechimi', 'Old fasad vizualizatsiyasi', '1 ta tuzatish'],
+      ['Start paketidagi hamma narsa', '4 tomondan 3D vizualizatsiya', 'Tungi yoritish ssenariysi', '2 ta tuzatish'],
+      ['Optimal paketidagi hamma narsa', 'Fasad ishchi chizmalari', 'Materiallar spetsifikatsiyasi', 'Landshaft bilan uyg‘unlashtirish'],
+    ],
+    technicalFeatures: ['Qavat rejalari', 'Fasad va kesimlar', 'Kadastr rasmi hujjat', 'PDF texnik albom'],
+  },
+  ru: {
+    search: 'Поиск по названию или направлению',
+    all: 'Все',
+    interior: 'Интерьер',
+    exterior: 'Экстерьер',
+    technical: 'Технический проект',
+    newOrder: 'Заказать новый проект',
+    found: 'проектов найдено',
+    empty: 'По этому фильтру проектов не найдено.',
+    tariffs: 'Тарифы услуг',
+    tariffCopy: 'Выберите пакет под площадь и задачу. Цены указаны за 1 м².',
+    popular: 'Популярный выбор',
+    perMeter: '/ м²',
+    choose: 'Выбрать тариф',
+    orderTitle: 'Индивидуальный заказ',
+    orderCopy: 'Выберите направление, тариф и площадь. Заказ попадёт в корзину.',
+    service: 'Тип услуги',
+    plan: 'Тариф',
+    area: 'Площадь',
+    name: 'Ваше имя',
+    phone: 'Номер телефона',
+    brief: 'Кратко о проекте',
+    briefPlaceholder: 'Стиль, помещения и пожелания...',
+    estimate: 'Ориентировочная стоимость',
+    send: 'Отправить заказ',
+    close: 'Закрыть',
+    basic: 'Start',
+    optimal: 'Optimal',
+    premium: 'Premium',
+    technicalPlan: 'Технический',
+    technicalTitle: 'Технический проект только под заказ',
+    technicalCopy: 'Готового технического пакета в каталоге нет. Планы этажей, разрезы и кадастровый документ готовим под вашу площадь.',
+    technicalOrder: 'Заказать технический проект',
+    interiorFeatures: [
+      ['Планировочное решение', 'Moodboard и направление стиля', 'Расстановка мебели', '1 корректировка'],
+      ['Всё из пакета Start', 'Фотореалистичная 3D-визуализация', 'Палитра материалов и цветов', '2 корректировки'],
+      ['Всё из пакета Optimal', 'Полный комплект рабочих чертежей', 'Спецификация мебели и материалов', 'Авторская консультация'],
+    ],
+    exteriorFeatures: [
+      ['Концепция фасада', 'Цветовое и материальное решение', 'Визуализация главного фасада', '1 корректировка'],
+      ['Всё из пакета Start', '3D-визуализация с четырёх сторон', 'Сценарий ночного освещения', '2 корректировки'],
+      ['Всё из пакета Optimal', 'Рабочие чертежи фасада', 'Спецификация материалов', 'Интеграция с ландшафтом'],
+    ],
+    technicalFeatures: ['Планы этажей', 'Фасады и разрезы', 'Кадастровый документ', 'Технический альбом PDF'],
+  },
+  en: {
+    search: 'Search by project name or service',
+    all: 'All',
+    interior: 'Interior',
+    exterior: 'Exterior',
+    technical: 'Technical design',
+    newOrder: 'Order a new project',
+    found: 'projects found',
+    empty: 'No projects match this filter.',
+    tariffs: 'Service pricing',
+    tariffCopy: 'Choose a package for your space and goals. Prices are per 1 m².',
+    popular: 'Most popular',
+    perMeter: '/ m²',
+    choose: 'Choose package',
+    orderTitle: 'Custom project request',
+    orderCopy: 'Choose a service, package, and area. The order will be added to your cart.',
+    service: 'Service type',
+    plan: 'Package',
+    area: 'Area',
+    name: 'Your name',
+    phone: 'Phone number',
+    brief: 'Project brief',
+    briefPlaceholder: 'Style, rooms, and your preferences...',
+    estimate: 'Estimated design fee',
+    send: 'Send request',
+    close: 'Close',
+    basic: 'Start',
+    optimal: 'Optimal',
+    premium: 'Premium',
+    technicalPlan: 'Technical',
+    technicalTitle: 'Technical design is made to order',
+    technicalCopy: 'There are no ready technical packages in the catalog. Floor plans, sections, and cadastre documents are drawn for your site.',
+    technicalOrder: 'Order technical design',
+    interiorFeatures: [
+      ['Space-planning solution', 'Moodboard and style direction', 'Furniture layout', '1 revision'],
+      ['Everything in Start', 'Photorealistic 3D visualization', 'Material and color palette', '2 revisions'],
+      ['Everything in Optimal', 'Complete working drawings', 'Furniture and material schedule', 'Designer consultation'],
+    ],
+    exteriorFeatures: [
+      ['Facade concept', 'Color and material direction', 'Front-facade visualization', '1 revision'],
+      ['Everything in Start', 'Four-sided 3D visualization', 'Night lighting concept', '2 revisions'],
+      ['Everything in Optimal', 'Facade working drawings', 'Material specification', 'Landscape integration'],
+    ],
+    technicalFeatures: ['Floor plans', 'Elevations and sections', 'Cadastre document', 'Technical PDF album'],
+  },
+}
+
+const categoryKeys = ['all', 'interior', 'exterior', 'technical']
+
+export default function Projects() {
+  const {
+    projects,
+    locale,
+    t,
+    addToCart,
+    toggleSaved,
+    savedIds,
+    submitOrder,
+    user,
+    downloadProjectFile,
+  } = useApp()
+  const pageCopy = getPageContent(locale, 'projects')
+  const copy = uiCopy[locale] || uiCopy.uz
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('all')
+  const [beds, setBeds] = useState('all')
+  const [areaBand, setAreaBand] = useState('all')
+  const [stories, setStories] = useState('all')
+  const [service, setService] = useState('interior')
+  const [orderOpen, setOrderOpen] = useState(false)
+  const [orderService, setOrderService] = useState('interior')
+  const [orderPlan, setOrderPlan] = useState('basic')
+  const [area, setArea] = useState('100')
+  const [orderName, setOrderName] = useState('')
+  const [orderPhone, setOrderPhone] = useState('')
+  const [orderBrief, setOrderBrief] = useState('')
+  const [orderError, setOrderError] = useState('')
+  const [orderSuccess, setOrderSuccess] = useState(false)
+
+  const catalogProjects = useMemo(
+    () => projects.filter((project) => project.category !== 'technical'),
+    [projects],
+  )
+
+  const filteredProjects = useMemo(() => {
+    const normalized = query.trim().toLocaleLowerCase(locale)
+    return catalogProjects.filter((project) => {
+      const matchesCategory = category === 'all' || project.category === category
+      const matchesBeds =
+        beds === 'all'
+        || (beds === '5+' ? Number(project.bedrooms || 0) >= 5 : Number(project.bedrooms || 0) === Number(beds))
+      const matchesStories =
+        stories === 'all' || Number(project.stories || 0) === Number(stories)
+      const sqm = Number(project.areaSqm || 0)
+      const matchesArea =
+        areaBand === 'all'
+        || (areaBand === '0-150' && sqm > 0 && sqm <= 150)
+        || (areaBand === '150-250' && sqm > 150 && sqm <= 250)
+        || (areaBand === '250-400' && sqm > 250 && sqm <= 400)
+        || (areaBand === '400+' && sqm > 400)
+      const searchable = [
+        project.name,
+        project.tagline?.[locale] || project.tagline?.uz,
+        project.description?.[locale] || project.description?.uz,
+        project.style,
+        copy[project.category],
+      ]
+        .join(' ')
+        .toLocaleLowerCase(locale)
+      return (
+        matchesCategory
+        && matchesBeds
+        && matchesStories
+        && matchesArea
+        && (!normalized || searchable.includes(normalized))
+      )
+    })
+  }, [areaBand, beds, category, catalogProjects, copy, locale, query, stories])
+
+  useEffect(() => {
+    if (!orderOpen) return undefined
+    document.body.classList.add('modal-open')
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setOrderOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.body.classList.remove('modal-open')
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [orderOpen])
+
+  const plans = useMemo(() => {
+    if (service === 'technical') {
+      return [{
+        id: 'technical',
+        name: copy.technicalPlan,
+        price: 1,
+        features: copy.technicalFeatures,
+      }]
+    }
+
+    const features = service === 'interior'
+      ? copy.interiorFeatures
+      : copy.exteriorFeatures
+
+    return [
+      { id: 'basic', name: copy.basic, price: 5, features: features[0] },
+      { id: 'optimal', name: copy.optimal, price: 8, features: features[1], popular: true },
+      { id: 'premium', name: copy.premium, price: 10, features: features[2] },
+    ]
+  }, [copy, service])
+
+  const orderPlans = orderService === 'technical'
+    ? [{ id: 'technical', name: copy.technicalPlan, price: 1 }]
+    : [
+        { id: 'basic', name: copy.basic, price: 5 },
+        { id: 'optimal', name: copy.optimal, price: 8 },
+        { id: 'premium', name: copy.premium, price: 10 },
+      ]
+  const selectedOrderPlan = orderPlans.find((plan) => plan.id === orderPlan) || orderPlans[0]
+  const estimatedPrice = Math.max(0, Number(area) || 0) * selectedOrderPlan.price
+
+  const selectCategory = (nextCategory) => {
+    setCategory(nextCategory)
+    if (nextCategory !== 'all') setService(nextCategory)
+  }
+
+  const openOrder = (nextService = 'interior', nextPlan = 'basic') => {
+    setOrderService(nextService)
+    setOrderPlan(nextService === 'technical' ? 'technical' : nextPlan)
+    setOrderError('')
+    setOrderSuccess(false)
+    setOrderName(user ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : '')
+    setOrderPhone(user?.phone || '')
+    setOrderOpen(true)
+  }
+
+  const technicalOnly = category === 'technical'
+
+  useEffect(() => {
+    const requestedOrder = searchParams.get('order')
+    const requestedCategory = searchParams.get('category')
+    const valid = ['interior', 'exterior', 'technical']
+
+    if (valid.includes(requestedCategory)) {
+      setCategory(requestedCategory)
+      setService(requestedCategory)
+    }
+
+    if (!valid.includes(requestedOrder)) return
+
+    setCategory(requestedOrder)
+    setService(requestedOrder)
+    setOrderService(requestedOrder)
+    setOrderPlan(requestedOrder === 'technical' ? 'technical' : 'basic')
+    setOrderError('')
+    setOrderSuccess(false)
+    setOrderName(user ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : '')
+    setOrderPhone(user?.phone || '')
+    setOrderOpen(true)
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      next.delete('order')
+      next.set('category', requestedOrder)
+      return next
+    }, { replace: true })
+    // Mount-only: apply deep links once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return (
+    <div className="projects-page">
+      <Reveal variant="blur">
+        <div className="projects-title-row">
+          <h1>{pageCopy.title}</h1>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => openOrder(technicalOnly ? 'technical' : 'interior')}
+          >
+            <span>＋</span>{technicalOnly ? copy.technicalOrder : copy.newOrder}
+          </button>
+        </div>
+      </Reveal>
+
+      <Reveal variant="up" delay={1}>
+        <div className={`project-discovery ${technicalOnly ? 'is-order-only' : ''}`}>
+          {technicalOnly ? null : (
+            <label className="project-search">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.7" />
+                <path d="m16.5 16.5 4 4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+              </svg>
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={copy.search}
+              />
+            </label>
+          )}
+
+          <div className="project-filters" aria-label="Project categories">
+            {categoryKeys.map((key) => (
+              <button
+                type="button"
+                key={key}
+                className={category === key ? 'is-active' : ''}
+                onClick={() => selectCategory(key)}
+              >
+                {copy[key]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {technicalOnly ? null : (
+          <>
+            <div className="plan-filter-bar">
+              <label>
+                <span>{t('plan.beds')}</span>
+                <SelectMenu
+                  aria-label={t('plan.beds')}
+                  value={beds}
+                  onChange={setBeds}
+                  options={[
+                    { value: 'all', label: copy.all },
+                    { value: '1', label: '1' },
+                    { value: '2', label: '2' },
+                    { value: '3', label: '3' },
+                    { value: '4', label: '4' },
+                    { value: '5+', label: '5+' },
+                  ]}
+                />
+              </label>
+              <label>
+                <span>{t('plan.stories')}</span>
+                <SelectMenu
+                  aria-label={t('plan.stories')}
+                  value={stories}
+                  onChange={setStories}
+                  options={[
+                    { value: 'all', label: copy.all },
+                    { value: '1', label: '1' },
+                    { value: '2', label: '2' },
+                    { value: '3', label: '3' },
+                  ]}
+                />
+              </label>
+              <label>
+                <span>{t('plan.area')}</span>
+                <SelectMenu
+                  aria-label={t('plan.area')}
+                  value={areaBand}
+                  onChange={setAreaBand}
+                  options={[
+                    { value: 'all', label: copy.all },
+                    { value: '0-150', label: '≤ 150 m²' },
+                    { value: '150-250', label: '150–250 m²' },
+                    { value: '250-400', label: '250–400 m²' },
+                    { value: '400+', label: '400+ m²' },
+                  ]}
+                />
+              </label>
+            </div>
+
+            <p className="project-result-count">
+              <strong>{filteredProjects.length}</strong> {copy.found}
+            </p>
+          </>
+        )}
+      </Reveal>
+
+      {technicalOnly ? (
+        <Reveal>
+          <div className="technical-order-panel">
+            <span className="section-kicker">{copy.technical}</span>
+            <h2>{copy.technicalTitle}</h2>
+            <p>{copy.technicalCopy}</p>
+            <ul>
+              {copy.technicalFeatures.map((feature) => (
+                <li key={feature}>
+                  <span>✓</span>
+                  {feature}
+                </li>
+              ))}
+            </ul>
+            <button type="button" className="btn btn-primary" onClick={() => openOrder('technical')}>
+              {copy.technicalOrder}
+            </button>
+          </div>
+        </Reveal>
+      ) : filteredProjects.length ? (
+        <div className="plan-grid">
+          {filteredProjects.map((project, index) => (
+            <Reveal key={project.id} delay={(index % 4) + 1} className="plan-card-reveal">
+              <PlanCard
+                project={project}
+                locale={locale}
+                t={t}
+                copy={copy}
+                saved={savedIds.includes(project.id)}
+                onAddCart={() =>
+                  addToCart({
+                    id: project.id,
+                    name: project.name,
+                    price: project.price || 1800,
+                    quantity: 1,
+                    tone: project.tone,
+                  })
+                }
+                onToggleSave={() => toggleSaved(project.id)}
+                onDownloadPdf={() => downloadProjectFile(project, 'pdf')}
+                onDownloadZip={() => downloadProjectFile(project, 'zip')}
+                onDownloadCadastre={() => downloadProjectFile(project, 'cadastre')}
+              />
+            </Reveal>
+          ))}
+        </div>
+      ) : (
+        <div className="project-empty-state">{copy.empty}</div>
+      )}
+
+      <section className="pricing-section">
+        <Reveal>
+          <div className="pricing-head">
+            <div>
+              <span className="section-kicker">{copy.tariffs}</span>
+              <h2>{copy.tariffs}</h2>
+              <p>{copy.tariffCopy}</p>
+            </div>
+            <div className="service-tabs">
+              {['interior', 'exterior', 'technical'].map((key) => (
+                <button
+                  type="button"
+                  key={key}
+                  className={service === key ? 'is-active' : ''}
+                  onClick={() => setService(key)}
+                >
+                  {copy[key]}
+                </button>
+              ))}
+            </div>
+          </div>
+        </Reveal>
+
+        <div className={`pricing-grid ${service === 'technical' ? 'is-single' : ''}`}>
+          {plans.map((plan, index) => (
+            <Reveal key={`${service}-${plan.id}`} delay={index + 1}>
+              <article className={`pricing-card ${plan.popular ? 'is-popular' : ''}`}>
+                {plan.popular ? <span className="pricing-popular">{copy.popular}</span> : null}
+                <div className="pricing-card-top">
+                  <span>{copy[service]}</span>
+                  <h3>{plan.name}</h3>
+                  <div className="pricing-price">
+                    <strong>${plan.price}</strong>
+                    <small>{copy.perMeter}</small>
+                  </div>
+                </div>
+                <ul>
+                  {plan.features.map((feature) => (
+                    <li key={feature}>
+                      <span>✓</span>{feature}
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  className={`btn btn-block ${plan.popular ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => openOrder(service, plan.id)}
+                >
+                  {copy.choose}
+                </button>
+              </article>
+            </Reveal>
+          ))}
+        </div>
+      </section>
+
+      {orderOpen
+        ? createPortal(
+          <div
+            className="project-order-backdrop"
+            role="presentation"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setOrderOpen(false)
+            }}
+          >
+            <div className="project-order-modal" role="dialog" aria-modal="true" aria-labelledby="order-title">
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => setOrderOpen(false)}
+                aria-label={copy.close}
+              >
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                  <path d="M2 2l10 10M12 2 2 12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                </svg>
+              </button>
+              <span className="section-kicker">Kamol Project</span>
+              <h2 id="order-title">{copy.orderTitle}</h2>
+              <p>{t('projects.orderCopyLive')}</p>
+
+              <form
+                className="project-order-form"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const result = submitOrder({
+                    service: orderService,
+                    plan: selectedOrderPlan.id,
+                    serviceLabel: copy[orderService],
+                    planLabel: selectedOrderPlan.name,
+                    pricePerMeter: selectedOrderPlan.price,
+                    area,
+                    name: orderName,
+                    phone: orderPhone,
+                    brief: orderBrief,
+                  })
+                  if (!result.ok) {
+                    setOrderSuccess(false)
+                    setOrderError(result.error === 'auth' ? t('toast.needAuth') : t('auth.errorValidation'))
+                    return
+                  }
+                  setOrderError('')
+                  setOrderSuccess(true)
+                  setOrderBrief('')
+                  window.setTimeout(() => setOrderOpen(false), 900)
+                }}
+              >
+                <div className="field-row">
+                  <label className="field">
+                    <span>{copy.service}</span>
+                    <SelectMenu
+                      aria-label={copy.service}
+                      value={orderService}
+                      onChange={(nextService) => {
+                        setOrderService(nextService)
+                        setOrderPlan(nextService === 'technical' ? 'technical' : 'basic')
+                      }}
+                      options={[
+                        { value: 'interior', label: copy.interior },
+                        { value: 'exterior', label: copy.exterior },
+                        { value: 'technical', label: copy.technical },
+                      ]}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>{copy.plan}</span>
+                    <SelectMenu
+                      aria-label={copy.plan}
+                      value={selectedOrderPlan.id}
+                      onChange={setOrderPlan}
+                      options={orderPlans.map((plan) => ({
+                        value: plan.id,
+                        label: `${plan.name} — $${plan.price}${copy.perMeter}`,
+                      }))}
+                    />
+                  </label>
+                </div>
+                <div className="field-row">
+                  <label className="field">
+                    <span>{copy.area} (m²)</span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={area}
+                      onChange={(event) => setArea(event.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="field">
+                    <span>{copy.name}</span>
+                    <input
+                      type="text"
+                      placeholder={copy.name}
+                      value={orderName}
+                      onChange={(event) => setOrderName(event.target.value)}
+                      required
+                    />
+                  </label>
+                </div>
+                <label className="field">
+                  <span>{copy.phone}</span>
+                  <input
+                    type="tel"
+                    placeholder="+998 91 201 71 74"
+                    value={orderPhone}
+                    onChange={(event) => setOrderPhone(event.target.value)}
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>{copy.brief}</span>
+                  <textarea
+                    placeholder={copy.briefPlaceholder}
+                    value={orderBrief}
+                    onChange={(event) => setOrderBrief(event.target.value)}
+                  />
+                </label>
+
+                <div className="order-estimate">
+                  <span>{copy.estimate}</span>
+                  <strong>${estimatedPrice.toLocaleString()}</strong>
+                </div>
+
+                {orderError ? <p className="form-error">{orderError}</p> : null}
+                {orderSuccess ? <p className="form-success">{t('toast.addedToCart')}</p> : null}
+
+                <button type="submit" className="btn btn-primary btn-block">
+                  {copy.send}
+                </button>
+              </form>
+            </div>
+          </div>,
+          document.body,
+        )
+        : null}
+    </div>
+  )
+}
