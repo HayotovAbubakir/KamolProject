@@ -545,9 +545,9 @@ export default function Projects() {
 
               <form
                 className="project-order-form"
-                onSubmit={(event) => {
+                onSubmit={async (event) => {
                   event.preventDefault()
-                  const result = submitOrder({
+                  const result = await submitOrder({
                     service: orderService,
                     plan: selectedOrderPlan.id,
                     serviceLabel: copy[orderService],

@@ -1,0 +1,136 @@
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  login TEXT UNIQUE NOT NULL,
+  first_name TEXT,
+  last_name TEXT,
+  phone TEXT,
+  password_hash TEXT,
+  provider TEXT NOT NULL DEFAULT 'local',
+  role TEXT NOT NULL DEFAULT 'user',
+  picture TEXT,
+  google_id TEXT UNIQUE,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  accent TEXT,
+  tone TEXT,
+  style TEXT,
+  price REAL NOT NULL,
+  area_sqm REAL NOT NULL,
+  bedrooms INTEGER DEFAULT 0,
+  bathrooms INTEGER DEFAULT 0,
+  stories INTEGER DEFAULT 1,
+  width_m REAL DEFAULT 0,
+  depth_m REAL DEFAULT 0,
+  garage_cars INTEGER DEFAULT 0,
+  cover_image_key TEXT,
+  is_custom INTEGER NOT NULL DEFAULT 1,
+  owner_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS project_translations (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  locale TEXT NOT NULL,
+  tagline TEXT,
+  description TEXT,
+  PRIMARY KEY (project_id, locale)
+);
+
+CREATE TABLE IF NOT EXISTS project_files (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  r2_key TEXT NOT NULL,
+  file_name TEXT,
+  mime TEXT,
+  size INTEGER,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS saved_projects (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, project_id)
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT,
+  body TEXT,
+  read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT,
+  status TEXT NOT NULL,
+  total REAL NOT NULL,
+  payload TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  item_id TEXT,
+  name TEXT,
+  price REAL,
+  quantity INTEGER,
+  tone TEXT,
+  meta TEXT
+);
+
+CREATE TABLE IF NOT EXISTS cart_items (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL,
+  name TEXT,
+  price REAL,
+  quantity INTEGER,
+  tone TEXT,
+  meta TEXT,
+  PRIMARY KEY (user_id, item_id)
+);
+
+CREATE TABLE IF NOT EXISTS contact_messages (
+  id TEXT PRIMARY KEY,
+  name TEXT,
+  email TEXT,
+  phone TEXT,
+  message TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id TEXT PRIMARY KEY,
+  thread_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  from_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  from_role TEXT NOT NULL,
+  from_name TEXT,
+  text TEXT NOT NULL,
+  read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
+CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
+CREATE INDEX IF NOT EXISTS idx_chat_thread ON chat_messages(thread_user_id);
+CREATE INDEX IF NOT EXISTS idx_project_files_project ON project_files(project_id);

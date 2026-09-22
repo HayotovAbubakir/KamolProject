@@ -31,8 +31,8 @@ export default function Cart() {
   const subtotal = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
   const isEmpty = cartItems.length === 0
 
-  const onCheckout = () => {
-    const result = checkout()
+  const onCheckout = async () => {
+    const result = await checkout()
     if (result.ok) setDone(true)
     else if (result.error === 'auth') openAuth('login')
   }

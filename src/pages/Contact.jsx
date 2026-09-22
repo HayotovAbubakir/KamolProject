@@ -15,9 +15,9 @@ export default function Contact() {
     setForm((prev) => ({ ...prev, [key]: event.target.value }))
   }
 
-  const onSubmit = (e) => {
+  const onSubmit = async (e) => {
     e.preventDefault()
-    const result = submitContact(form)
+    const result = await submitContact(form)
     if (!result.ok) {
       setSuccess(false)
       setError(t('contact.error'))

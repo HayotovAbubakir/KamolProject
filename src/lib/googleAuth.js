@@ -82,6 +82,7 @@ export async function signInWithGoogleAccount() {
           const profile = await res.json()
           resolve({
             ok: true,
+            accessToken: tokenResponse.access_token,
             profile: {
               id: profile.sub,
               email: profile.email,
