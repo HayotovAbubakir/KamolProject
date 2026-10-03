@@ -12,6 +12,7 @@ import Purchases from './pages/Purchases'
 import Settings from './pages/Settings'
 import Notifications from './pages/Notifications'
 import Owner from './pages/Owner'
+import OwnerProjectEdit from './pages/OwnerProjectEdit'
 import ProjectDetail from './pages/ProjectDetail'
 import Messages from './pages/Messages'
 
@@ -33,6 +34,7 @@ export default function App() {
             <Route path="settings" element={<Settings />} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="owner" element={<Owner />} />
+            <Route path="owner/projects/:id" element={<OwnerProjectEdit />} />
             <Route path="messages" element={<Messages />} />
           </Route>
         </Routes>

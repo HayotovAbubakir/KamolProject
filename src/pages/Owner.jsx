@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Navigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import Reveal from '../components/Reveal'
-import SelectMenu from '../components/SelectMenu'
 import Spinner from '../components/Spinner'
 import { useApp } from '../context/useApp'
-import { projectAttachments, fileChipLabel } from '../lib/projectFiles'
-import { styleOptions } from '../lib/styles'
+import ProjectFields from '../components/ProjectFields'
 import ModalPortal from '../components/ModalPortal'
 import OwnerUsers from '../components/OwnerUsers'
 
 const OWNER_TABS = ['overview', 'users', 'projects', 'chat']
+
+const editHref = (id) => `/owner/projects/${encodeURIComponent(id)}`
 
 function openPickedFile(file, event) {
   event.preventDefault()
@@ -63,11 +63,7 @@ export default function Owner() {
     openAuth,
     t,
     addProject,
-    updateProject,
-    addProjectFiles,
-    removeProjectFile,
     removeProject,
-    downloadProjectFile,
     projects,
     listUsers,
     grantProjectToUser,
@@ -79,6 +75,7 @@ export default function Owner() {
     unreadChatCount,
   } = useApp()
 
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const tabParam = searchParams.get('tab')
   const [tab, setTab] = useState(OWNER_TABS.includes(tabParam) ? tabParam : 'overview')
@@ -94,7 +91,6 @@ export default function Owner() {
   }
   const threadEndRef = useRef(null)
   const [deletingId, setDeletingId] = useState('')
-  const [deletingFileId, setDeletingFileId] = useState('')
   const [form, setForm] = useState({
     name: '',
     description: '',
@@ -123,10 +119,6 @@ export default function Owner() {
   const [draft, setDraft] = useState('')
   const [pendingDelete, setPendingDelete] = useState(null)
   const [deleteWait, setDeleteWait] = useState(5)
-  const [editingId, setEditingId] = useState('')
-  const formRef = useRef(null)
-  const editingProject = editingId ? projects.find((item) => item.id === editingId) : null
-
   const users = listUsers()
   const resolvedUserId =
     activeUserId && users.some((item) => item.id === activeUserId)
@@ -165,14 +157,14 @@ export default function Owner() {
     if (!pendingDelete) return undefined
     document.body.classList.add('modal-open')
     const onKey = (event) => {
-      if (event.key === 'Escape' && !deletingId && !deletingFileId) setPendingDelete(null)
+      if (event.key === 'Escape' && !deletingId) setPendingDelete(null)
     }
     window.addEventListener('keydown', onKey)
     return () => {
       document.body.classList.remove('modal-open')
       window.removeEventListener('keydown', onKey)
     }
-  }, [pendingDelete, deletingId, deletingFileId])
+  }, [pendingDelete, deletingId])
 
   if (!isAuthenticated) {
     return (
@@ -213,7 +205,6 @@ export default function Owner() {
   }
 
   const resetForm = () => {
-    setEditingId('')
     setFormError('')
     setForm(emptyForm)
     setImagePreview('')
@@ -223,54 +214,16 @@ export default function Owner() {
     })
   }
 
-  const startEdit = (project) => {
-    const text = (value) => {
-      if (!value) return ''
-      if (typeof value === 'string') return value
-      return value.uz || value.en || value.ru || ''
-    }
-    const asText = (value, fallback = '') =>
-      value === null || value === undefined ? fallback : String(value)
-    setGalleryPreviews((prev) => {
-      prev.forEach((url) => URL.revokeObjectURL(url))
-      return []
-    })
-    setFormError('')
-    setEditingId(project.id)
-    setForm({
-      ...emptyForm,
-      name: project.name || '',
-      description: text(project.description),
-      category: project.category === 'interior' ? 'interior' : 'exterior',
-      style: project.style || 'modern',
-      price: asText(project.price),
-      areaSqm: asText(project.areaSqm),
-      bedrooms: asText(project.bedrooms, '0'),
-      bathrooms: asText(project.bathrooms, '0'),
-      stories: asText(project.stories, '1'),
-      widthM: asText(project.widthM, '0'),
-      depthM: asText(project.depthM, '0'),
-      garageCars: asText(project.garageCars, '0'),
-    })
-    setImagePreview(project.coverImage || '')
-    window.requestAnimationFrame(() => {
-      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    })
-  }
-
   const onAddProject = async (event) => {
     event.preventDefault()
     setBusy(true)
     setUploadStatus('')
-    const payload = {
+    const result = await addProject({
       ...form,
       onProgress: ({ current, total, name }) => {
         setUploadStatus(`${current}/${total} · ${name}`)
       },
-    }
-    const result = editingId
-      ? await updateProject(editingId, payload)
-      : await addProject(payload)
+    })
     setBusy(false)
     setUploadStatus('')
     if (!result.ok) {
@@ -294,7 +247,7 @@ export default function Owner() {
       const url = URL.createObjectURL(file)
       setImagePreview(url)
     }
-    if (key === 'imageFile' && !file) setImagePreview(editingProject?.coverImage || '')
+    if (key === 'imageFile' && !file) setImagePreview('')
   }
 
   const setGallery = (event) => {
@@ -432,156 +385,10 @@ export default function Owner() {
 
       {tab === 'projects' ? (
         <div className="owner-projects-layout">
-          <form
-            ref={formRef}
-            className={`account-form-card owner-plan-form${editingId ? ' is-editing' : ''}`}
-            onSubmit={onAddProject}
-          >
-              <div className="owner-form-head">
-                <h2>{editingId ? t('owner.editProject') : t('owner.addProject')}</h2>
-                {editingId ? (
-                  <button type="button" className="btn btn-secondary" onClick={resetForm} disabled={busy}>
-                    {t('owner.cancelEdit')}
-                  </button>
-                ) : null}
-              </div>
-              {editingProject ? (
-                <p className="owner-form-editing">
-                  {t('owner.editingNow')} <strong>{editingProject.name}</strong>
-                </p>
-              ) : null}
+          <form className="account-form-card owner-plan-form" onSubmit={onAddProject}>
+              <h2>{t('owner.addProject')}</h2>
 
-              <div className="field-row">
-                <label className="field">
-                  <span>{t('owner.projectName')}</span>
-                  <input
-                    value={form.name}
-                    onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                    required
-                  />
-                </label>
-              </div>
-
-              <div className="field-row">
-                <label className="field">
-                  <span>{t('owner.projectCategory')}</span>
-                  <SelectMenu
-                    aria-label={t('owner.projectCategory')}
-                    value={form.category}
-                    onChange={(category) => setForm((prev) => ({
-                      ...prev,
-                      category,
-                    }))}
-                    options={[
-                      { value: 'interior', label: t('owner.catInterior') },
-                      { value: 'exterior', label: t('owner.catExterior') },
-                    ]}
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('owner.style')}</span>
-                  <SelectMenu
-                    aria-label={t('owner.style')}
-                    value={form.style}
-                    onChange={(style) => setForm((prev) => ({ ...prev, style }))}
-                    options={styleOptions()}
-                  />
-                </label>
-              </div>
-
-              <div className="field-row triple">
-                <label className="field">
-                  <span>{t('owner.projectPrice')}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    value={form.price}
-                    onChange={(e) => setForm((prev) => ({ ...prev, price: e.target.value }))}
-                    required
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('owner.areaSqm')}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    value={form.areaSqm}
-                    onChange={(e) => setForm((prev) => ({ ...prev, areaSqm: e.target.value }))}
-                    required
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('owner.stories')}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    value={form.stories}
-                    onChange={(e) => setForm((prev) => ({ ...prev, stories: e.target.value }))}
-                  />
-                </label>
-              </div>
-
-              <div className="field-row triple">
-                <label className="field">
-                  <span>{t('owner.bedrooms')}</span>
-                  <input
-                    type="number"
-                    min="0"
-                    value={form.bedrooms}
-                    onChange={(e) => setForm((prev) => ({ ...prev, bedrooms: e.target.value }))}
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('owner.bathrooms')}</span>
-                  <input
-                    type="number"
-                    min="0"
-                    value={form.bathrooms}
-                    onChange={(e) => setForm((prev) => ({ ...prev, bathrooms: e.target.value }))}
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('owner.garage')}</span>
-                  <input
-                    type="number"
-                    min="0"
-                    value={form.garageCars}
-                    onChange={(e) => setForm((prev) => ({ ...prev, garageCars: e.target.value }))}
-                  />
-                </label>
-              </div>
-
-              <div className="field-row">
-                <label className="field">
-                  <span>{t('owner.widthM')}</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.1"
-                    value={form.widthM}
-                    onChange={(e) => setForm((prev) => ({ ...prev, widthM: e.target.value }))}
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('owner.depthM')}</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.1"
-                    value={form.depthM}
-                    onChange={(e) => setForm((prev) => ({ ...prev, depthM: e.target.value }))}
-                  />
-                </label>
-              </div>
-
-              <label className="field">
-                <span>{t('owner.projectDesc')}</span>
-                <textarea
-                  value={form.description}
-                  onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-                  required
-                />
-              </label>
+              <ProjectFields form={form} setForm={setForm} t={t} />
 
               <div className="owner-upload-grid">
                 <label className={`upload-box ${form.imageFile ? 'has-file' : ''}`}>
@@ -611,32 +418,6 @@ export default function Owner() {
                     {form.galleryFiles.length ? t('owner.addMoreFiles') : t('owner.chooseFile')}
                   </span>
                   <input type="file" accept="image/*" multiple onChange={setGallery} />
-                  {editingProject?.gallery?.length ? (
-                    <div className="gallery-previews is-existing">
-                      {editingProject.gallery.map((item) => (
-                        <div key={item.id} className="gallery-preview-item">
-                          <img src={item.url} alt="" />
-                          <button
-                            type="button"
-                            className="gallery-preview-remove"
-                            aria-label={t('owner.removeFile')}
-                            onClick={(event) => {
-                              event.preventDefault()
-                              event.stopPropagation()
-                              setPendingDelete({
-                                kind: 'file',
-                                id: item.id,
-                                projectId: editingProject.id,
-                                name: item.name,
-                              })
-                            }}
-                          >
-                            ×
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
                   {galleryPreviews.length ? (
                     <div className="gallery-previews">
                       {galleryPreviews.map((src, index) => (
@@ -726,10 +507,8 @@ export default function Owner() {
                 {busy ? (
                   <>
                     <Spinner />
-                    {editingId ? t('owner.saving') : t('owner.publishing')}
+                    {t('owner.publishing')}
                   </>
-                ) : editingId ? (
-                  t('owner.saveChanges')
                 ) : (
                   t('owner.publish')
                 )}
@@ -743,7 +522,14 @@ export default function Owner() {
             ) : (
               <ul className="owner-project-list">
                 {projects.map((project) => (
-                  <li key={project.id} className={project.id === editingId ? 'is-editing' : ''}>
+                  <li
+                    key={project.id}
+                    className="is-clickable"
+                    onClick={(event) => {
+                      if (event.target.closest('a, button')) return
+                      navigate(editHref(project.id))
+                    }}
+                  >
                     <div className="owner-project-head">
                     <div className="owner-project-meta">
                       {project.coverImage ? (
@@ -760,13 +546,11 @@ export default function Owner() {
                       </div>
                     </div>
                     <div className="owner-project-actions">
-                      <button
-                        type="button"
+                      <Link
+                        to={editHref(project.id)}
                         className="owner-icon-btn"
                         aria-label={t('owner.edit')}
                         title={t('owner.edit')}
-                        disabled={busy}
-                        onClick={() => startEdit(project)}
                       >
                         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                           <path
@@ -777,7 +561,7 @@ export default function Owner() {
                           />
                           <path d="m13.5 6.5 4 4" stroke="currentColor" strokeWidth="1.7" />
                         </svg>
-                      </button>
+                      </Link>
                       <button
                         type="button"
                         className="owner-icon-btn is-danger"
@@ -800,54 +584,6 @@ export default function Owner() {
                         </svg>
                       </button>
                     </div>
-                    </div>
-                    <div className="owner-project-files">
-                      {projectAttachments(project).length ? (
-                        <ul className="upload-file-list">
-                          {projectAttachments(project).map((file) => (
-                            <li key={file.id} className="upload-file-row">
-                              <button
-                                type="button"
-                                className="upload-file-open"
-                                onClick={() => downloadProjectFile(project, file)}
-                              >
-                                {fileChipLabel(file)}
-                              </button>
-                              <button
-                                type="button"
-                                className="upload-file-delete"
-                                aria-label={t('owner.removeFile')}
-                                disabled={deletingFileId === file.id}
-                                onClick={() =>
-                                  setPendingDelete({
-                                    kind: 'file',
-                                    id: file.id,
-                                    projectId: project.id,
-                                    name: fileChipLabel(file),
-                                  })
-                                }
-                              >
-                                ×
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p className="owner-catalog-empty">{t('owner.noFilesYet')}</p>
-                      )}
-                      <label className="owner-add-files">
-                        <span>{t('owner.addFiles')}</span>
-                        <input
-                          type="file"
-                          multiple
-                          onChange={async (event) => {
-                            const incoming = Array.from(event.target.files || [])
-                            event.target.value = ''
-                            if (!incoming.length) return
-                            await addProjectFiles(project.id, incoming)
-                          }}
-                        />
-                      </label>
                     </div>
                   </li>
                 ))}
@@ -954,7 +690,7 @@ export default function Owner() {
         <div
           className="modal-backdrop confirm-backdrop"
           onClick={() => {
-            if (!deletingId && !deletingFileId) setPendingDelete(null)
+            if (!deletingId) setPendingDelete(null)
           }}
         >
           <div
@@ -991,7 +727,7 @@ export default function Owner() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                disabled={Boolean(deletingId || deletingFileId)}
+                disabled={Boolean(deletingId)}
                 onClick={() => setPendingDelete(null)}
               >
                 {t('owner.dismiss')}
@@ -999,7 +735,7 @@ export default function Owner() {
               <button
                 type="button"
                 className="btn btn-danger"
-                disabled={deleteWait > 0 || Boolean(deletingId || deletingFileId)}
+                disabled={deleteWait > 0 || Boolean(deletingId)}
                 onClick={async () => {
                   if (pendingDelete.kind === 'draft') {
                     if (pendingDelete.field === 'gallery') {
@@ -1020,25 +756,16 @@ export default function Owner() {
                     if (result?.ok) setPendingDelete(null)
                     return
                   }
-                  if (pendingDelete.kind === 'file') {
-                    const fileId = pendingDelete.id
-                    setDeletingFileId(fileId)
-                    await removeProjectFile(pendingDelete.projectId, fileId)
-                    setDeletingFileId('')
-                    setPendingDelete(null)
-                    return
-                  }
                   const id = pendingDelete.id
                   setDeletingId(id)
                   const result = await removeProject(id)
                   setDeletingId('')
                   if (result?.ok) {
-                    if (id === editingId) resetForm()
                     setPendingDelete(null)
                   }
                 }}
               >
-                {deletingId || deletingFileId ? (
+                {deletingId ? (
                   <>
                     <Spinner />
                     {t('owner.deleting')}

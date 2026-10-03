@@ -593,16 +593,16 @@ export function AppProvider({ children }) {
     })
   }, [isOwner, locale, refreshOwnerData, runBusy, showToast])
 
-  const addProjectFiles = useCallback(async (projectId, files) => {
+  const addProjectFiles = useCallback(async (projectId, files, forcedKind = '') => {
     if (!isOwner || !projectId || !files?.length) return { ok: false, error: 'forbidden' }
     return runBusy(async () => {
       try {
         let project = projects.find((item) => item.id === projectId) || null
         for (const file of files) {
-          const kind = kindFromFileName(file.name, file.type)
+          const guessed = kindFromFileName(file.name, file.type)
           const uploaded = await uploadProjectFile({
             projectId,
-            kind: kind === 'gallery' ? 'file' : kind,
+            kind: forcedKind || (guessed === 'gallery' ? 'file' : guessed),
             file,
           })
           if (uploaded?.project) project = uploaded.project
@@ -613,6 +613,7 @@ export function AppProvider({ children }) {
         showToast(translate(locale, 'toast.filesAdded'))
         return { ok: true, project }
       } catch (err) {
+        showToast(translate(locale, 'owner.errFiles'), 'error')
         return { ok: false, error: err.code || 'files' }
       }
     })
