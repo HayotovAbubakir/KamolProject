@@ -454,7 +454,7 @@ async function handleApi(request, env) {
     if (!projectId || !['image', 'gallery', 'pdf', 'zip', 'file'].includes(kind) || !fileName) {
       return error(400, 'validation')
     }
-    const project = await env.DB.prepare('SELECT id FROM projects WHERE id = ? AND is_custom = 1')
+    const project = await env.DB.prepare('SELECT id FROM projects WHERE id = ?')
       .bind(projectId)
       .first()
     if (!project) return error(404, 'not_found')
@@ -539,6 +539,19 @@ async function handleApi(request, env) {
       )
       .run()
     if (upload.kind === 'image') {
+      const { results: oldCovers } = await env.DB.prepare(
+        `SELECT id, r2_key FROM project_files WHERE project_id = ? AND kind = 'image' AND id != ?`,
+      )
+        .bind(upload.project_id, fileId)
+        .all()
+      for (const old of oldCovers || []) {
+        try {
+          await env.FILES.delete(old.r2_key)
+        } catch {
+          /* ignore missing object */
+        }
+        await env.DB.prepare('DELETE FROM project_files WHERE id = ?').bind(old.id).run()
+      }
       await env.DB.prepare('UPDATE projects SET cover_image_key = ? WHERE id = ?')
         .bind(upload.r2_key, upload.project_id)
         .run()
@@ -556,6 +569,65 @@ async function handleApi(request, env) {
     const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(projectId).first()
     if (!row) return error(404, 'not_found')
     return json({ ok: true, project: await mapProject(env, row) })
+  }
+  if (projectOne && method === 'PATCH') {
+    const denied = requireOwner(user)
+    if (denied) return denied
+    const projectId = decodeURIComponent(projectOne[1])
+    const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(projectId).first()
+    if (!row) return error(404, 'not_found')
+    const body = await readJson(request)
+    if (!body) return error(400, 'validation')
+
+    const category = String(body.category || row.category)
+    if (!['interior', 'exterior', 'technical'].includes(category)) return error(400, 'validation')
+    const name = String(body.name ?? row.name).trim()
+    const price = Number(body.price ?? row.price)
+    const areaSqm = Number(body.areaSqm ?? row.area_sqm)
+    if (!name || !price || price < 1 || !areaSqm || areaSqm < 1) return error(400, 'validation')
+    const num = (key, fallback, min = 0) => {
+      if (body[key] === undefined || body[key] === '') return fallback
+      return Math.max(min, Number(body[key]) || min)
+    }
+
+    await env.DB.prepare(
+      `UPDATE projects SET name = ?, category = ?, accent = ?, tone = ?, style = ?, price = ?,
+         area_sqm = ?, bedrooms = ?, bathrooms = ?, stories = ?, width_m = ?, depth_m = ?, garage_cars = ?
+       WHERE id = ?`,
+    )
+      .bind(
+        name,
+        category,
+        ACCENT_BY_CATEGORY[category] || row.accent,
+        TONE_BY_CATEGORY[category] || row.tone,
+        String(body.style || row.style || 'modern').trim(),
+        price,
+        areaSqm,
+        num('bedrooms', row.bedrooms),
+        num('bathrooms', row.bathrooms),
+        num('stories', row.stories, 1),
+        num('widthM', row.width_m),
+        num('depthM', row.depth_m),
+        num('garageCars', row.garage_cars),
+        projectId,
+      )
+      .run()
+
+    if (typeof body.description === 'string') {
+      const description = body.description.trim()
+      if (!description) return error(400, 'validation')
+      for (const locale of ['uz', 'ru', 'en']) {
+        await env.DB.prepare(
+          `INSERT OR REPLACE INTO project_translations (project_id, locale, tagline, description)
+           VALUES (?, ?, ?, ?)`,
+        )
+          .bind(projectId, locale, name, description)
+          .run()
+      }
+    }
+
+    const updated = await env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(projectId).first()
+    return json({ ok: true, project: await mapProject(env, updated) })
   }
   if (projectOne && method === 'DELETE') {
     const denied = requireOwner(user)
@@ -650,11 +722,24 @@ async function handleApi(request, env) {
       }
     }
 
-    const obj = await env.FILES.get(meta.r2_key)
+    const wantsRange = request.headers.has('range')
+    const obj = await env.FILES.get(meta.r2_key, wantsRange ? { range: request.headers } : undefined)
     if (!obj) return error(404, 'not_found')
     const headers = new Headers()
     obj.writeHttpMetadata(headers)
     headers.set('x-content-type-options', 'nosniff')
+    headers.set('accept-ranges', 'bytes')
+    let status = 200
+    if (wantsRange && obj.range && obj.size) {
+      const offset = Number(obj.range.offset ?? 0)
+      const length = Number(
+        obj.range.length ?? (obj.range.suffix != null ? obj.range.suffix : obj.size - offset),
+      )
+      const start = obj.range.suffix != null ? obj.size - length : offset
+      headers.set('content-range', `bytes ${start}-${start + length - 1}/${obj.size}`)
+      headers.set('content-length', String(length))
+      status = 206
+    }
     const fileName = safeDownloadName(meta.file_name)
     const mime = String(meta.mime || headers.get('content-type') || '')
     const dangerous =
@@ -674,7 +759,7 @@ async function handleApi(request, env) {
       headers.set('content-disposition', 'inline')
     }
     headers.set('cache-control', gated ? 'private, no-store' : 'public, max-age=86400')
-    return new Response(obj.body, { headers })
+    return new Response(obj.body, { headers, status })
   }
 
   // ---- Saved ----

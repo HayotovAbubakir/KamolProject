@@ -601,18 +601,39 @@ export async function getWorkspace(env, user, catalog = []) {
 
 export async function getCart(env, userId) {
   const { results } = await env.DB.prepare(
-    'SELECT item_id, name, price, quantity, tone, meta FROM cart_items WHERE user_id = ?',
+    `SELECT c.item_id, c.name, c.price, c.quantity, c.tone, c.meta,
+            p.id AS project_id, p.name AS project_name, p.price AS project_price,
+            p.tone AS project_tone, p.cover_image_key
+     FROM cart_items c
+     LEFT JOIN projects p ON p.id = c.item_id
+     WHERE c.user_id = ?`,
   )
     .bind(userId)
     .all()
-  return (results || []).map((row) => ({
-    id: row.item_id,
-    name: row.name,
-    price: row.price,
-    quantity: row.quantity,
-    tone: row.tone || 'teal',
-    meta: row.meta || '',
-  }))
+  const items = []
+  const orphans = []
+  for (const row of results || []) {
+    const isService = String(row.item_id).startsWith('service-')
+    if (!isService && !row.project_id) {
+      orphans.push(row.item_id)
+      continue
+    }
+    items.push({
+      id: row.item_id,
+      name: isService ? row.name : row.project_name,
+      price: isService ? row.price : Number(row.project_price),
+      quantity: isService ? row.quantity : 1,
+      tone: (isService ? row.tone : row.project_tone) || 'teal',
+      meta: row.meta || '',
+      coverImage: isService ? '' : coverUrl(row.cover_image_key),
+    })
+  }
+  for (const itemId of orphans) {
+    await env.DB.prepare('DELETE FROM cart_items WHERE user_id = ? AND item_id = ?')
+      .bind(userId, itemId)
+      .run()
+  }
+  return items
 }
 
 export async function sanitizeCartItems(env, items) {
@@ -646,20 +667,21 @@ export async function sanitizeCartItems(env, items) {
     }
 
     const row = await env.DB.prepare(
-      'SELECT id, name, price, tone FROM projects WHERE id = ?',
+      'SELECT id, name, price, tone, cover_image_key FROM projects WHERE id = ?',
     )
       .bind(id)
       .first()
     if (!row) continue
-      seen.add(id)
-      next.push({
-        id: row.id,
-        name: row.name,
-        price: Number(row.price),
-        quantity: 1,
-        tone: row.tone || 'teal',
-        meta: '',
-      })
+    seen.add(id)
+    next.push({
+      id: row.id,
+      name: row.name,
+      price: Number(row.price),
+      quantity: 1,
+      tone: row.tone || 'teal',
+      meta: '',
+      coverImage: coverUrl(row.cover_image_key),
+    })
   }
   return next
 }

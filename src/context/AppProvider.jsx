@@ -3,7 +3,7 @@ import { translate } from '../i18n/translations'
 import { AppContext } from './app-context'
 import { api, fileDownloadUrl, filePreviewUrl } from '../lib/api'
 import { uploadProjectFile } from '../lib/upload'
-import { isPreviewable, kindFromFileName, projectAttachments } from '../lib/projectFiles'
+import { kindFromFileName, previewType, projectAttachments } from '../lib/projectFiles'
 
 const OWNER_LOGIN = 'owner'
 const PROJECTS_CACHE_KEY = 'kamol-projects'
@@ -33,6 +33,21 @@ function initialsFrom(user) {
   return (user.login || 'KP').slice(0, 2).toUpperCase()
 }
 
+function buildUploadJobs(payload) {
+  const jobs = []
+  if (payload.imageFile) jobs.push({ kind: 'image', file: payload.imageFile })
+  for (const file of payload.galleryFiles || []) jobs.push({ kind: 'gallery', file })
+  for (const file of payload.pdfFiles || []) jobs.push({ kind: 'pdf', file })
+  if (payload.pdfFile) jobs.push({ kind: 'pdf', file: payload.pdfFile })
+  for (const file of payload.zipFiles || []) jobs.push({ kind: 'zip', file })
+  if (payload.zipFile) jobs.push({ kind: 'zip', file: payload.zipFile })
+  for (const file of payload.extraFiles || []) {
+    const kind = kindFromFileName(file.name, file.type)
+    jobs.push({ kind: kind === 'gallery' ? 'file' : kind, file })
+  }
+  return jobs
+}
+
 function withRole(user) {
   if (!user) return null
   return {
@@ -53,6 +68,7 @@ export function AppProvider({ children }) {
   const [chatThreads, setChatThreads] = useState({})
   const [unreadChatCount, setUnreadChatCount] = useState(0)
   const [adminUsers, setAdminUsers] = useState([])
+  const [filePreview, setFilePreview] = useState(null)
   const [ownerStats, setOwnerStats] = useState(null)
   const [cartItems, setCartItems] = useState([])
   const [savedIds, setSavedIds] = useState([])
@@ -551,23 +567,7 @@ export function AppProvider({ children }) {
     try {
       const data = await api.createProject(fields)
       let project = data.project
-      const jobs = []
-      if (payload.imageFile) jobs.push({ kind: 'image', file: payload.imageFile })
-      for (const file of payload.galleryFiles || []) {
-        jobs.push({ kind: 'gallery', file })
-      }
-      for (const file of payload.pdfFiles || []) {
-        jobs.push({ kind: 'pdf', file })
-      }
-      if (payload.pdfFile) jobs.push({ kind: 'pdf', file: payload.pdfFile })
-      for (const file of payload.zipFiles || []) {
-        jobs.push({ kind: 'zip', file })
-      }
-      if (payload.zipFile) jobs.push({ kind: 'zip', file: payload.zipFile })
-      for (const file of payload.extraFiles || []) {
-        const kind = kindFromFileName(file.name, file.type)
-        jobs.push({ kind: kind === 'gallery' ? 'file' : kind, file })
-      }
+      const jobs = buildUploadJobs(payload)
 
       for (let index = 0; index < jobs.length; index += 1) {
         payload.onProgress?.({
@@ -618,6 +618,50 @@ export function AppProvider({ children }) {
     })
   }, [isOwner, locale, projects, runBusy, showToast])
 
+  const updateProject = useCallback(async (projectId, payload) => {
+    if (!isOwner || !projectId) return { ok: false, error: 'forbidden' }
+    return runBusy(async () => {
+      try {
+        const data = await api.updateProject(projectId, {
+          name: payload.name,
+          description: payload.description,
+          category: payload.category,
+          style: payload.style,
+          price: payload.price,
+          areaSqm: payload.areaSqm,
+          bedrooms: payload.bedrooms,
+          bathrooms: payload.bathrooms,
+          stories: payload.stories,
+          widthM: payload.widthM,
+          depthM: payload.depthM,
+          garageCars: payload.garageCars,
+        })
+        let project = data.project
+        const jobs = buildUploadJobs(payload)
+        for (let index = 0; index < jobs.length; index += 1) {
+          payload.onProgress?.({
+            current: index + 1,
+            total: jobs.length,
+            name: jobs[index].file.name,
+          })
+          const uploaded = await uploadProjectFile({
+            projectId,
+            kind: jobs[index].kind,
+            file: jobs[index].file,
+          })
+          if (uploaded?.project) project = uploaded.project
+        }
+        setProjects((list) => list.map((item) => (item.id === project.id ? project : item)))
+        showToast(translate(locale, 'toast.projectUpdated'))
+        return { ok: true, project }
+      } catch (err) {
+        return { ok: false, error: err.code || 'files' }
+      }
+    })
+  }, [isOwner, locale, runBusy, showToast])
+
+  const closeFilePreview = useCallback(() => setFilePreview(null), [])
+
   const removeProjectFile = useCallback(async (projectId, fileId) => {
     if (!isOwner) return { ok: false, error: 'forbidden' }
     return runBusy(async () => {
@@ -642,6 +686,8 @@ export function AppProvider({ children }) {
       try {
         await api.deleteProject(projectId)
         setProjects((list) => list.filter((item) => item.id !== projectId))
+        setCartItems((list) => list.filter((item) => item.id !== projectId))
+        setSavedIds((list) => list.filter((id) => id !== projectId))
         if (isOwner) await refreshOwnerData()
         showToast(translate(locale, 'toast.projectRemoved'))
         return { ok: true }
@@ -675,8 +721,14 @@ export function AppProvider({ children }) {
       return false
     }
     try {
-      if (isPreviewable(file)) {
-        window.open(filePreviewUrl(fileId), '_blank', 'noopener,noreferrer')
+      const type = previewType(file)
+      if (type) {
+        setFilePreview({
+          type,
+          name: fileName,
+          url: filePreviewUrl(fileId),
+          downloadUrl: fileDownloadUrl(fileId),
+        })
         return true
       }
       return await runBusy(async () => {
@@ -834,6 +886,9 @@ export function AppProvider({ children }) {
     removeProjectFile,
     removeProject,
     downloadProjectFile,
+    filePreview,
+    closeFilePreview,
+    updateProject,
     listUsers,
     grantProjectToUser,
     revokeProjectFromUser,
@@ -885,6 +940,9 @@ export function AppProvider({ children }) {
     removeProjectFile,
     removeProject,
     downloadProjectFile,
+    filePreview,
+    closeFilePreview,
+    updateProject,
     listUsers,
     grantProjectToUser,
     revokeProjectFromUser,

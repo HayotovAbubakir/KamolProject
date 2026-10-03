@@ -6350,12 +6350,203 @@ html[data-theme='dark'] .confirm-dialog {
   gap: 0.7rem;
 }
 
-.owner-project-list li {
+.owner-project-list > li {
   display: grid;
   gap: 0.75rem;
   padding: 0.85rem 0.9rem;
   border: 1px solid var(--line);
   border-radius: 12px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.owner-project-list > li.is-editing {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.owner-project-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.4rem;
+}
+
+.owner-icon-btn {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+
+.owner-icon-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.owner-icon-btn.is-danger:hover:not(:disabled) {
+  border-color: #e5484d;
+  background: color-mix(in srgb, #e5484d 10%, transparent);
+  color: #e5484d;
+}
+
+.owner-icon-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.owner-form-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.owner-form-editing {
+  margin-top: -0.4rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+  color: var(--ink-2);
+  font-size: 0.86rem;
+}
+
+.owner-plan-form.is-editing {
+  border-color: var(--accent);
+}
+
+.gallery-previews.is-existing {
+  margin-bottom: 0.4rem;
+}
+
+.file-preview-backdrop {
+  padding: clamp(0.5rem, 2vw, 1.5rem);
+}
+
+.file-preview {
+  width: min(1100px, 100%);
+  height: min(88svh, 900px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface-2);
+  box-shadow: var(--shadow-lg, 0 30px 80px rgba(0, 0, 0, 0.35));
+}
+
+.file-preview.is-audio {
+  width: min(560px, 100%);
+  height: auto;
+}
+
+.file-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 0.75rem 0.9rem 0.75rem 1.1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.file-preview-head strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.file-preview-actions .btn {
+  min-height: 40px;
+  gap: 0.45rem;
+  padding: 0 0.9rem;
+  font-size: 0.85rem;
+}
+
+.file-preview-close {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.file-preview-body {
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+}
+
+.file-preview-body iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.file-preview-body img,
+.file-preview-body video {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.file-preview-body video {
+  width: 100%;
+  height: 100%;
+  background: #000;
+}
+
+.file-preview-audio {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  padding: 2rem 1.2rem;
+}
+
+.file-preview-audio span {
+  width: 72px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 2rem;
+}
+
+.file-preview-audio audio {
+  width: 100%;
+}
+
+@media (max-width: 560px) {
+  .file-preview {
+    height: 92svh;
+    border-radius: 16px;
+  }
+
+  .file-preview-actions .btn {
+    padding: 0 0.7rem;
+  }
 }
 
 .owner-project-head {
@@ -7879,12 +8070,8 @@ html[data-theme='dark'] .account-language > div {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .owner-project-head {
-    flex-wrap: wrap;
-  }
-
-  .owner-project-head .btn {
-    width: 100%;
+  .owner-project-meta {
+    min-width: 0;
   }
 
   .pricing-grid {

@@ -191,6 +191,15 @@ export default function Projects() {
     [projects],
   )
 
+  const storyOptions = useMemo(() => {
+    const values = new Set([1, 2, 3])
+    catalogProjects.forEach((project) => {
+      const value = Number(project.stories)
+      if (Number.isFinite(value) && value > 0) values.add(value)
+    })
+    return [...values].sort((a, b) => a - b).map((value) => ({ value: String(value), label: String(value) }))
+  }, [catalogProjects])
+
   const filteredProjects = useMemo(() => {
     const byFilters = catalogProjects.filter((project) => {
       const matchesCategory = category === 'all' || project.category === category
@@ -390,12 +399,7 @@ export default function Projects() {
                   aria-label={t('plan.stories')}
                   value={stories}
                   onChange={setStories}
-                  options={[
-                    { value: 'all', label: copy.all },
-                    { value: '1', label: '1' },
-                    { value: '2', label: '2' },
-                    { value: '3', label: '3' },
-                  ]}
+                  options={[{ value: 'all', label: copy.all }, ...storyOptions]}
                 />
               </label>
               <label>

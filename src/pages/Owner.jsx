@@ -63,6 +63,7 @@ export default function Owner() {
     openAuth,
     t,
     addProject,
+    updateProject,
     addProjectFiles,
     removeProjectFile,
     removeProject,
@@ -122,6 +123,9 @@ export default function Owner() {
   const [draft, setDraft] = useState('')
   const [pendingDelete, setPendingDelete] = useState(null)
   const [deleteWait, setDeleteWait] = useState(5)
+  const [editingId, setEditingId] = useState('')
+  const formRef = useRef(null)
+  const editingProject = editingId ? projects.find((item) => item.id === editingId) : null
 
   const users = listUsers()
   const resolvedUserId =
@@ -208,16 +212,65 @@ export default function Owner() {
     extraFiles: [],
   }
 
+  const resetForm = () => {
+    setEditingId('')
+    setFormError('')
+    setForm(emptyForm)
+    setImagePreview('')
+    setGalleryPreviews((prev) => {
+      prev.forEach((url) => URL.revokeObjectURL(url))
+      return []
+    })
+  }
+
+  const startEdit = (project) => {
+    const text = (value) => {
+      if (!value) return ''
+      if (typeof value === 'string') return value
+      return value.uz || value.en || value.ru || ''
+    }
+    const asText = (value, fallback = '') =>
+      value === null || value === undefined ? fallback : String(value)
+    setGalleryPreviews((prev) => {
+      prev.forEach((url) => URL.revokeObjectURL(url))
+      return []
+    })
+    setFormError('')
+    setEditingId(project.id)
+    setForm({
+      ...emptyForm,
+      name: project.name || '',
+      description: text(project.description),
+      category: project.category === 'interior' ? 'interior' : 'exterior',
+      style: project.style || 'modern',
+      price: asText(project.price),
+      areaSqm: asText(project.areaSqm),
+      bedrooms: asText(project.bedrooms, '0'),
+      bathrooms: asText(project.bathrooms, '0'),
+      stories: asText(project.stories, '1'),
+      widthM: asText(project.widthM, '0'),
+      depthM: asText(project.depthM, '0'),
+      garageCars: asText(project.garageCars, '0'),
+    })
+    setImagePreview(project.coverImage || '')
+    window.requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  }
+
   const onAddProject = async (event) => {
     event.preventDefault()
     setBusy(true)
     setUploadStatus('')
-    const result = await addProject({
+    const payload = {
       ...form,
       onProgress: ({ current, total, name }) => {
         setUploadStatus(`${current}/${total} · ${name}`)
       },
-    })
+    }
+    const result = editingId
+      ? await updateProject(editingId, payload)
+      : await addProject(payload)
     setBusy(false)
     setUploadStatus('')
     if (!result.ok) {
@@ -231,13 +284,7 @@ export default function Owner() {
       setFormError(map[result.error] || t('owner.projectError'))
       return
     }
-    setFormError('')
-    setForm(emptyForm)
-    setImagePreview('')
-    setGalleryPreviews((prev) => {
-      prev.forEach((url) => URL.revokeObjectURL(url))
-      return []
-    })
+    resetForm()
   }
 
   const setFile = (key) => (event) => {
@@ -247,7 +294,7 @@ export default function Owner() {
       const url = URL.createObjectURL(file)
       setImagePreview(url)
     }
-    if (key === 'imageFile' && !file) setImagePreview('')
+    if (key === 'imageFile' && !file) setImagePreview(editingProject?.coverImage || '')
   }
 
   const setGallery = (event) => {
@@ -385,8 +432,24 @@ export default function Owner() {
 
       {tab === 'projects' ? (
         <div className="owner-projects-layout">
-          <form className="account-form-card owner-plan-form" onSubmit={onAddProject}>
-              <h2>{t('owner.addProject')}</h2>
+          <form
+            ref={formRef}
+            className={`account-form-card owner-plan-form${editingId ? ' is-editing' : ''}`}
+            onSubmit={onAddProject}
+          >
+              <div className="owner-form-head">
+                <h2>{editingId ? t('owner.editProject') : t('owner.addProject')}</h2>
+                {editingId ? (
+                  <button type="button" className="btn btn-secondary" onClick={resetForm} disabled={busy}>
+                    {t('owner.cancelEdit')}
+                  </button>
+                ) : null}
+              </div>
+              {editingProject ? (
+                <p className="owner-form-editing">
+                  {t('owner.editingNow')} <strong>{editingProject.name}</strong>
+                </p>
+              ) : null}
 
               <div className="field-row">
                 <label className="field">
@@ -452,7 +515,6 @@ export default function Owner() {
                   <input
                     type="number"
                     min="1"
-                    max="5"
                     value={form.stories}
                     onChange={(e) => setForm((prev) => ({ ...prev, stories: e.target.value }))}
                   />
@@ -549,6 +611,32 @@ export default function Owner() {
                     {form.galleryFiles.length ? t('owner.addMoreFiles') : t('owner.chooseFile')}
                   </span>
                   <input type="file" accept="image/*" multiple onChange={setGallery} />
+                  {editingProject?.gallery?.length ? (
+                    <div className="gallery-previews is-existing">
+                      {editingProject.gallery.map((item) => (
+                        <div key={item.id} className="gallery-preview-item">
+                          <img src={item.url} alt="" />
+                          <button
+                            type="button"
+                            className="gallery-preview-remove"
+                            aria-label={t('owner.removeFile')}
+                            onClick={(event) => {
+                              event.preventDefault()
+                              event.stopPropagation()
+                              setPendingDelete({
+                                kind: 'file',
+                                id: item.id,
+                                projectId: editingProject.id,
+                                name: item.name,
+                              })
+                            }}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
                   {galleryPreviews.length ? (
                     <div className="gallery-previews">
                       {galleryPreviews.map((src, index) => (
@@ -638,8 +726,10 @@ export default function Owner() {
                 {busy ? (
                   <>
                     <Spinner />
-                    {t('owner.publishing')}
+                    {editingId ? t('owner.saving') : t('owner.publishing')}
                   </>
+                ) : editingId ? (
+                  t('owner.saveChanges')
                 ) : (
                   t('owner.publish')
                 )}
@@ -653,7 +743,7 @@ export default function Owner() {
             ) : (
               <ul className="owner-project-list">
                 {projects.map((project) => (
-                  <li key={project.id}>
+                  <li key={project.id} className={project.id === editingId ? 'is-editing' : ''}>
                     <div className="owner-project-head">
                     <div className="owner-project-meta">
                       {project.coverImage ? (
@@ -669,16 +759,47 @@ export default function Owner() {
                         </small>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={deletingId === project.id}
-                      onClick={() =>
-                        setPendingDelete({ kind: 'project', id: project.id, name: project.name })
-                      }
-                    >
-                      {t('owner.delete')}
-                    </button>
+                    <div className="owner-project-actions">
+                      <button
+                        type="button"
+                        className="owner-icon-btn"
+                        aria-label={t('owner.edit')}
+                        title={t('owner.edit')}
+                        disabled={busy}
+                        onClick={() => startEdit(project)}
+                      >
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                          <path
+                            d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"
+                            stroke="currentColor"
+                            strokeWidth="1.7"
+                            strokeLinejoin="round"
+                          />
+                          <path d="m13.5 6.5 4 4" stroke="currentColor" strokeWidth="1.7" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="owner-icon-btn is-danger"
+                        aria-label={t('owner.delete')}
+                        title={t('owner.delete')}
+                        disabled={deletingId === project.id}
+                        onClick={() =>
+                          setPendingDelete({ kind: 'project', id: project.id, name: project.name })
+                        }
+                      >
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                          <path
+                            d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"
+                            stroke="currentColor"
+                            strokeWidth="1.7"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                          <path d="M10 11v6M14 11v6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                        </svg>
+                      </button>
+                    </div>
                     </div>
                     <div className="owner-project-files">
                       {projectAttachments(project).length ? (
@@ -911,7 +1032,10 @@ export default function Owner() {
                   setDeletingId(id)
                   const result = await removeProject(id)
                   setDeletingId('')
-                  if (result?.ok) setPendingDelete(null)
+                  if (result?.ok) {
+                    if (id === editingId) resetForm()
+                    setPendingDelete(null)
+                  }
                 }}
               >
                 {deletingId || deletingFileId ? (

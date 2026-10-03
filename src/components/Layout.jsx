@@ -6,6 +6,7 @@ import AuthModal from './AuthModal'
 import ToastHost from './ToastHost'
 import BackToTop from './BackToTop'
 import AppLoader from './AppLoader'
+import FilePreviewModal from './FilePreviewModal'
 import { useApp } from '../context/useApp'
 
 export default function Layout() {
@@ -65,6 +66,7 @@ export default function Layout() {
       {ready && pending > 0 ? <AppLoader overlay label={t('ui.working')} /> : null}
       <BackToTop />
       <AuthModal />
+      <FilePreviewModal />
       <ToastHost />
     </div>
   )

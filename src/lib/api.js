@@ -45,6 +45,8 @@ export const api = {
   project: (id) => request(`/api/projects/${encodeURIComponent(id)}`),
   createProject: (body) => request('/api/projects', { method: 'POST', body }),
   deleteProject: (id) => request(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  updateProject: (id, body) =>
+    request(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
   deleteProjectFile: (projectId, fileId) =>
     request(
       `/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`,

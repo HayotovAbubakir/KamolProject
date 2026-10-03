@@ -29,14 +29,21 @@ export function fileChipLabel(file) {
   return name || file?.kind || 'file'
 }
 
-export function isPreviewable(file) {
+export function previewType(file) {
   const name = String(file?.name || '').toLowerCase()
   const mime = String(file?.mime || '').toLowerCase()
   const kind = String(file?.kind || '')
-  if (kind === 'pdf' || mime.includes('pdf') || name.endsWith('.pdf')) return true
-  if (mime.startsWith('image/') || /\.(jpe?g|png|webp|gif|svg|bmp|avif)$/i.test(name)) return true
-  if (mime.startsWith('text/') || /\.(txt|csv|md|log|json)$/i.test(name)) return true
-  return false
+  if (kind === 'pdf' || mime.includes('pdf') || name.endsWith('.pdf')) return 'pdf'
+  if (/\.svg$/i.test(name) || mime.includes('svg')) return null
+  if (mime.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(name)) return 'image'
+  if (mime.startsWith('audio/') || /\.(mp3|m4a|aac|wav|ogg|oga|flac|opus)$/i.test(name)) return 'audio'
+  if (mime.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv)$/i.test(name)) return 'video'
+  if (mime.startsWith('text/plain') || /\.(txt|csv|md|log|json)$/i.test(name)) return 'text'
+  return null
+}
+
+export function isPreviewable(file) {
+  return Boolean(previewType(file))
 }
 
 export function kindFromFileName(fileName = '', mime = '') {
