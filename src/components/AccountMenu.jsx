@@ -7,7 +7,9 @@ function MenuIcon({ type }) {
   const paths = {
     profile: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm7 8a7 7 0 0 0-14 0',
     saved: 'M6 4h12v16l-6-4-6 4V4Z',
+    purchases: 'M4 7h16v12H4V7Zm3-3h10l1 3H6l1-3Z',
     bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',
+    chat: 'M4 5h16v11H8l-4 3V5Z',
     settings: 'M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7-3.5 2-1-2-3-2 .2-1.4-1.4.2-2L12 3 9.2 5l.2 2L8 8.2 6 8 4 11l2 1-2 1 2 3 2-.2 1.4 1.4-.2 2L12 21l2.8-1.8-.2-2 1.4-1.4 2 .2 2-3-1-1Z',
   }
 
@@ -102,7 +104,11 @@ export default function AccountMenu({ overHero = false }) {
             </span>
             <div>
               <strong>{isAuthenticated ? displayName : t('account.greeting')}</strong>
-              <small>{isAuthenticated ? user.login : t('account.demo')}</small>
+              <small>
+                {isAuthenticated
+                  ? `${user.publicId ? `ID #${user.publicId} · ` : ''}${user.login}`
+                  : t('account.demo')}
+              </small>
             </div>
           </div>
 
@@ -126,8 +132,8 @@ export default function AccountMenu({ overHero = false }) {
                 {t('account.owner')}
               </Link>
             ) : null}
-            <Link to="/messages" onClick={() => setOpen(false)}>
-              <MenuIcon type="bell" />
+            <Link to={isOwner ? '/owner?tab=chat' : '/messages'} onClick={() => setOpen(false)}>
+              <MenuIcon type="chat" />
               {t('account.messages')}
               {unreadChatCount ? <em>{unreadChatCount}</em> : null}
             </Link>
@@ -139,6 +145,10 @@ export default function AccountMenu({ overHero = false }) {
               <MenuIcon type="saved" />
               {t('account.saved')}
               {savedIds.length ? <em>{savedIds.length}</em> : null}
+            </Link>
+            <Link to="/purchases" onClick={() => setOpen(false)}>
+              <MenuIcon type="purchases" />
+              {t('account.purchases')}
             </Link>
             <Link to="/notifications" onClick={() => setOpen(false)}>
               <MenuIcon type="bell" />

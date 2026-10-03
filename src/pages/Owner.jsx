@@ -1,8 +1,60 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import SelectMenu from '../components/SelectMenu'
+import Spinner from '../components/Spinner'
 import { useApp } from '../context/useApp'
+import { projectAttachments, fileChipLabel } from '../lib/projectFiles'
+import { styleOptions } from '../lib/styles'
+import ModalPortal from '../components/ModalPortal'
+import OwnerUsers from '../components/OwnerUsers'
+
+const OWNER_TABS = ['overview', 'users', 'projects', 'chat']
+
+function openPickedFile(file, event) {
+  event.preventDefault()
+  event.stopPropagation()
+  if (!file) return
+  const url = URL.createObjectURL(file)
+  const opened = window.open(url, '_blank', 'noopener,noreferrer')
+  if (!opened) {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = file.name || 'file'
+    link.click()
+  }
+  window.setTimeout(() => URL.revokeObjectURL(url), 120000)
+}
+
+function DraftFileList({ files, field, onRemove, openLabel }) {
+  if (!files.length) return null
+  return (
+    <ul className="upload-file-list">
+      {files.map((file, index) => (
+        <li key={`${file.name}-${index}`} className="upload-file-row">
+          <button
+            type="button"
+            className="upload-file-open"
+            onClick={(event) => openPickedFile(file, event)}
+          >
+            {file.name}
+          </button>
+          <button
+            type="button"
+            aria-label={openLabel}
+            onClick={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              onRemove(field, index, file)
+            }}
+          >
+            ×
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 export default function Owner() {
   const {
@@ -11,19 +63,39 @@ export default function Owner() {
     openAuth,
     t,
     addProject,
+    addProjectFiles,
+    removeProjectFile,
     removeProject,
+    downloadProjectFile,
     projects,
     listUsers,
+    grantProjectToUser,
+    revokeProjectFromUser,
     getThread,
     sendChat,
     openChatThread,
     ownerStats,
+    unreadChatCount,
   } = useApp()
 
-  const [tab, setTab] = useState('overview')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tabParam = searchParams.get('tab')
+  const [tab, setTab] = useState(OWNER_TABS.includes(tabParam) ? tabParam : 'overview')
+
+  useEffect(() => {
+    setTab(OWNER_TABS.includes(tabParam) ? tabParam : 'overview')
+  }, [tabParam])
+
+  const goTab = (id) => {
+    setTab(id)
+    if (id === 'overview') setSearchParams({})
+    else setSearchParams({ tab: id })
+  }
+  const threadEndRef = useRef(null)
+  const [deletingId, setDeletingId] = useState('')
+  const [deletingFileId, setDeletingFileId] = useState('')
   const [form, setForm] = useState({
     name: '',
-    tagline: '',
     description: '',
     category: 'exterior',
     price: '1800',
@@ -36,31 +108,67 @@ export default function Owner() {
     garageCars: '2',
     style: 'modern',
     imageFile: null,
-    pdfFile: null,
-    zipFile: null,
-    cadastreFile: null,
+    galleryFiles: [],
+    pdfFiles: [],
+    zipFiles: [],
+    extraFiles: [],
   })
   const [imagePreview, setImagePreview] = useState('')
+  const [galleryPreviews, setGalleryPreviews] = useState([])
   const [busy, setBusy] = useState(false)
+  const [uploadStatus, setUploadStatus] = useState('')
   const [formError, setFormError] = useState('')
   const [activeUserId, setActiveUserId] = useState('')
   const [draft, setDraft] = useState('')
+  const [pendingDelete, setPendingDelete] = useState(null)
+  const [deleteWait, setDeleteWait] = useState(5)
 
   const users = listUsers()
   const resolvedUserId =
     activeUserId && users.some((item) => item.id === activeUserId)
       ? activeUserId
       : users[0]?.id || ''
-  const customProjects = useMemo(
-    () => projects.filter((item) => item.custom),
-    [projects],
-  )
   const thread = resolvedUserId ? getThread(resolvedUserId) : []
   const activeUser = users.find((item) => item.id === resolvedUserId)
 
   useEffect(() => {
     if (resolvedUserId) openChatThread(resolvedUserId)
   }, [resolvedUserId, openChatThread])
+
+  useEffect(() => {
+    if (tab !== 'chat' || !resolvedUserId) return undefined
+    const timer = window.setInterval(() => {
+      openChatThread(resolvedUserId)
+    }, 8000)
+    return () => window.clearInterval(timer)
+  }, [tab, resolvedUserId, openChatThread])
+
+  useEffect(() => {
+    if (tab !== 'chat') return
+    threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [tab, thread.length, thread[thread.length - 1]?.id])
+
+  useEffect(() => {
+    if (!pendingDelete) return undefined
+    setDeleteWait(3)
+    const timer = window.setInterval(() => {
+      setDeleteWait((current) => Math.max(0, current - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [pendingDelete?.kind, pendingDelete?.id, pendingDelete?.field, pendingDelete?.index])
+
+  useEffect(() => {
+    if (!pendingDelete) return undefined
+    document.body.classList.add('modal-open')
+    const onKey = (event) => {
+      if (event.key === 'Escape' && !deletingId && !deletingFileId) setPendingDelete(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.classList.remove('modal-open')
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [pendingDelete, deletingId, deletingFileId])
 
   if (!isAuthenticated) {
     return (
@@ -82,7 +190,6 @@ export default function Owner() {
 
   const emptyForm = {
     name: '',
-    tagline: '',
     description: '',
     category: 'exterior',
     price: '1800',
@@ -95,24 +202,28 @@ export default function Owner() {
     garageCars: '2',
     style: 'modern',
     imageFile: null,
-    pdfFile: null,
-    zipFile: null,
-    cadastreFile: null,
+    galleryFiles: [],
+    pdfFiles: [],
+    zipFiles: [],
+    extraFiles: [],
   }
 
   const onAddProject = async (event) => {
     event.preventDefault()
     setBusy(true)
-    const result = await addProject(form)
+    setUploadStatus('')
+    const result = await addProject({
+      ...form,
+      onProgress: ({ current, total, name }) => {
+        setUploadStatus(`${current}/${total} · ${name}`)
+      },
+    })
     setBusy(false)
+    setUploadStatus('')
     if (!result.ok) {
       const map = {
         validation: t('owner.projectError'),
-        image_size: t('owner.errImage'),
-        pdf_size: t('owner.errPdf'),
-        zip_size: t('owner.errZip'),
-        cadastre_size: t('owner.errCadastre'),
-        cadastre_type: t('owner.errCadastreType'),
+        image_type: t('owner.errImageType'),
         pdf_type: t('owner.errPdfType'),
         zip_type: t('owner.errZipType'),
         files: t('owner.errFiles'),
@@ -123,6 +234,10 @@ export default function Owner() {
     setFormError('')
     setForm(emptyForm)
     setImagePreview('')
+    setGalleryPreviews((prev) => {
+      prev.forEach((url) => URL.revokeObjectURL(url))
+      return []
+    })
   }
 
   const setFile = (key) => (event) => {
@@ -133,6 +248,57 @@ export default function Owner() {
       setImagePreview(url)
     }
     if (key === 'imageFile' && !file) setImagePreview('')
+  }
+
+  const setGallery = (event) => {
+    const incoming = Array.from(event.target.files || [])
+    if (!incoming.length) return
+    setForm((prev) => ({
+      ...prev,
+      galleryFiles: [...prev.galleryFiles, ...incoming],
+    }))
+    setGalleryPreviews((prev) => [
+      ...prev,
+      ...incoming.map((file) => URL.createObjectURL(file)),
+    ])
+    event.target.value = ''
+  }
+
+  const addFiles = (key) => (event) => {
+    const incoming = Array.from(event.target.files || [])
+    if (!incoming.length) return
+    setForm((prev) => ({ ...prev, [key]: [...prev[key], ...incoming] }))
+    event.target.value = ''
+  }
+
+  const removeNamedFile = (key, index) => {
+    setForm((prev) => ({
+      ...prev,
+      [key]: prev[key].filter((_, i) => i !== index),
+    }))
+  }
+
+  const askRemoveDraft = (field, index, file) => {
+    setPendingDelete({
+      kind: 'draft',
+      id: `draft-${field}-${index}`,
+      field,
+      index,
+      name: file?.name || '',
+    })
+  }
+
+  const removeGalleryFile = (index) => {
+    setForm((prev) => ({
+      ...prev,
+      galleryFiles: prev.galleryFiles.filter((_, i) => i !== index),
+    }))
+    setGalleryPreviews((prev) => {
+      const next = [...prev]
+      const [removed] = next.splice(index, 1)
+      if (removed) URL.revokeObjectURL(removed)
+      return next
+    })
   }
 
   const onSend = (event) => {
@@ -149,30 +315,40 @@ export default function Owner() {
           <div>
             <span className="section-kicker">{t('owner.kicker')}</span>
             <h1>{t('owner.title')}</h1>
-            <p className="section-copy">{t('owner.intro')}</p>
           </div>
         </div>
       </Reveal>
 
-      <div className="owner-tabs">
+      <div className="owner-tabs" role="tablist" aria-label={t('owner.title')}>
         {[
-          ['overview', t('owner.tabOverview')],
-          ['projects', t('owner.tabProjects')],
-          ['chat', t('owner.tabChat')],
-        ].map(([id, label]) => (
+          ['overview', t('owner.tabOverview'), t('owner.tabOverviewHint')],
+          ['users', t('owner.tabUsers'), t('owner.tabUsersHint')],
+          ['projects', t('owner.tabProjects'), t('owner.tabProjectsHint')],
+          ['chat', t('owner.tabChat'), t('owner.tabChatHint')],
+        ].map(([id, label, hint]) => (
           <button
             type="button"
             key={id}
+            role="tab"
+            aria-selected={tab === id}
             className={tab === id ? 'is-active' : ''}
-            onClick={() => setTab(id)}
+            onClick={() => goTab(id)}
           >
-            {label}
+            <span>
+              <strong>{label}</strong>
+              <small>{hint}</small>
+            </span>
+            {id === 'chat' && unreadChatCount ? (
+              <em className="owner-tab-badge">{unreadChatCount}</em>
+            ) : null}
           </button>
         ))}
       </div>
 
+      <div className="owner-body">
       {tab === 'overview' ? (
-        <Reveal>
+        <Reveal className="owner-fill">
+          <div className="owner-overview">
           <div className="owner-stats">
             <article>
               <strong>{ownerStats?.users ?? 0}</strong>
@@ -191,15 +367,26 @@ export default function Owner() {
               <span>{t('owner.statOrders')}</span>
             </article>
           </div>
+          <div className="owner-quick-actions">
+            <button type="button" className="btn btn-primary" onClick={() => goTab('projects')}>
+              {t('owner.addProject')}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => goTab('users')}>
+              {t('owner.tabUsers')}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => goTab('chat')}>
+              {t('owner.tabChat')}
+              {unreadChatCount ? ` · ${unreadChatCount}` : ''}
+            </button>
+          </div>
+          </div>
         </Reveal>
       ) : null}
 
       {tab === 'projects' ? (
-        <div className="owner-grid owner-grid-wide">
-          <Reveal>
-            <form className="account-form-card owner-plan-form" onSubmit={onAddProject}>
+        <div className="owner-projects-layout">
+          <form className="account-form-card owner-plan-form" onSubmit={onAddProject}>
               <h2>{t('owner.addProject')}</h2>
-              <p className="section-copy">{t('owner.addHint')}</p>
 
               <div className="field-row">
                 <label className="field">
@@ -208,14 +395,6 @@ export default function Owner() {
                     value={form.name}
                     onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
                     required
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('owner.tagline')}</span>
-                  <input
-                    value={form.tagline}
-                    onChange={(e) => setForm((prev) => ({ ...prev, tagline: e.target.value }))}
-                    placeholder={t('owner.taglinePh')}
                   />
                 </label>
               </div>
@@ -242,13 +421,7 @@ export default function Owner() {
                     aria-label={t('owner.style')}
                     value={form.style}
                     onChange={(style) => setForm((prev) => ({ ...prev, style }))}
-                    options={[
-                      { value: 'modern', label: 'Modern' },
-                      { value: 'contemporary', label: 'Contemporary' },
-                      { value: 'minimal', label: 'Minimal' },
-                      { value: 'courtyard', label: 'Courtyard' },
-                      { value: 'farmhouse', label: 'Farmhouse' },
-                    ]}
+                    options={styleOptions()}
                   />
                 </label>
               </div>
@@ -349,79 +522,240 @@ export default function Owner() {
               </label>
 
               <div className="owner-upload-grid">
-                <label className="upload-box">
+                <label className={`upload-box ${form.imageFile ? 'has-file' : ''}`}>
                   <strong>{t('owner.coverImage')}</strong>
                   <small>{t('owner.coverHint')}</small>
+                  <span className="upload-pick">
+                    {form.imageFile ? t('owner.changeFile') : t('owner.chooseFile')}
+                  </span>
                   <input type="file" accept="image/*" onChange={setFile('imageFile')} />
                   {imagePreview ? <img src={imagePreview} alt="" className="upload-preview" /> : null}
-                  {form.imageFile ? <em>{form.imageFile.name}</em> : null}
+                  {form.imageFile ? (
+                    <button
+                      type="button"
+                      className="upload-file-open"
+                      onClick={(event) => openPickedFile(form.imageFile, event)}
+                    >
+                      {form.imageFile.name}
+                    </button>
+                  ) : (
+                    <em className="upload-empty">{t('owner.noFile')}</em>
+                  )}
                 </label>
-                <label className="upload-box">
+                <label className={`upload-box is-wide ${form.galleryFiles.length ? 'has-file' : ''}`}>
+                  <strong>{t('owner.galleryImages')}</strong>
+                  <small>{t('owner.galleryHint')}</small>
+                  <span className="upload-pick">
+                    {form.galleryFiles.length ? t('owner.addMoreFiles') : t('owner.chooseFile')}
+                  </span>
+                  <input type="file" accept="image/*" multiple onChange={setGallery} />
+                  {galleryPreviews.length ? (
+                    <div className="gallery-previews">
+                      {galleryPreviews.map((src, index) => (
+                        <div key={`${src}-${index}`} className="gallery-preview-item">
+                          <img src={src} alt="" />
+                          <button
+                            type="button"
+                            className="gallery-preview-remove"
+                            aria-label={t('owner.removeFile')}
+                            onClick={(event) => {
+                              event.preventDefault()
+                              event.stopPropagation()
+                              askRemoveDraft('gallery', index, form.galleryFiles[index])
+                            }}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  {form.galleryFiles.length ? (
+                    <em className="upload-name">{`${form.galleryFiles.length} ${t('owner.photos')}`}</em>
+                  ) : (
+                    <em className="upload-empty">{t('owner.noFile')}</em>
+                  )}
+                </label>
+                <label className={`upload-box is-wide ${form.pdfFiles.length ? 'has-file' : ''}`}>
                   <strong>{t('owner.pdfFile')}</strong>
                   <small>{t('owner.pdfHint')}</small>
-                  <input type="file" accept="application/pdf,.pdf" onChange={setFile('pdfFile')} />
-                  {form.pdfFile ? <em>{form.pdfFile.name}</em> : null}
+                  <span className="upload-pick">
+                    {form.pdfFiles.length ? t('owner.addMoreFiles') : t('owner.chooseFile')}
+                  </span>
+                  <input type="file" accept="application/pdf,.pdf" multiple onChange={addFiles('pdfFiles')} />
+                  {form.pdfFiles.length ? (
+                    <DraftFileList
+                      files={form.pdfFiles}
+                      field="pdfFiles"
+                      onRemove={askRemoveDraft}
+                      openLabel={t('owner.removeFile')}
+                    />
+                  ) : (
+                    <em className="upload-empty">{t('owner.noFile')}</em>
+                  )}
                 </label>
-                <label className="upload-box">
+                <label className={`upload-box is-wide ${form.zipFiles.length ? 'has-file' : ''}`}>
                   <strong>{t('owner.zipFile')}</strong>
                   <small>{t('owner.zipHint')}</small>
-                  <input type="file" accept=".zip,application/zip" onChange={setFile('zipFile')} />
-                  {form.zipFile ? <em>{form.zipFile.name}</em> : null}
+                  <span className="upload-pick">
+                    {form.zipFiles.length ? t('owner.addMoreFiles') : t('owner.chooseFile')}
+                  </span>
+                  <input type="file" accept=".zip,application/zip" multiple onChange={addFiles('zipFiles')} />
+                  {form.zipFiles.length ? (
+                    <DraftFileList
+                      files={form.zipFiles}
+                      field="zipFiles"
+                      onRemove={askRemoveDraft}
+                      openLabel={t('owner.removeFile')}
+                    />
+                  ) : (
+                    <em className="upload-empty">{t('owner.noFile')}</em>
+                  )}
+                </label>
+                <label className={`upload-box is-wide ${form.extraFiles.length ? 'has-file' : ''}`}>
+                  <strong>{t('owner.extraFiles')}</strong>
+                  <small>{t('owner.extraHint')}</small>
+                  <span className="upload-pick">
+                    {form.extraFiles.length ? t('owner.addMoreFiles') : t('owner.chooseFile')}
+                  </span>
+                  <input type="file" multiple onChange={addFiles('extraFiles')} />
+                  {form.extraFiles.length ? (
+                    <DraftFileList
+                      files={form.extraFiles}
+                      field="extraFiles"
+                      onRemove={askRemoveDraft}
+                      openLabel={t('owner.removeFile')}
+                    />
+                  ) : (
+                    <em className="upload-empty">{t('owner.noFile')}</em>
+                  )}
                 </label>
               </div>
 
               {formError ? <p className="form-error">{formError}</p> : null}
+              {uploadStatus ? <p className="upload-status">{t('owner.uploading')} {uploadStatus}</p> : null}
               <button type="submit" className="btn btn-primary" disabled={busy}>
-                {busy ? '...' : t('owner.publish')}
+                {busy ? (
+                  <>
+                    <Spinner />
+                    {t('owner.publishing')}
+                  </>
+                ) : (
+                  t('owner.publish')
+                )}
               </button>
             </form>
-          </Reveal>
 
-          <Reveal delay={1}>
-            <div className="account-form-card">
-              <h2>{t('owner.myProjects')}</h2>
-              {!customProjects.length ? (
-                <p className="section-copy">{t('owner.noCustom')}</p>
-              ) : (
-                <ul className="owner-project-list">
-                  {customProjects.map((project) => (
-                    <li key={project.id}>
-                      <div className="owner-project-meta">
-                        {project.coverImage ? (
-                          <img src={project.coverImage} alt="" />
-                        ) : null}
-                        <div>
-                          <strong>{project.name}</strong>
-                          <small>
-                            {project.category === 'interior'
-                              ? t('owner.catInterior')
-                              : project.category === 'exterior'
-                                ? t('owner.catExterior')
-                                : t('owner.catTechnical')}
-                            {' · '}
-                            {project.areaSqm}
-                            m² · $
-                            {project.price}
-                            {project.pdfFileId ? ' · PDF' : ''}
-                            {project.zipFileId ? ' · ZIP' : ''}
-                            {project.cadastreFileId ? ' · Kadastr' : ''}
-                          </small>
-                        </div>
+          <aside className="account-form-card owner-catalog">
+            <h2>{t('owner.myProjects')}</h2>
+            {!projects.length ? (
+              <p className="owner-catalog-empty">{t('owner.noCustom')}</p>
+            ) : (
+              <ul className="owner-project-list">
+                {projects.map((project) => (
+                  <li key={project.id}>
+                    <div className="owner-project-head">
+                    <div className="owner-project-meta">
+                      {project.coverImage ? (
+                        <img src={project.coverImage} alt="" />
+                      ) : (
+                        <span className="owner-project-fallback" aria-hidden="true" />
+                      )}
+                      <div>
+                        <strong>{project.name}</strong>
+                        <small>
+                          ${Number(project.price || 0).toLocaleString()}
+                          {project.category ? ` · ${project.category}` : ''}
+                        </small>
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => removeProject(project.id)}
-                      >
-                        {t('owner.delete')}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </Reveal>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={deletingId === project.id}
+                      onClick={() =>
+                        setPendingDelete({ kind: 'project', id: project.id, name: project.name })
+                      }
+                    >
+                      {t('owner.delete')}
+                    </button>
+                    </div>
+                    <div className="owner-project-files">
+                      {projectAttachments(project).length ? (
+                        <ul className="upload-file-list">
+                          {projectAttachments(project).map((file) => (
+                            <li key={file.id} className="upload-file-row">
+                              <button
+                                type="button"
+                                className="upload-file-open"
+                                onClick={() => downloadProjectFile(project, file)}
+                              >
+                                {fileChipLabel(file)}
+                              </button>
+                              <button
+                                type="button"
+                                className="upload-file-delete"
+                                aria-label={t('owner.removeFile')}
+                                disabled={deletingFileId === file.id}
+                                onClick={() =>
+                                  setPendingDelete({
+                                    kind: 'file',
+                                    id: file.id,
+                                    projectId: project.id,
+                                    name: fileChipLabel(file),
+                                  })
+                                }
+                              >
+                                ×
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="owner-catalog-empty">{t('owner.noFilesYet')}</p>
+                      )}
+                      <label className="owner-add-files">
+                        <span>{t('owner.addFiles')}</span>
+                        <input
+                          type="file"
+                          multiple
+                          onChange={async (event) => {
+                            const incoming = Array.from(event.target.files || [])
+                            event.target.value = ''
+                            if (!incoming.length) return
+                            await addProjectFiles(project.id, incoming)
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </aside>
         </div>
+      ) : null}
+
+      {tab === 'users' ? (
+        <OwnerUsers
+          users={users}
+          projects={projects}
+          onGrant={grantProjectToUser}
+          onAskRevoke={(user, projectId, name) =>
+            setPendingDelete({
+              kind: 'revoke',
+              id: `revoke-${user.id}-${projectId}`,
+              userId: user.id,
+              projectId,
+              name: `${name} → #${user.publicId || user.login}`,
+            })
+          }
+          onMessage={(userId) => {
+            setActiveUserId(userId)
+            goTab('chat')
+          }}
+          t={t}
+        />
       ) : null}
 
       {tab === 'chat' ? (
@@ -441,7 +775,10 @@ export default function Owner() {
                   <strong>
                     {`${item.firstName || ''} ${item.lastName || ''}`.trim() || item.login}
                   </strong>
-                  <small>{item.login}</small>
+                  <small>
+                    {item.publicId ? `#${item.publicId} · ` : ''}
+                    {item.login}
+                  </small>
                 </button>
               ))
             )}
@@ -471,6 +808,7 @@ export default function Owner() {
                   </div>
                 ))
               )}
+              <div ref={threadEndRef} />
             </div>
 
             <form className="chat-compose" onSubmit={onSend}>
@@ -487,6 +825,110 @@ export default function Owner() {
             </form>
           </div>
         </div>
+      ) : null}
+      </div>
+
+      {pendingDelete ? (
+        <ModalPortal>
+        <div
+          className="modal-backdrop confirm-backdrop"
+          onClick={() => {
+            if (!deletingId && !deletingFileId) setPendingDelete(null)
+          }}
+        >
+          <div
+            className="confirm-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="owner-delete-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <span className="confirm-icon" aria-hidden="true">
+              !
+            </span>
+            <h2 id="owner-delete-title">
+              {pendingDelete.kind === 'project'
+                ? t('owner.deleteTitle')
+                : pendingDelete.kind === 'revoke'
+                  ? t('owner.revokeTitle')
+                  : t('owner.deleteFileTitle')}
+            </h2>
+            <p>
+              {pendingDelete.kind === 'project'
+                ? t('owner.deleteConfirm')
+                : pendingDelete.kind === 'revoke'
+                  ? t('owner.revokeConfirm')
+                  : t('owner.deleteFileConfirm')}
+              {pendingDelete.name ? (
+                <>
+                  {' '}
+                  <strong>{pendingDelete.name}</strong>
+                </>
+              ) : null}
+            </p>
+            <div className="confirm-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={Boolean(deletingId || deletingFileId)}
+                onClick={() => setPendingDelete(null)}
+              >
+                {t('owner.dismiss')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={deleteWait > 0 || Boolean(deletingId || deletingFileId)}
+                onClick={async () => {
+                  if (pendingDelete.kind === 'draft') {
+                    if (pendingDelete.field === 'gallery') {
+                      removeGalleryFile(pendingDelete.index)
+                    } else {
+                      removeNamedFile(pendingDelete.field, pendingDelete.index)
+                    }
+                    setPendingDelete(null)
+                    return
+                  }
+                  if (pendingDelete.kind === 'revoke') {
+                    setDeletingId(pendingDelete.id)
+                    const result = await revokeProjectFromUser(
+                      pendingDelete.userId,
+                      pendingDelete.projectId,
+                    )
+                    setDeletingId('')
+                    if (result?.ok) setPendingDelete(null)
+                    return
+                  }
+                  if (pendingDelete.kind === 'file') {
+                    const fileId = pendingDelete.id
+                    setDeletingFileId(fileId)
+                    await removeProjectFile(pendingDelete.projectId, fileId)
+                    setDeletingFileId('')
+                    setPendingDelete(null)
+                    return
+                  }
+                  const id = pendingDelete.id
+                  setDeletingId(id)
+                  const result = await removeProject(id)
+                  setDeletingId('')
+                  if (result?.ok) setPendingDelete(null)
+                }}
+              >
+                {deletingId || deletingFileId ? (
+                  <>
+                    <Spinner />
+                    {t('owner.deleting')}
+                  </>
+                ) : deleteWait > 0 ? (
+                  `${t('owner.deleteYes')} (${deleteWait})`
+                ) : (
+                  t('owner.deleteYes')
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+        </ModalPortal>
       ) : null}
     </div>
   )

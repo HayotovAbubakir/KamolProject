@@ -1,26 +1,56 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import ProjectVisual from './ProjectVisual'
 
-export default function ProjectSlider({ projects, locale, viewLabel }) {
+const PLACEHOLDER_TONES = ['teal', 'blue', 'ember']
+
+function buildPlaceholders(labels) {
+  return PLACEHOLDER_TONES.map((tone, index) => ({
+    id: `placeholder-${index + 1}`,
+    name: labels.title,
+    description: {
+      uz: labels.copy,
+      ru: labels.copy,
+      en: labels.copy,
+    },
+    tone,
+    placeholder: true,
+  }))
+}
+
+export default function ProjectSlider({ projects, locale, viewLabel, emptyTitle, emptyCopy }) {
+  const slides = useMemo(() => {
+    if (projects?.length) return projects
+    return buildPlaceholders({
+      title: emptyTitle || 'Tez orada',
+      copy: emptyCopy || 'Yangi loyihalar qo‘shilmoqda.',
+    })
+  }, [projects, emptyTitle, emptyCopy])
+
   const [activeIndex, setActiveIndex] = useState(0)
   const [dragOffset, setDragOffset] = useState(0)
   const [isDragging, setIsDragging] = useState(false)
   const dragStart = useRef(0)
   const didDrag = useRef(false)
+  const count = slides.length
 
   useEffect(() => {
-    if (isDragging) return undefined
+    setActiveIndex(0)
+  }, [count])
+
+  useEffect(() => {
+    if (isDragging || count < 2) return undefined
 
     const timer = window.setTimeout(() => {
-      setActiveIndex((current) => (current + 1) % projects.length)
+      setActiveIndex((current) => (current + 1) % count)
     }, 4000)
 
     return () => window.clearTimeout(timer)
-  }, [activeIndex, isDragging, projects.length])
+  }, [activeIndex, isDragging, count])
 
   const goTo = (index) => {
-    setActiveIndex((index + projects.length) % projects.length)
+    if (!count) return
+    setActiveIndex((index + count) % count)
   }
 
   const handlePointerDown = (event) => {
@@ -36,7 +66,7 @@ export default function ProjectSlider({ projects, locale, viewLabel }) {
     if (!isDragging) return
     const rawDistance = event.clientX - dragStart.current
     const atStart = activeIndex === 0 && rawDistance > 0
-    const atEnd = activeIndex === projects.length - 1 && rawDistance < 0
+    const atEnd = activeIndex === count - 1 && rawDistance < 0
     const distance = atStart || atEnd ? rawDistance * 0.18 : rawDistance
     if (Math.abs(distance) > 5) didDrag.current = true
     setDragOffset(distance)
@@ -46,7 +76,7 @@ export default function ProjectSlider({ projects, locale, viewLabel }) {
     if (!isDragging) return
     const threshold = Math.min(90, event.currentTarget.clientWidth * 0.12)
 
-    if (dragOffset < -threshold && activeIndex < projects.length - 1) {
+    if (dragOffset < -threshold && activeIndex < count - 1) {
       setActiveIndex(activeIndex + 1)
     }
     if (dragOffset > threshold && activeIndex > 0) {
@@ -62,7 +92,9 @@ export default function ProjectSlider({ projects, locale, viewLabel }) {
 
   return (
     <div
-      className={`project-slider ${isDragging ? 'is-dragging' : ''}`}
+      className={`project-slider ${isDragging ? 'is-dragging' : ''}${
+        projects?.length ? '' : ' is-empty'
+      }`}
       aria-roledescription="carousel"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -81,29 +113,48 @@ export default function ProjectSlider({ projects, locale, viewLabel }) {
           transform: `translateX(calc(-${activeIndex * 100}% + ${dragOffset}px))`,
         }}
       >
-        {projects.map((project, index) => (
+        {slides.map((project, index) => (
           <article
             key={project.id}
-            className={`project-slide ${index === activeIndex ? 'is-active' : ''}`}
+            className={`project-slide ${index === activeIndex ? 'is-active' : ''}${
+              project.placeholder ? ' is-placeholder' : ''
+            }`}
             aria-hidden={index !== activeIndex}
           >
             <div className="project-slide-media">
-              <ProjectVisual tone={project.tone} />
+              {project.coverImage && !project.placeholder ? (
+                <img src={project.coverImage} alt={project.name} loading="lazy" />
+              ) : (
+                <ProjectVisual tone={project.tone} />
+              )}
               <div className="project-slide-grid" />
               <span className="project-slide-number">0{index + 1}</span>
+              {project.placeholder ? (
+                <span className="project-slide-soon">{emptyTitle || 'Tez orada'}</span>
+              ) : null}
             </div>
 
             <div className="project-slide-copy">
-              <span>Residence · 2026</span>
+              <span>{project.placeholder ? 'Soon · 2026' : 'Residence · 2026'}</span>
               <h3>{project.name}</h3>
-              <p>{project.description[locale] || project.description.uz}</p>
-              <Link
-                to="/projects"
-                className="text-arrow-link"
-                tabIndex={index === activeIndex ? 0 : -1}
-              >
-                {viewLabel} <span>↗</span>
-              </Link>
+              <p>{project.description?.[locale] || project.description?.uz || ''}</p>
+              {project.placeholder ? (
+                <Link
+                  to="/projects"
+                  className="text-arrow-link"
+                  tabIndex={index === activeIndex ? 0 : -1}
+                >
+                  {viewLabel} <span>↗</span>
+                </Link>
+              ) : (
+                <Link
+                  to="/projects"
+                  className="text-arrow-link"
+                  tabIndex={index === activeIndex ? 0 : -1}
+                >
+                  {viewLabel} <span>↗</span>
+                </Link>
+              )}
             </div>
           </article>
         ))}
@@ -111,7 +162,7 @@ export default function ProjectSlider({ projects, locale, viewLabel }) {
 
       <div className="project-slider-controls">
         <div className="project-slider-dots" aria-label="Project slides">
-          {projects.map((project, index) => (
+          {slides.map((project, index) => (
             <button
               key={project.id}
               type="button"
@@ -130,7 +181,7 @@ export default function ProjectSlider({ projects, locale, viewLabel }) {
             ←
           </button>
           <span>
-            {String(activeIndex + 1).padStart(2, '0')} / {String(projects.length).padStart(2, '0')}
+            {String(activeIndex + 1).padStart(2, '0')} / {String(count).padStart(2, '0')}
           </span>
           <button type="button" onClick={() => goTo(activeIndex + 1)} aria-label="Next project">
             →

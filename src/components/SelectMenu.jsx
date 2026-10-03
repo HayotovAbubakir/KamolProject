@@ -66,13 +66,16 @@ export default function SelectMenu({
                 key={String(option.value)}
                 role="option"
                 aria-selected={active}
-                className={active ? 'is-active' : ''}
+                className={`${active ? 'is-active' : ''} ${option.hint ? 'has-hint' : ''}`.trim()}
                 onClick={() => {
                   onChange(option.value)
                   setOpen(false)
                 }}
               >
-                <span>{option.label}</span>
+                <span className="select-menu-option">
+                  <strong>{option.label}</strong>
+                  {option.hint ? <small>{option.hint}</small> : null}
+                </span>
                 {active ? <em>✓</em> : null}
               </button>
             )

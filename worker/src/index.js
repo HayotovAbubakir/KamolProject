@@ -1,28 +1,54 @@
 import {
+  assignPublicId,
   createSession,
   destroySession,
   ensureSchema,
+  grantProject,
+  listAdminUsers,
+  revokeProject,
+  fulfillPaidOrder,
   getCart,
   getSessionUser,
+  getWorkspace,
   insertProjectRow,
   listProjects,
   mapProject,
   pushNotification,
+  sanitizeCartItems,
   setCart,
+  userOwnsPurchase,
 } from './db.js'
+import { stripeForm, verifyStripeWebhook } from './stripe.js'
+import { createLemonCheckout, verifyLemonWebhook } from './lemonsqueezy.js'
+import {
+  buildClickPayUrl,
+  clickConfigured,
+  handleClickMerchant,
+  usdToClickUzs,
+} from './click.js'
+import {
+  buildPaynetPayUrl,
+  handlePaynetMerchant,
+  paynetConfigured,
+  usdToPaynetTiyin,
+} from './paynet.js'
 import {
   ACCENT_BY_CATEGORY,
-  FILE_LIMITS,
   OWNER_LOGIN,
   SESSION_DAYS,
   TONE_BY_CATEGORY,
   clearSessionCookie,
   error,
   hashPassword,
+  verifyPassword,
+  isLegacyPasswordHash,
   json,
   nowIso,
   sessionCookie,
   uid,
+  checkoutOrigin,
+  safeDownloadName,
+  SERVICE_RATES,
 } from './utils.js'
 
 async function readJson(request) {
@@ -45,6 +71,38 @@ function requireOwner(user) {
   return null
 }
 
+async function createPendingOrder(env, user, items, type) {
+  const total = items.reduce(
+    (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
+    0,
+  )
+  const orderId = uid('ord')
+  await env.DB.prepare(
+    `INSERT INTO orders (id, user_id, type, status, total, payload, created_at)
+     VALUES (?, ?, ?, 'pending_payment', ?, NULL, ?)`,
+  )
+    .bind(orderId, user.id, type, total, nowIso())
+    .run()
+
+  for (const item of items) {
+    await env.DB.prepare(
+      `INSERT INTO order_items (order_id, item_id, name, price, quantity, tone, meta)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        orderId,
+        item.id,
+        item.name,
+        item.price,
+        item.quantity,
+        item.tone || 'teal',
+        item.meta || '',
+      )
+      .run()
+  }
+  return { orderId, total }
+}
+
 async function handleApi(request, env) {
   await ensureSchema(env)
 
@@ -59,6 +117,12 @@ async function handleApi(request, env) {
     return json({ ok: true, user })
   }
 
+  if (path === '/api/boot' && method === 'GET') {
+    const projects = await listProjects(env)
+    const workspace = await getWorkspace(env, user, projects)
+    return json({ ok: true, user, projects, ...workspace })
+  }
+
   if (path === '/api/auth/register' && method === 'POST') {
     const body = await readJson(request)
     if (!body) return error(400, 'validation')
@@ -68,7 +132,7 @@ async function handleApi(request, env) {
     const phone = String(body.phone || '').trim()
     const password = String(body.password || '')
     if (cleanLogin === OWNER_LOGIN) return error(400, 'exists')
-    if (!firstName || !lastName || !phone || !cleanLogin || password.length < 4) {
+    if (!firstName || !lastName || !phone || !cleanLogin || password.length < 8) {
       return error(400, 'validation')
     }
     const exists = await env.DB.prepare('SELECT id FROM users WHERE login = ?')
@@ -84,6 +148,7 @@ async function handleApi(request, env) {
     )
       .bind(id, cleanLogin, firstName, lastName, phone, passwordHash, nowIso())
       .run()
+    await assignPublicId(env, id)
 
     await pushNotification(env, id, {
       title: 'Welcome',
@@ -110,8 +175,14 @@ async function handleApi(request, env) {
       .bind(cleanLogin)
       .first()
     if (!found || found.provider === 'google') return error(401, 'invalid')
-    const passwordHash = await hashPassword(password)
-    if (found.password_hash !== passwordHash) return error(401, 'invalid')
+    const ok = await verifyPassword(password, found.password_hash)
+    if (!ok) return error(401, 'invalid')
+    if (isLegacyPasswordHash(found.password_hash)) {
+      const upgraded = await hashPassword(password)
+      await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+        .bind(upgraded, found.id)
+        .run()
+    }
 
     const session = await createSession(env, found.id)
     return json(
@@ -134,6 +205,7 @@ async function handleApi(request, env) {
     if (!profile.sub || !profile.email) return error(401, 'google')
 
     const loginKey = String(profile.email).toLowerCase()
+    if (loginKey === OWNER_LOGIN) return error(403, 'forbidden')
     let googleUser = await env.DB.prepare(
       `SELECT * FROM users WHERE google_id = ? OR (provider = 'google' AND login = ?)`,
     )
@@ -156,6 +228,7 @@ async function handleApi(request, env) {
           nowIso(),
         )
         .run()
+      await assignPublicId(env, id)
       googleUser = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first()
       await pushNotification(env, id, {
         title: 'Google',
@@ -163,8 +236,8 @@ async function handleApi(request, env) {
       })
     } else {
       await env.DB.prepare(
-        `UPDATE users SET google_id = ?, first_name = ?, last_name = ?, picture = ?, login = ?, role = 'user'
-         WHERE id = ?`,
+        `UPDATE users SET google_id = ?, first_name = ?, last_name = ?, picture = ?, login = ?
+         WHERE id = ? AND login != ?`,
       )
         .bind(
           profile.sub,
@@ -173,6 +246,7 @@ async function handleApi(request, env) {
           profile.picture || googleUser.picture || '',
           loginKey,
           googleUser.id,
+          OWNER_LOGIN,
         )
         .run()
       googleUser = await env.DB.prepare('SELECT * FROM users WHERE id = ?')
@@ -225,31 +299,36 @@ async function handleApi(request, env) {
     const denied = requireOwner(user)
     if (denied) return denied
 
-    const form = await request.formData()
-    const category = String(form.get('category') || '')
+    const contentType = request.headers.get('content-type') || ''
+    const isJson = contentType.includes('application/json')
+    const form = isJson ? null : await request.formData()
+    const body = isJson ? await readJson(request) : null
+    if (isJson && !body) return error(400, 'validation')
+    const get = (key) => (isJson ? body?.[key] : form.get(key))
+
+    const category = String(get('category') || '')
     if (!['interior', 'exterior'].includes(category)) return error(400, 'validation')
 
-    const name = String(form.get('name') || '').trim()
-    const description = String(form.get('description') || '').trim()
-    const tagline = String(form.get('tagline') || name).trim()
-    const price = Number(form.get('price'))
-    const areaSqm = Number(form.get('areaSqm'))
+    const name = String(get('name') || '').trim()
+    const description = String(get('description') || '').trim()
+    const tagline = String(get('tagline') || name).trim()
+    const price = Number(get('price'))
+    const areaSqm = Number(get('areaSqm'))
     if (!name || !description || !price || price < 1 || !areaSqm || areaSqm < 1) {
       return error(400, 'validation')
     }
 
     const id = uid('custom')
-    const imageFile = form.get('imageFile')
-    const pdfFile = form.get('pdfFile')
-    const zipFile = form.get('zipFile')
-    const cadastreFile = form.get('cadastreFile')
+    const imageFile = isJson ? null : form.get('imageFile')
+    const pdfFile = isJson ? null : form.get('pdfFile')
+    const zipFile = isJson ? null : form.get('zipFile')
+    const cadastreFile = isJson ? null : form.get('cadastreFile')
+    const galleryFiles = isJson ? [] : form.getAll('galleryFiles')
 
     let coverImageKey = ''
 
-    async function storeFile(file, kind) {
+    async function storeFile(file, kind, fileIdSuffix = kind) {
       if (!file || typeof file === 'string' || !file.size) return null
-      const limit = FILE_LIMITS[kind]
-      if (file.size > limit) return { error: `${kind}_size` }
 
       if (kind === 'pdf') {
         if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
@@ -267,14 +346,13 @@ async function handleApi(request, env) {
           (file.type || '').startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(nameLower)
         if (!isPdf && !isImage) return { error: 'cadastre_type' }
       }
-      if (kind === 'image' && !(file.type || '').startsWith('image/')) {
+      if ((kind === 'image' || kind === 'gallery') && !(file.type || '').startsWith('image/')) {
         return { error: 'image_type' }
       }
 
-      const fileId = `${id}-${kind}`
+      const fileId = `${id}-${fileIdSuffix}`
       const r2Key = `projects/${id}/${kind}/${file.name || kind}`
-      const bytes = await file.arrayBuffer()
-      await env.FILES.put(r2Key, bytes, {
+      await env.FILES.put(r2Key, file.stream(), {
         httpMetadata: { contentType: file.type || 'application/octet-stream' },
       })
       await env.DB.prepare(
@@ -295,11 +373,6 @@ async function handleApi(request, env) {
 
       if (kind === 'image') {
         coverImageKey = r2Key
-        // Also store a cover alias for preview streaming
-        await env.FILES.put(`projects/${id}/cover.jpg`, bytes, {
-          httpMetadata: { contentType: file.type || 'image/jpeg' },
-        })
-        coverImageKey = `projects/${id}/cover.jpg`
       }
       return { fileId, name: file.name }
     }
@@ -313,6 +386,10 @@ async function handleApi(request, env) {
       const result = await storeFile(file, kind)
       if (result?.error) return error(400, result.error)
     }
+    for (let i = 0; i < galleryFiles.length; i += 1) {
+      const result = await storeFile(galleryFiles[i], 'gallery', `gallery-${i + 1}`)
+      if (result?.error) return error(400, result.error)
+    }
 
     await insertProjectRow(env, {
       id,
@@ -320,15 +397,15 @@ async function handleApi(request, env) {
       category,
       accent: ACCENT_BY_CATEGORY[category],
       tone: TONE_BY_CATEGORY[category],
-      style: String(form.get('style') || 'modern').trim(),
+      style: String(get('style') || 'modern').trim(),
       price,
       areaSqm,
-      bedrooms: Math.max(0, Number(form.get('bedrooms')) || 0),
-      bathrooms: Math.max(0, Number(form.get('bathrooms')) || 0),
-      stories: Math.max(1, Number(form.get('stories')) || 1),
-      widthM: Math.max(0, Number(form.get('widthM')) || 0),
-      depthM: Math.max(0, Number(form.get('depthM')) || 0),
-      garageCars: Math.max(0, Number(form.get('garageCars')) || 0),
+      bedrooms: Math.max(0, Number(get('bedrooms')) || 0),
+      bathrooms: Math.max(0, Number(get('bathrooms')) || 0),
+      stories: Math.max(1, Number(get('stories')) || 1),
+      widthM: Math.max(0, Number(get('widthM')) || 0),
+      depthM: Math.max(0, Number(get('depthM')) || 0),
+      garageCars: Math.max(0, Number(get('garageCars')) || 0),
       coverImageKey,
       isCustom: 1,
       ownerId: user.id,
@@ -342,15 +419,166 @@ async function handleApi(request, env) {
     return json({ ok: true, project })
   }
 
-  const projectDelete = path.match(/^\/api\/projects\/([^/]+)$/)
-  if (projectDelete && method === 'DELETE') {
+  const projectFileOne = path.match(/^\/api\/projects\/([^/]+)\/files\/([^/]+)$/)
+  if (projectFileOne && method === 'DELETE') {
     const denied = requireOwner(user)
     if (denied) return denied
-    const projectId = decodeURIComponent(projectDelete[1])
-    const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ? AND is_custom = 1')
+    const projectId = decodeURIComponent(projectFileOne[1])
+    const fileId = decodeURIComponent(projectFileOne[2])
+    const meta = await env.DB.prepare(
+      'SELECT * FROM project_files WHERE id = ? AND project_id = ?',
+    )
+      .bind(fileId, projectId)
+      .first()
+    if (!meta) return error(404, 'not_found')
+    if (meta.kind === 'image') return error(400, 'cover_locked')
+    try {
+      await env.FILES.delete(meta.r2_key)
+    } catch {
+      /* ignore missing object */
+    }
+    await env.DB.prepare('DELETE FROM project_files WHERE id = ?').bind(fileId).run()
+    const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(projectId).first()
+    return json({ ok: true, project: row ? await mapProject(env, row) : null })
+  }
+
+  if (path === '/api/uploads' && method === 'POST') {
+    const denied = requireOwner(user)
+    if (denied) return denied
+    const body = await readJson(request)
+    const projectId = String(body?.projectId || '')
+    const kind = String(body?.kind || '')
+    const fileName = String(body?.fileName || 'file').replace(/[\\/]/g, '_')
+    const mime = String(body?.mime || 'application/octet-stream')
+    const size = Number(body?.size || 0)
+    if (!projectId || !['image', 'gallery', 'pdf', 'zip', 'file'].includes(kind) || !fileName) {
+      return error(400, 'validation')
+    }
+    const project = await env.DB.prepare('SELECT id FROM projects WHERE id = ? AND is_custom = 1')
+      .bind(projectId)
+      .first()
+    if (!project) return error(404, 'not_found')
+    if (kind === 'pdf' && mime !== 'application/pdf' && !fileName.toLowerCase().endsWith('.pdf')) {
+      return error(400, 'pdf_type')
+    }
+    if (kind === 'zip' && !mime.includes('zip') && !fileName.toLowerCase().endsWith('.zip')) {
+      return error(400, 'zip_type')
+    }
+    if ((kind === 'image' || kind === 'gallery') && mime && !mime.startsWith('image/')) {
+      return error(400, 'image_type')
+    }
+
+    const uploadId = uid('up')
+    const fileId = `${projectId}-${kind}-${uploadId}`
+    const r2Key = `projects/${projectId}/${kind}/${uploadId}-${fileName}`
+    const multipart = await env.FILES.createMultipartUpload(r2Key, {
+      httpMetadata: { contentType: mime || 'application/octet-stream' },
+    })
+    await env.DB.prepare(
+      `INSERT INTO file_uploads
+        (id, project_id, kind, r2_key, r2_upload_id, file_name, mime, size, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(uploadId, projectId, kind, r2Key, multipart.uploadId, fileName, mime, size, nowIso())
+      .run()
+    return json({ ok: true, uploadId, fileId, key: r2Key })
+  }
+
+  const uploadPartMatch = path.match(/^\/api\/uploads\/([^/]+)\/parts\/(\d+)$/)
+  if (uploadPartMatch && method === 'PUT') {
+    const denied = requireOwner(user)
+    if (denied) return denied
+    const uploadId = decodeURIComponent(uploadPartMatch[1])
+    const partNumber = Number(uploadPartMatch[2])
+    if (!partNumber || partNumber < 1) return error(400, 'validation')
+    const upload = await env.DB.prepare('SELECT * FROM file_uploads WHERE id = ?')
+      .bind(uploadId)
+      .first()
+    if (!upload) return error(404, 'not_found')
+    const multipart = env.FILES.resumeMultipartUpload(upload.r2_key, upload.r2_upload_id)
+    const bytes = await request.arrayBuffer()
+    const part = await multipart.uploadPart(partNumber, bytes)
+    return json({ ok: true, partNumber, etag: part.etag })
+  }
+
+  const uploadCompleteMatch = path.match(/^\/api\/uploads\/([^/]+)\/complete$/)
+  if (uploadCompleteMatch && method === 'POST') {
+    const denied = requireOwner(user)
+    if (denied) return denied
+    const uploadId = decodeURIComponent(uploadCompleteMatch[1])
+    const body = await readJson(request)
+    const parts = Array.isArray(body?.parts) ? body.parts : []
+    if (!parts.length) return error(400, 'validation')
+    const upload = await env.DB.prepare('SELECT * FROM file_uploads WHERE id = ?')
+      .bind(uploadId)
+      .first()
+    if (!upload) return error(404, 'not_found')
+    const multipart = env.FILES.resumeMultipartUpload(upload.r2_key, upload.r2_upload_id)
+    await multipart.complete(
+      parts
+        .map((part) => ({
+          partNumber: Number(part.partNumber),
+          etag: String(part.etag || ''),
+        }))
+        .sort((a, b) => a.partNumber - b.partNumber),
+    )
+    const fileId = `${upload.project_id}-${upload.kind}-${uploadId}`
+    await env.DB.prepare(
+      `INSERT INTO project_files (id, project_id, kind, r2_key, file_name, mime, size, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        fileId,
+        upload.project_id,
+        upload.kind,
+        upload.r2_key,
+        upload.file_name,
+        upload.mime,
+        upload.size || 0,
+        nowIso(),
+      )
+      .run()
+    if (upload.kind === 'image') {
+      await env.DB.prepare('UPDATE projects SET cover_image_key = ? WHERE id = ?')
+        .bind(upload.r2_key, upload.project_id)
+        .run()
+    }
+    await env.DB.prepare('DELETE FROM file_uploads WHERE id = ?').bind(uploadId).run()
+    const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ?')
+      .bind(upload.project_id)
+      .first()
+    return json({ ok: true, fileId, project: row ? await mapProject(env, row) : null })
+  }
+
+  const projectOne = path.match(/^\/api\/projects\/([^/]+)$/)
+  if (projectOne && method === 'GET') {
+    const projectId = decodeURIComponent(projectOne[1])
+    const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(projectId).first()
+    if (!row) return error(404, 'not_found')
+    return json({ ok: true, project: await mapProject(env, row) })
+  }
+  if (projectOne && method === 'DELETE') {
+    const denied = requireOwner(user)
+    if (denied) return denied
+    const projectId = decodeURIComponent(projectOne[1])
+    const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ?')
       .bind(projectId)
       .first()
     if (!row) return error(404, 'not_found')
+
+    const { results: pending } = await env.DB.prepare(
+      'SELECT r2_key, r2_upload_id FROM file_uploads WHERE project_id = ?',
+    )
+      .bind(projectId)
+      .all()
+    for (const item of pending || []) {
+      try {
+        const multipart = env.FILES.resumeMultipartUpload(item.r2_key, item.r2_upload_id)
+        await multipart.abort()
+      } catch {
+        /* ignore */
+      }
+    }
 
     const { results: files } = await env.DB.prepare(
       'SELECT r2_key FROM project_files WHERE project_id = ?',
@@ -358,11 +586,26 @@ async function handleApi(request, env) {
       .bind(projectId)
       .all()
     for (const f of files || []) {
-      await env.FILES.delete(f.r2_key)
+      try {
+        await env.FILES.delete(f.r2_key)
+      } catch {
+        /* ignore */
+      }
     }
     if (row.cover_image_key && !row.cover_image_key.startsWith('/')) {
-      await env.FILES.delete(row.cover_image_key)
+      try {
+        await env.FILES.delete(row.cover_image_key)
+      } catch {
+        /* ignore */
+      }
     }
+
+    await env.DB.prepare('DELETE FROM file_uploads WHERE project_id = ?').bind(projectId).run()
+    await env.DB.prepare('DELETE FROM project_files WHERE project_id = ?').bind(projectId).run()
+    await env.DB.prepare('DELETE FROM project_translations WHERE project_id = ?').bind(projectId).run()
+    await env.DB.prepare('DELETE FROM saved_projects WHERE project_id = ?').bind(projectId).run()
+    await env.DB.prepare('DELETE FROM purchases WHERE project_id = ?').bind(projectId).run()
+    await env.DB.prepare('DELETE FROM cart_items WHERE item_id = ?').bind(projectId).run()
     await env.DB.prepare('DELETE FROM projects WHERE id = ?').bind(projectId).run()
     return json({ ok: true })
   }
@@ -370,12 +613,21 @@ async function handleApi(request, env) {
   // ---- Files ----
   if (path === '/api/files/cover' && method === 'GET') {
     const key = url.searchParams.get('key')
-    if (!key || key.startsWith('/')) return error(400, 'validation')
+    if (
+      !key
+      || key.startsWith('/')
+      || key.includes('..')
+      || key.includes('\\')
+      || !key.startsWith('projects/')
+    ) {
+      return error(400, 'validation')
+    }
     const obj = await env.FILES.get(key)
     if (!obj) return error(404, 'not_found')
     const headers = new Headers()
     obj.writeHttpMetadata(headers)
     headers.set('cache-control', 'public, max-age=86400')
+    headers.set('x-content-type-options', 'nosniff')
     return new Response(obj.body, { headers })
   }
 
@@ -386,14 +638,42 @@ async function handleApi(request, env) {
       .bind(fileId)
       .first()
     if (!meta) return error(404, 'not_found')
+
+    const isPreview = meta.kind === 'gallery' || meta.kind === 'image'
+    const gated = meta.kind === 'pdf' || meta.kind === 'zip' || meta.kind === 'cadastre' || meta.kind === 'file'
+    if (gated && !isPreview) {
+      const denied = requireUser(user)
+      if (denied) return denied
+      if (user.role !== 'owner') {
+        const owned = await userOwnsPurchase(env, user.id, meta.project_id)
+        if (!owned) return error(403, 'purchase_required')
+      }
+    }
+
     const obj = await env.FILES.get(meta.r2_key)
     if (!obj) return error(404, 'not_found')
     const headers = new Headers()
     obj.writeHttpMetadata(headers)
-    headers.set(
-      'content-disposition',
-      `attachment; filename="${(meta.file_name || 'download').replace(/"/g, '')}"`,
-    )
+    headers.set('x-content-type-options', 'nosniff')
+    const fileName = safeDownloadName(meta.file_name)
+    const mime = String(meta.mime || headers.get('content-type') || '')
+    const dangerous =
+      /html|svg|xml|javascript/i.test(mime)
+      || /\.(html?|svg|xml|js|mjs)$/i.test(fileName)
+    const inlineRequested =
+      url.searchParams.get('inline') === '1'
+      || meta.kind === 'gallery'
+      || meta.kind === 'image'
+    const inline = inlineRequested && !dangerous
+    if (dangerous) {
+      headers.set('content-type', 'application/octet-stream')
+    }
+    if (!inline) {
+      headers.set('content-disposition', `attachment; filename="${fileName}"`)
+    } else {
+      headers.set('content-disposition', 'inline')
+    }
+    headers.set('cache-control', gated ? 'private, no-store' : 'public, max-age=86400')
     return new Response(obj.body, { headers })
   }
 
@@ -443,41 +723,312 @@ async function handleApi(request, env) {
     if (denied) return denied
     const body = await readJson(request)
     const items = Array.isArray(body?.items) ? body.items : []
-    await setCart(env, user.id, items)
-    return json({ ok: true, items: await getCart(env, user.id) })
+    const saved = await setCart(env, user.id, items)
+    return json({ ok: true, items: saved })
   }
 
-  // ---- Orders ----
-  if (path === '/api/checkout' && method === 'POST') {
+  // ---- Checkout: Lemon Squeezy (abroad) ----
+  if (path === '/api/checkout/lemonsqueezy' && method === 'POST') {
     const denied = requireUser(user)
     if (denied) return denied
-    const items = await getCart(env, user.id)
+    if (!env.LEMON_SQUEEZY_API_KEY) return error(503, 'lemonsqueezy_not_configured')
+
+    const items = await sanitizeCartItems(env, await getCart(env, user.id))
     if (!items.length) return error(400, 'empty')
-    const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0)
-    const orderId = uid('ord')
-    await env.DB.prepare(
-      `INSERT INTO orders (id, user_id, type, status, total, payload, created_at)
-       VALUES (?, ?, NULL, 'received', ?, NULL, ?)`,
-    )
-      .bind(orderId, user.id, total, nowIso())
-      .run()
-    for (const item of items) {
-      await env.DB.prepare(
-        `INSERT INTO order_items (order_id, item_id, name, price, quantity, tone, meta)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-        .bind(orderId, item.id, item.name, item.price, item.quantity, item.tone, item.meta)
+    await setCart(env, user.id, items)
+
+    const { orderId, total } = await createPendingOrder(env, user, items, 'lemonsqueezy')
+    const origin = checkoutOrigin(env, request)
+
+    try {
+      const productName =
+        items.length === 1
+          ? items[0].name
+          : `Kamol Project · ${items.length} items`
+      const session = await createLemonCheckout(env, {
+        orderId,
+        userId: user.id,
+        email: user.login?.includes('@') ? user.login : '',
+        totalUsd: total,
+        productName,
+        redirectUrl: `${origin}/purchases?paid=1&provider=lemonsqueezy&order_id=${encodeURIComponent(orderId)}`,
+      })
+      await env.DB.prepare(`UPDATE orders SET payload = ? WHERE id = ?`)
+        .bind(
+          JSON.stringify({
+            provider: 'lemonsqueezy',
+            checkoutId: session.checkoutId,
+          }),
+          orderId,
+        )
         .run()
+      return json({ ok: true, url: session.url, orderId, provider: 'lemonsqueezy' })
+    } catch (err) {
+      await env.DB.prepare(`UPDATE orders SET status = 'failed' WHERE id = ?`)
+        .bind(orderId)
+        .run()
+      return error(502, err.code || 'lemonsqueezy_error', { message: err.message })
     }
-    await setCart(env, user.id, [])
-    await pushNotification(env, user.id, {
-      title: 'Buyurtma',
-      body: `Buyurtma #${orderId.slice(-6)} qabul qilindi. Jami: $${total}`,
+  }
+
+  // ---- Checkout: Paynet (Uzbekistan) ----
+  if (path === '/api/checkout/paynet' && method === 'POST') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    if (!paynetConfigured(env)) return error(503, 'paynet_not_configured')
+
+    const items = await sanitizeCartItems(env, await getCart(env, user.id))
+    if (!items.length) return error(400, 'empty')
+    await setCart(env, user.id, items)
+
+    const { orderId, total } = await createPendingOrder(env, user, items, 'paynet')
+    const rate = env.PAYNET_USD_TO_UZS || env.CLICK_USD_TO_UZS || env.PAYME_USD_TO_UZS
+    const amountTiyin = usdToPaynetTiyin(total, rate)
+
+    try {
+      const checkoutUrl = buildPaynetPayUrl(env, { orderId, amountTiyin })
+      await env.DB.prepare(`UPDATE orders SET payload = ? WHERE id = ?`)
+        .bind(
+          JSON.stringify({
+            provider: 'paynet',
+            paynetAmountTiyin: amountTiyin,
+            totalUsd: total,
+            rate: Number(rate || 12500),
+          }),
+          orderId,
+        )
+        .run()
+      return json({
+        ok: true,
+        url: checkoutUrl,
+        orderId,
+        provider: 'paynet',
+        amountTiyin,
+      })
+    } catch (err) {
+      await env.DB.prepare(`UPDATE orders SET status = 'failed' WHERE id = ?`)
+        .bind(orderId)
+        .run()
+      return error(502, err.code || 'paynet_error', { message: err.message })
+    }
+  }
+
+  if (path === '/api/paynet' && method === 'POST') {
+    const result = await handlePaynetMerchant(request, env, { fulfillPaidOrder })
+    return json(result.body, result.status)
+  }
+
+  // ---- Checkout: Click (Uzbekistan) ----
+  if (path === '/api/checkout/click' && method === 'POST') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    if (!clickConfigured(env)) return error(503, 'click_not_configured')
+
+    const items = await sanitizeCartItems(env, await getCart(env, user.id))
+    if (!items.length) return error(400, 'empty')
+    await setCart(env, user.id, items)
+
+    const { orderId, total } = await createPendingOrder(env, user, items, 'click')
+    const origin = checkoutOrigin(env, request)
+    const amountUzs = usdToClickUzs(total, env.CLICK_USD_TO_UZS || env.PAYME_USD_TO_UZS)
+
+    try {
+      const checkoutUrl = buildClickPayUrl(env, {
+        orderId,
+        amountUzs,
+        returnUrl: `${origin}/purchases?paid=1&provider=click&order_id=${encodeURIComponent(orderId)}`,
+      })
+      await env.DB.prepare(`UPDATE orders SET payload = ? WHERE id = ?`)
+        .bind(
+          JSON.stringify({
+            provider: 'click',
+            clickAmountUzs: amountUzs,
+            totalUsd: total,
+            rate: Number(env.CLICK_USD_TO_UZS || env.PAYME_USD_TO_UZS || 12500),
+          }),
+          orderId,
+        )
+        .run()
+      return json({
+        ok: true,
+        url: checkoutUrl,
+        orderId,
+        provider: 'click',
+        amountUzs,
+      })
+    } catch (err) {
+      await env.DB.prepare(`UPDATE orders SET status = 'failed' WHERE id = ?`)
+        .bind(orderId)
+        .run()
+      return error(502, err.code || 'click_error', { message: err.message })
+    }
+  }
+
+  if (
+    (path === '/api/click' || path === '/api/click/prepare' || path === '/api/click/complete') &&
+    (method === 'POST' || method === 'GET')
+  ) {
+    const result = await handleClickMerchant(request, env, { fulfillPaidOrder })
+    return json(result)
+  }
+
+  if (path === '/api/lemonsqueezy/webhook' && method === 'POST') {
+    const payload = await request.text()
+    const signature = request.headers.get('x-signature')
+    const valid = await verifyLemonWebhook(
+      payload,
+      signature,
+      env.LEMON_SQUEEZY_WEBHOOK_SECRET,
+    )
+    if (!valid) return error(400, 'invalid_signature')
+
+    let event
+    try {
+      event = JSON.parse(payload)
+    } catch {
+      return error(400, 'invalid_payload')
+    }
+
+    const eventName = event?.meta?.event_name
+    if (eventName === 'order_created') {
+      const status = event?.data?.attributes?.status
+      const orderId = event?.meta?.custom_data?.order_id
+      if (orderId && status === 'paid') {
+        await fulfillPaidOrder(env, orderId)
+      }
+    }
+    return json({ received: true })
+  }
+
+  if (path === '/api/checkout/confirm' && method === 'POST') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    const body = await readJson(request)
+    const orderId = body?.orderId
+    if (!orderId) return error(400, 'validation')
+    const order = await env.DB.prepare('SELECT * FROM orders WHERE id = ?')
+      .bind(orderId)
+      .first()
+    if (!order || order.user_id !== user.id) return error(403, 'forbidden')
+    // Idempotent: if webhook already paid, OK; else client waits for webhook
+    if (order.status === 'paid') {
+      return json({ ok: true, orderId, status: 'paid' })
+    }
+    return json({ ok: true, orderId, status: order.status || 'pending_payment' })
+  }
+
+  // ---- Stripe (optional legacy) ----
+  if (path === '/api/checkout/stripe' && method === 'POST') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    if (!env.STRIPE_SECRET_KEY) return error(503, 'stripe_not_configured')
+
+    const items = await sanitizeCartItems(env, await getCart(env, user.id))
+    if (!items.length) return error(400, 'empty')
+    await setCart(env, user.id, items)
+
+    const { orderId, total } = await createPendingOrder(env, user, items, 'stripe')
+    const origin = checkoutOrigin(env, request)
+
+    const params = {
+      mode: 'payment',
+      success_url: `${origin}/purchases?paid=1&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/cart?canceled=1`,
+      client_reference_id: orderId,
+      'metadata[order_id]': orderId,
+      'metadata[user_id]': user.id,
+      customer_email: user.login?.includes('@') ? user.login : undefined,
+    }
+
+    items.forEach((item, index) => {
+      const unitAmount = Math.max(50, Math.round(Number(item.price || 0) * 100))
+      params[`line_items[${index}][quantity]`] = String(Math.max(1, Number(item.quantity) || 1))
+      params[`line_items[${index}][price_data][currency]`] = 'usd'
+      params[`line_items[${index}][price_data][unit_amount]`] = String(unitAmount)
+      params[`line_items[${index}][price_data][product_data][name]`] = String(
+        item.name || 'Project',
+      ).slice(0, 120)
     })
+
+    try {
+      const session = await stripeForm(env, '/checkout/sessions', params)
+      await env.DB.prepare(`UPDATE orders SET payload = ? WHERE id = ?`)
+        .bind(JSON.stringify({ stripeSessionId: session.id }), orderId)
+        .run()
+      return json({
+        ok: true,
+        url: session.url,
+        orderId,
+        sessionId: session.id,
+      })
+    } catch (err) {
+      await env.DB.prepare(`UPDATE orders SET status = 'failed' WHERE id = ?`)
+        .bind(orderId)
+        .run()
+      return error(502, err.code || 'stripe_error', { message: err.message })
+    }
+  }
+
+  if (path === '/api/stripe/webhook' && method === 'POST') {
+    const payload = await request.text()
+    const signature = request.headers.get('stripe-signature')
+    const valid = await verifyStripeWebhook(
+      payload,
+      signature,
+      env.STRIPE_WEBHOOK_SECRET,
+    )
+    if (!valid) return error(400, 'invalid_signature')
+
+    let event
+    try {
+      event = JSON.parse(payload)
+    } catch {
+      return error(400, 'invalid_payload')
+    }
+
+    if (event.type === 'checkout.session.completed') {
+      const session = event.data?.object || {}
+      const orderId = session.metadata?.order_id || session.client_reference_id
+      if (orderId) await fulfillPaidOrder(env, orderId)
+    }
+    return json({ received: true })
+  }
+
+  if (path === '/api/purchases' && method === 'GET') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    const { results } = await env.DB.prepare(
+      `SELECT p.id, p.project_id, p.order_id, p.created_at
+       FROM purchases p
+       WHERE p.user_id = ?
+       ORDER BY p.created_at DESC`,
+    )
+      .bind(user.id)
+      .all()
+
+    const purchases = []
+    for (const row of results || []) {
+      const projectRow = await env.DB.prepare('SELECT * FROM projects WHERE id = ?')
+        .bind(row.project_id)
+        .first()
+      purchases.push({
+        id: row.id,
+        projectId: row.project_id,
+        orderId: row.order_id,
+        createdAt: row.created_at,
+        project: projectRow ? await mapProject(env, projectRow) : null,
+      })
+    }
     return json({
       ok: true,
-      order: { id: orderId, items, total, createdAt: nowIso(), status: 'received' },
+      purchases,
+      ids: (results || []).map((r) => r.project_id),
     })
+  }
+
+  // Legacy free checkout disabled
+  if (path === '/api/checkout' && method === 'POST') {
+    return error(410, 'use_provider_checkout')
   }
 
   if (path === '/api/orders/service' && method === 'POST') {
@@ -485,13 +1036,16 @@ async function handleApi(request, env) {
     if (denied) return denied
     const payload = await readJson(request)
     const area = Number(payload?.area)
-    if (!payload?.name?.trim() || !payload?.phone?.trim() || !area || area < 1) {
+    const service = String(payload?.service || '')
+    const plan = String(payload?.plan || '')
+    const rate = SERVICE_RATES[service]?.[plan]
+    if (!payload?.name?.trim() || !payload?.phone?.trim() || !area || area < 1 || area > 20000 || !rate) {
       return error(400, 'validation')
     }
-    const price = Number(payload.pricePerMeter) * area
+    const price = rate * area
     const cartItem = {
-      id: `service-${payload.service}-${payload.plan}-${area}-${Date.now()}`,
-      name: `${payload.serviceLabel} · ${payload.planLabel} (${area} m²)`,
+      id: `service-${service}-${plan}-${Math.round(area)}`,
+      name: `${service} · ${plan} (${Math.round(area)} m²)`,
       price,
       quantity: 1,
       tone:
@@ -572,7 +1126,9 @@ async function handleApi(request, env) {
     const email = String(body?.email || '').trim()
     const phone = String(body?.phone || '').trim()
     const message = String(body?.message || '').trim()
-    if (!name || !email || !message) return error(400, 'validation')
+    if (!name || !email || !message || message.length > 4000 || !email.includes('@')) {
+      return error(400, 'validation')
+    }
     const id = uid('msg')
     await env.DB.prepare(
       `INSERT INTO contact_messages (id, name, email, phone, message, created_at)
@@ -656,7 +1212,7 @@ async function handleApi(request, env) {
     const denied = requireUser(user)
     if (denied) return denied
     const body = await readJson(request)
-    const text = String(body?.text || '').trim()
+    const text = String(body?.text || '').trim().slice(0, 2000)
     if (!text) return error(400, 'validation')
 
     const isOwner = user.role === 'owner'
@@ -701,24 +1257,32 @@ async function handleApi(request, env) {
   if (path === '/api/admin/users' && method === 'GET') {
     const denied = requireOwner(user)
     if (denied) return denied
-    const { results } = await env.DB.prepare(
-      `SELECT id, login, first_name, last_name, phone, provider
-       FROM users WHERE role != 'owner' AND login != ?
-       ORDER BY created_at DESC`,
-    )
-      .bind(OWNER_LOGIN)
-      .all()
-    return json({
-      ok: true,
-      users: (results || []).map((u) => ({
-        id: u.id,
-        login: u.login,
-        firstName: u.first_name,
-        lastName: u.last_name,
-        phone: u.phone,
-        provider: u.provider,
-      })),
+    return json({ ok: true, users: await listAdminUsers(env) })
+  }
+
+  const grantMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/projects(?:\/([^/]+))?$/)
+  if (grantMatch && method === 'POST' && !grantMatch[2]) {
+    const denied = requireOwner(user)
+    if (denied) return denied
+    const body = await readJson(request)
+    const projectId = String(body?.projectId || '')
+    if (!projectId) return error(400, 'validation')
+    const result = await grantProject(env, {
+      userId: decodeURIComponent(grantMatch[1]),
+      projectId,
+      grantedBy: user.id,
     })
+    if (!result.ok) return error(404, result.error)
+    return json({ ok: true, already: Boolean(result.already), users: await listAdminUsers(env) })
+  }
+  if (grantMatch && method === 'DELETE' && grantMatch[2]) {
+    const denied = requireOwner(user)
+    if (denied) return denied
+    await revokeProject(env, {
+      userId: decodeURIComponent(grantMatch[1]),
+      projectId: decodeURIComponent(grantMatch[2]),
+    })
+    return json({ ok: true, users: await listAdminUsers(env) })
   }
 
   if (path === '/api/admin/stats' && method === 'GET') {
@@ -759,7 +1323,7 @@ export default {
         return await handleApi(request, env)
       } catch (err) {
         console.error(err)
-        return error(500, 'server', { message: String(err?.message || err) })
+        return error(500, 'server')
       }
     }
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../context/useApp'
+import Spinner from './Spinner'
 
 function GoogleIcon() {
   return (
@@ -108,7 +109,7 @@ export default function AuthModal() {
       }}
     >
       <div
-        className="modal-panel"
+        className={`modal-panel ${isLogin ? 'is-login' : 'is-register'}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="auth-title"
@@ -133,8 +134,8 @@ export default function AuthModal() {
           onClick={onGoogle}
           disabled={busy}
         >
-          <GoogleIcon />
-          {t('auth.google')}
+          {busy ? <Spinner /> : <GoogleIcon />}
+          {busy ? t('ui.loading') : t('auth.google')}
         </button>
 
         <div className="auth-divider">{t('auth.or')}</div>
@@ -208,14 +209,19 @@ export default function AuthModal() {
               placeholder="••••••••"
               autoComplete={isLogin ? 'current-password' : 'new-password'}
               required
-              minLength={4}
+              minLength={isLogin ? 4 : 8}
             />
           </div>
 
           {error ? <p className="form-error">{error}</p> : null}
 
           <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-            {isLogin ? t('auth.loginButton') : t('auth.registerButton')}
+            {busy ? (
+              <>
+                <Spinner />
+                {t('ui.loading')}
+              </>
+            ) : isLogin ? t('auth.loginButton') : t('auth.registerButton')}
           </button>
         </form>
 

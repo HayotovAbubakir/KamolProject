@@ -1,9 +1,29 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { translate } from '../i18n/translations'
 import { AppContext } from './app-context'
-import { api, fileDownloadUrl } from '../lib/api'
+import { api, fileDownloadUrl, filePreviewUrl } from '../lib/api'
+import { uploadProjectFile } from '../lib/upload'
+import { isPreviewable, kindFromFileName, projectAttachments } from '../lib/projectFiles'
 
 const OWNER_LOGIN = 'owner'
+const PROJECTS_CACHE_KEY = 'kamol-projects'
+
+function readCachedProjects() {
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(PROJECTS_CACHE_KEY) || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function writeCachedProjects(list) {
+  try {
+    sessionStorage.setItem(PROJECTS_CACHE_KEY, JSON.stringify(list || []))
+  } catch {
+    /* ignore */
+  }
+}
 
 function initialsFrom(user) {
   if (!user) return 'KP'
@@ -22,11 +42,13 @@ function withRole(user) {
 }
 
 export function AppProvider({ children }) {
-  const [ready, setReady] = useState(false)
+  const cachedProjects = readCachedProjects()
+  const [ready, setReady] = useState(() => cachedProjects.length > 0)
+  const [pending, setPending] = useState(0)
   const [authOpen, setAuthOpen] = useState(false)
   const [authMode, setAuthMode] = useState('login')
   const [user, setUser] = useState(null)
-  const [projects, setProjects] = useState([])
+  const [projects, setProjects] = useState(cachedProjects)
   const [chatTick, setChatTick] = useState(0)
   const [chatThreads, setChatThreads] = useState({})
   const [unreadChatCount, setUnreadChatCount] = useState(0)
@@ -34,6 +56,8 @@ export function AppProvider({ children }) {
   const [ownerStats, setOwnerStats] = useState(null)
   const [cartItems, setCartItems] = useState([])
   const [savedIds, setSavedIds] = useState([])
+  const [purchases, setPurchases] = useState([])
+  const [purchasedIds, setPurchasedIds] = useState([])
   const [notifications, setNotifications] = useState([])
   const [toast, setToast] = useState(null)
   const [locale, setLocale] = useState(() => {
@@ -45,16 +69,29 @@ export function AppProvider({ children }) {
   })
   const [theme, setTheme] = useState(() => {
     try {
-      const stored = localStorage.getItem('kamol-theme')
-      if (stored) return stored
-      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      return localStorage.getItem('kamol-theme') === 'dark' ? 'dark' : 'light'
     } catch {
       return 'light'
     }
   })
 
-  const showToast = useCallback((message, type = 'success') => {
-    setToast({ message, type, id: Date.now() })
+  const showToast = useCallback((message, type = 'success', options = {}) => {
+    setToast({
+      message,
+      type,
+      id: Date.now(),
+      href: options.href || '',
+      actionLabel: options.actionLabel || '',
+    })
+  }, [])
+
+  const runBusy = useCallback(async (task) => {
+    setPending((count) => count + 1)
+    try {
+      return await task()
+    } finally {
+      setPending((count) => Math.max(0, count - 1))
+    }
   }, [])
 
   const refreshNotifications = useCallback(async () => {
@@ -86,6 +123,30 @@ export function AppProvider({ children }) {
     }
   }, [])
 
+  const refreshPurchases = useCallback(async () => {
+    try {
+      const data = await api.getPurchases()
+      setPurchases(data.purchases || [])
+      setPurchasedIds(data.ids || [])
+      return data
+    } catch {
+      setPurchases([])
+      setPurchasedIds([])
+      return { purchases: [], ids: [] }
+    }
+  }, [])
+
+  const applyWorkspace = useCallback((data) => {
+    setSavedIds(data.savedIds || [])
+    setCartItems(data.cartItems || [])
+    setNotifications(data.notifications || [])
+    setPurchases(data.purchases || [])
+    setPurchasedIds(data.purchaseIds || data.ids || [])
+    setUnreadChatCount(Number(data.unreadChatCount || 0))
+    setAdminUsers(data.adminUsers || [])
+    setOwnerStats(data.ownerStats || null)
+  }, [])
+
   const hydrateUserData = useCallback(
     async (nextUser) => {
       const safe = withRole(nextUser)
@@ -94,6 +155,8 @@ export function AppProvider({ children }) {
         setSavedIds([])
         setNotifications([])
         setCartItems([])
+        setPurchases([])
+        setPurchasedIds([])
         setAdminUsers([])
         setOwnerStats(null)
         setUnreadChatCount(0)
@@ -101,58 +164,89 @@ export function AppProvider({ children }) {
         return
       }
       try {
-        const [saved, cart, notes] = await Promise.all([
-          api.getSaved(),
-          api.getCart(),
-          api.getNotifications(),
-        ])
-        setSavedIds(saved.ids || [])
-        setCartItems(cart.items || [])
-        setNotifications(notes.notifications || [])
-        await refreshChatUnread()
-        if (safe.role === 'owner') await refreshOwnerData()
+        const data = await api.boot()
+        if (Array.isArray(data.projects)) {
+          setProjects(data.projects)
+          writeCachedProjects(data.projects)
+        }
+        setUser(withRole(data.user || safe))
+        applyWorkspace(data)
       } catch {
-        /* keep empty local state */
+        try {
+          const [saved, cart, notes, bought, unread] = await Promise.all([
+            api.getSaved(),
+            api.getCart(),
+            api.getNotifications(),
+            api.getPurchases(),
+            api.chatUnread(),
+          ])
+          applyWorkspace({
+            savedIds: saved.ids,
+            cartItems: cart.items,
+            notifications: notes.notifications,
+            purchases: bought.purchases,
+            purchaseIds: bought.ids,
+            unreadChatCount: unread.count,
+          })
+          if (safe.role === 'owner') await refreshOwnerData()
+        } catch {
+          /* keep empty local state */
+        }
       }
     },
-    [refreshChatUnread, refreshOwnerData],
+    [applyWorkspace, refreshOwnerData],
   )
 
   useEffect(() => {
     let alive = true
+    const failSafe = window.setTimeout(() => {
+      if (alive) setReady(true)
+    }, 1800)
     ;(async () => {
       try {
-        const [me, projectList] = await Promise.all([api.me(), api.projects()])
+        let data
+        try {
+          data = await api.boot()
+        } catch (err) {
+          if (err.status !== 404 && err.status !== 405) throw err
+          const [me, projectList] = await Promise.all([api.me(), api.projects()])
+          data = { user: me.user, projects: projectList.projects || [] }
+        }
         if (!alive) return
-        setProjects(projectList.projects || [])
-        if (me.user) await hydrateUserData(me.user)
+        const list = data.projects || []
+        setProjects(list)
+        writeCachedProjects(list)
+        if (alive) setReady(true)
+        if (Array.isArray(data.savedIds) || data.cartItems) {
+          setUser(withRole(data.user))
+          applyWorkspace(data)
+        } else if (data.user) {
+          hydrateUserData(data.user)
+        } else {
+          setUser(null)
+          applyWorkspace({})
+        }
       } catch {
-        if (alive) showToast('Cloud API ulanmadi. Wrangler/deploy tekshiring.', 'error')
+        if (alive) {
+          showToast('Cloud API ulanmadi. Wrangler/deploy tekshiring.', 'error')
+          setReady(true)
+        }
       } finally {
         if (alive) setReady(true)
+        window.clearTimeout(failSafe)
       }
     })()
     return () => {
       alive = false
+      window.clearTimeout(failSafe)
     }
-  }, [hydrateUserData, showToast])
+  }, [applyWorkspace, hydrateUserData, showToast])
 
   useEffect(() => {
     if (!toast) return undefined
     const timer = window.setTimeout(() => setToast(null), 3200)
     return () => window.clearTimeout(timer)
   }, [toast])
-
-  useEffect(() => {
-    if (!ready || user) return undefined
-    const seen = sessionStorage.getItem('kamol-auth-seen') === '1'
-    if (seen) return undefined
-    const timer = window.setTimeout(() => {
-      setAuthMode('register')
-      setAuthOpen(true)
-    }, 700)
-    return () => window.clearTimeout(timer)
-  }, [ready, user])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -174,12 +268,21 @@ export function AppProvider({ children }) {
   }, [locale])
 
   const syncCart = useCallback(async (items) => {
-    setCartItems(items)
-    if (!user) return
+    if (!user) {
+      setCartItems(items)
+      return
+    }
     try {
-      await api.putCart(items)
+      const data = await api.putCart(items)
+      const fromServer = data.items || []
+      setCartItems(
+        fromServer.map((item) => ({
+          ...item,
+          coverImage: items.find((entry) => entry.id === item.id)?.coverImage || item.coverImage || '',
+        })),
+      )
     } catch {
-      /* ignore */
+      /* keep current cart */
     }
   }, [user])
 
@@ -198,44 +301,50 @@ export function AppProvider({ children }) {
   }, [])
 
   const register = useCallback(async ({ firstName, lastName, phone, login, password }) => {
-    try {
-      const data = await api.register({ firstName, lastName, phone, login, password })
-      await hydrateUserData(data.user)
-      closeAuth()
-      showToast(translate(locale, 'toast.registered'))
-      return { ok: true }
-    } catch (err) {
-      return { ok: false, error: err.code || 'validation' }
-    }
-  }, [closeAuth, hydrateUserData, locale, showToast])
+    return runBusy(async () => {
+      try {
+        const data = await api.register({ firstName, lastName, phone, login, password })
+        await hydrateUserData(data.user)
+        closeAuth()
+        showToast(translate(locale, 'toast.registered'))
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: err.code || 'validation' }
+      }
+    })
+  }, [closeAuth, hydrateUserData, locale, runBusy, showToast])
 
   const login = useCallback(async ({ login: loginValue, password }) => {
-    try {
-      const data = await api.login({ login: loginValue, password })
-      await hydrateUserData(data.user)
-      closeAuth()
-      showToast(translate(locale, 'toast.loggedIn'))
-      return { ok: true }
-    } catch (err) {
-      return { ok: false, error: err.code || 'invalid' }
-    }
-  }, [closeAuth, hydrateUserData, locale, showToast])
+    return runBusy(async () => {
+      try {
+        const data = await api.login({ login: loginValue, password })
+        await hydrateUserData(data.user)
+        closeAuth()
+        showToast(translate(locale, 'toast.loggedIn'))
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: err.code || 'invalid' }
+      }
+    })
+  }, [closeAuth, hydrateUserData, locale, runBusy, showToast])
 
   const loginWithGoogle = useCallback(async () => {
-    try {
-      const { signInWithGoogleAccount } = await import('../lib/googleAuth')
-      const result = await signInWithGoogleAccount()
-      if (!result.ok) return result
-      if (!result.accessToken) return { ok: false, error: 'google' }
-      const data = await api.loginGoogle(result.accessToken)
-      await hydrateUserData(data.user)
-      closeAuth()
-      showToast(translate(locale, 'toast.googleIn'))
-      return { ok: true }
-    } catch (err) {
-      return { ok: false, error: err.code || 'google' }
-    }
-  }, [closeAuth, hydrateUserData, locale, showToast])
+    return runBusy(async () => {
+      try {
+        const { signInWithGoogleAccount } = await import('../lib/googleAuth')
+        const result = await signInWithGoogleAccount()
+        if (!result.ok) return result
+        if (!result.accessToken) return { ok: false, error: 'google' }
+        const data = await api.loginGoogle(result.accessToken)
+        await hydrateUserData(data.user)
+        closeAuth()
+        showToast(translate(locale, 'toast.googleIn'))
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: err.code || 'google' }
+      }
+    })
+  }, [closeAuth, hydrateUserData, locale, runBusy, showToast])
 
   const logout = useCallback(async () => {
     try {
@@ -249,15 +358,17 @@ export function AppProvider({ children }) {
 
   const updateProfile = useCallback(async (patch) => {
     if (!user) return { ok: false }
-    try {
-      const data = await api.updateProfile(patch)
-      await hydrateUserData(data.user)
-      showToast(translate(locale, 'toast.profileSaved'))
-      return { ok: true }
-    } catch {
-      return { ok: false }
-    }
-  }, [hydrateUserData, locale, showToast, user])
+    return runBusy(async () => {
+      try {
+        const data = await api.updateProfile(patch)
+        await hydrateUserData(data.user)
+        showToast(translate(locale, 'toast.profileSaved'))
+        return { ok: true }
+      } catch {
+        return { ok: false }
+      }
+    })
+  }, [hydrateUserData, locale, runBusy, showToast, user])
 
   const addToCart = useCallback(async (item) => {
     if (!user) {
@@ -266,25 +377,30 @@ export function AppProvider({ children }) {
       return false
     }
     const existing = cartItems.find((entry) => entry.id === item.id)
-    const next = existing
-      ? cartItems.map((entry) =>
-          entry.id === item.id
-            ? { ...entry, quantity: Math.min(99, entry.quantity + (item.quantity || 1)) }
-            : entry,
-        )
-      : [
-          ...cartItems,
-          {
-            id: item.id,
-            name: item.name,
-            price: item.price,
-            quantity: item.quantity || 1,
-            tone: item.tone || 'teal',
-            meta: item.meta || '',
-          },
-        ]
+    if (existing) {
+      showToast(translate(locale, 'toast.alreadyInCart'), 'info', {
+        href: '/cart',
+        actionLabel: translate(locale, 'toast.viewCart'),
+      })
+      return true
+    }
+    const next = [
+      ...cartItems,
+      {
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        quantity: 1,
+        tone: item.tone || 'teal',
+        meta: item.meta || '',
+        coverImage: item.coverImage || '',
+      },
+    ]
     await syncCart(next)
-    showToast(translate(locale, 'toast.addedToCart'))
+    showToast(translate(locale, 'toast.addedToCart'), 'success', {
+      href: '/cart',
+      actionLabel: translate(locale, 'toast.viewCart'),
+    })
     return true
   }, [cartItems, locale, openAuth, showToast, syncCart, user])
 
@@ -305,22 +421,51 @@ export function AppProvider({ children }) {
     await syncCart([])
   }, [syncCart])
 
-  const checkout = useCallback(async () => {
-    if (!cartItems.length) return { ok: false, error: 'empty' }
+  const checkout = useCallback(async (provider = 'lemonsqueezy') => {
+    if (!cartItems.length) {
+      showToast(translate(locale, 'toast.cartEmpty'), 'error')
+      return { ok: false, error: 'empty' }
+    }
     if (!user) {
       openAuth('login')
       return { ok: false, error: 'auth' }
     }
     try {
-      const data = await api.checkout()
-      setCartItems([])
-      await refreshNotifications()
-      showToast(translate(locale, 'toast.checkout'))
-      return { ok: true, order: data.order }
+      return await runBusy(async () => {
+        const data =
+          provider === 'click'
+            ? await api.checkoutClick()
+            : provider === 'paynet'
+              ? await api.checkoutPaynet()
+              : await api.checkoutLemon()
+        if (data.url) {
+          window.location.assign(data.url)
+          return { ok: true, redirect: true, provider }
+        }
+        return { ok: false, error: 'checkout_error' }
+      })
     } catch (err) {
-      return { ok: false, error: err.code || 'empty' }
+      const code = err.code || 'checkout_error'
+      if (
+        code === 'lemonsqueezy_not_configured' ||
+        code === 'paynet_not_configured' ||
+        code === 'click_not_configured'
+      ) {
+        showToast(translate(locale, 'toast.paymentMissing'), 'error')
+      } else {
+        showToast(translate(locale, 'toast.checkoutFailed'), 'error')
+      }
+      return { ok: false, error: code }
     }
-  }, [cartItems.length, locale, openAuth, refreshNotifications, showToast, user])
+  }, [cartItems.length, locale, openAuth, runBusy, showToast, user])
+
+  const hasPurchased = useCallback(
+    (projectId) => {
+      if (!projectId) return false
+      return purchasedIds.includes(projectId)
+    },
+    [purchasedIds],
+  )
 
   const toggleSaved = useCallback(async (projectId) => {
     if (!user) {
@@ -386,58 +531,190 @@ export function AppProvider({ children }) {
 
   const addProject = useCallback(async (payload) => {
     if (!isOwner) return { ok: false, error: 'forbidden' }
-    const form = new FormData()
-    const fields = [
-      'name', 'description', 'tagline', 'category', 'style', 'price', 'areaSqm',
-      'bedrooms', 'bathrooms', 'stories', 'widthM', 'depthM', 'garageCars',
-    ]
-    for (const key of fields) {
-      if (payload[key] != null && payload[key] !== '') form.append(key, String(payload[key]))
+    const fields = {
+      name: payload.name,
+      description: payload.description,
+      tagline: payload.tagline,
+      category: payload.category,
+      style: payload.style,
+      price: payload.price,
+      areaSqm: payload.areaSqm,
+      bedrooms: payload.bedrooms,
+      bathrooms: payload.bathrooms,
+      stories: payload.stories,
+      widthM: payload.widthM,
+      depthM: payload.depthM,
+      garageCars: payload.garageCars,
     }
-    if (payload.imageFile) form.append('imageFile', payload.imageFile)
-    if (payload.pdfFile) form.append('pdfFile', payload.pdfFile)
-    if (payload.zipFile) form.append('zipFile', payload.zipFile)
-    if (payload.cadastreFile) form.append('cadastreFile', payload.cadastreFile)
 
+    return runBusy(async () => {
     try {
-      const data = await api.createProject(form)
-      setProjects((list) => [data.project, ...list.filter((p) => p.id !== data.project.id)])
+      const data = await api.createProject(fields)
+      let project = data.project
+      const jobs = []
+      if (payload.imageFile) jobs.push({ kind: 'image', file: payload.imageFile })
+      for (const file of payload.galleryFiles || []) {
+        jobs.push({ kind: 'gallery', file })
+      }
+      for (const file of payload.pdfFiles || []) {
+        jobs.push({ kind: 'pdf', file })
+      }
+      if (payload.pdfFile) jobs.push({ kind: 'pdf', file: payload.pdfFile })
+      for (const file of payload.zipFiles || []) {
+        jobs.push({ kind: 'zip', file })
+      }
+      if (payload.zipFile) jobs.push({ kind: 'zip', file: payload.zipFile })
+      for (const file of payload.extraFiles || []) {
+        const kind = kindFromFileName(file.name, file.type)
+        jobs.push({ kind: kind === 'gallery' ? 'file' : kind, file })
+      }
+
+      for (let index = 0; index < jobs.length; index += 1) {
+        payload.onProgress?.({
+          current: index + 1,
+          total: jobs.length,
+          name: jobs[index].file.name,
+        })
+        const uploaded = await uploadProjectFile({
+          projectId: project.id,
+          kind: jobs[index].kind,
+          file: jobs[index].file,
+        })
+        if (uploaded?.project) project = uploaded.project
+      }
+
+      setProjects((list) => [project, ...list.filter((item) => item.id !== project.id)])
       if (isOwner) await refreshOwnerData()
       showToast(translate(locale, 'toast.projectAdded'))
-      return { ok: true, project: data.project }
+      return { ok: true, project }
     } catch (err) {
       return { ok: false, error: err.code || 'files' }
     }
-  }, [isOwner, locale, refreshOwnerData, showToast])
+    })
+  }, [isOwner, locale, refreshOwnerData, runBusy, showToast])
+
+  const addProjectFiles = useCallback(async (projectId, files) => {
+    if (!isOwner || !projectId || !files?.length) return { ok: false, error: 'forbidden' }
+    return runBusy(async () => {
+      try {
+        let project = projects.find((item) => item.id === projectId) || null
+        for (const file of files) {
+          const kind = kindFromFileName(file.name, file.type)
+          const uploaded = await uploadProjectFile({
+            projectId,
+            kind: kind === 'gallery' ? 'file' : kind,
+            file,
+          })
+          if (uploaded?.project) project = uploaded.project
+        }
+        if (project) {
+          setProjects((list) => list.map((item) => (item.id === project.id ? project : item)))
+        }
+        showToast(translate(locale, 'toast.filesAdded'))
+        return { ok: true, project }
+      } catch (err) {
+        return { ok: false, error: err.code || 'files' }
+      }
+    })
+  }, [isOwner, locale, projects, runBusy, showToast])
+
+  const removeProjectFile = useCallback(async (projectId, fileId) => {
+    if (!isOwner) return { ok: false, error: 'forbidden' }
+    return runBusy(async () => {
+      try {
+        const data = await api.deleteProjectFile(projectId, fileId)
+        if (data.project) {
+          setProjects((list) =>
+            list.map((item) => (item.id === data.project.id ? data.project : item)),
+          )
+        }
+        showToast(translate(locale, 'toast.fileRemoved'))
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: err.code || 'forbidden' }
+      }
+    })
+  }, [isOwner, locale, runBusy, showToast])
 
   const removeProject = useCallback(async (projectId) => {
     if (!isOwner) return { ok: false, error: 'forbidden' }
-    try {
-      await api.deleteProject(projectId)
-      setProjects((list) => list.filter((item) => item.id !== projectId))
-      if (isOwner) await refreshOwnerData()
-      showToast(translate(locale, 'toast.projectRemoved'))
-      return { ok: true }
-    } catch (err) {
-      return { ok: false, error: err.code || 'forbidden' }
-    }
-  }, [isOwner, locale, refreshOwnerData, showToast])
+    return runBusy(async () => {
+      try {
+        await api.deleteProject(projectId)
+        setProjects((list) => list.filter((item) => item.id !== projectId))
+        if (isOwner) await refreshOwnerData()
+        showToast(translate(locale, 'toast.projectRemoved'))
+        return { ok: true }
+      } catch (err) {
+        showToast(translate(locale, 'toast.projectRemoveFailed'), 'error')
+        return { ok: false, error: err.code || 'forbidden' }
+      }
+    })
+  }, [isOwner, locale, refreshOwnerData, runBusy, showToast])
 
-  const downloadProjectFile = useCallback(async (project, kind) => {
+  const downloadProjectFile = useCallback(async (project, fileOrKind) => {
     if (!project) return false
-    const fileId =
-      kind === 'pdf'
-        ? project.pdfFileId
-        : kind === 'cadastre'
-          ? project.cadastreFileId
-          : project.zipFileId
+    const attachments = projectAttachments(project)
+    const file =
+      fileOrKind && typeof fileOrKind === 'object'
+        ? fileOrKind
+        : attachments.find((item) => item.kind === fileOrKind) || null
+    const fileId = file?.id || ''
+    const fileName = file?.name || 'download'
     if (!fileId) {
       showToast(translate(locale, 'projects.noFile'), 'error')
       return false
     }
-    window.location.assign(fileDownloadUrl(fileId))
-    return true
-  }, [locale, showToast])
+    if (!user) {
+      openAuth('login')
+      showToast(translate(locale, 'toast.needAuth'), 'error')
+      return false
+    }
+    if (!purchasedIds.includes(project.id) && !isOwner) {
+      showToast(translate(locale, 'toast.purchaseRequired'), 'error')
+      return false
+    }
+    try {
+      if (isPreviewable(file)) {
+        window.open(filePreviewUrl(fileId), '_blank', 'noopener,noreferrer')
+        return true
+      }
+      return await runBusy(async () => {
+        const res = await fetch(fileDownloadUrl(fileId), { credentials: 'include' })
+        if (!res.ok) {
+          let code = 'request_failed'
+          try {
+            const data = await res.json()
+            code = data?.error || code
+          } catch {
+            /* ignore */
+          }
+          if (code === 'purchase_required' || res.status === 403) {
+            showToast(translate(locale, 'toast.purchaseRequired'), 'error')
+          } else if (code === 'auth' || res.status === 401) {
+            openAuth('login')
+            showToast(translate(locale, 'toast.needAuth'), 'error')
+          } else {
+            showToast(translate(locale, 'projects.noFile'), 'error')
+          }
+          return false
+        }
+        const blob = await res.blob()
+        const url = URL.createObjectURL(blob)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = fileName
+        document.body.appendChild(anchor)
+        anchor.click()
+        anchor.remove()
+        URL.revokeObjectURL(url)
+        return true
+      })
+    } catch {
+      showToast(translate(locale, 'projects.noFile'), 'error')
+      return false
+    }
+  }, [isOwner, locale, openAuth, purchasedIds, runBusy, showToast, user])
 
   const listUsers = useCallback(() => {
     if (!isOwner) return []
@@ -478,6 +755,39 @@ export function AppProvider({ children }) {
     }
   }, [isOwner, openChatThread, refreshNotifications, user])
 
+  const grantProjectToUser = useCallback(async (userId, projectId) => {
+    if (!isOwner) return { ok: false, error: 'forbidden' }
+    return runBusy(async () => {
+      try {
+        const data = await api.grantProject(userId, projectId)
+        if (Array.isArray(data.users)) setAdminUsers(data.users)
+        showToast(
+          translate(locale, data.already ? 'toast.grantAlready' : 'toast.granted'),
+          data.already ? 'info' : 'success',
+        )
+        return { ok: true }
+      } catch (err) {
+        showToast(translate(locale, 'toast.grantFailed'), 'error')
+        return { ok: false, error: err.code || 'forbidden' }
+      }
+    })
+  }, [isOwner, locale, runBusy, showToast])
+
+  const revokeProjectFromUser = useCallback(async (userId, projectId) => {
+    if (!isOwner) return { ok: false, error: 'forbidden' }
+    return runBusy(async () => {
+      try {
+        const data = await api.revokeProject(userId, projectId)
+        if (Array.isArray(data.users)) setAdminUsers(data.users)
+        showToast(translate(locale, 'toast.revoked'))
+        return { ok: true }
+      } catch (err) {
+        showToast(translate(locale, 'toast.grantFailed'), 'error')
+        return { ok: false, error: err.code || 'forbidden' }
+      }
+    })
+  }, [isOwner, locale, runBusy, showToast])
+
   useEffect(() => {
     if (!isOwner) return
     refreshOwnerData()
@@ -507,6 +817,11 @@ export function AppProvider({ children }) {
     removeItem,
     clearCart,
     checkout,
+    purchases,
+    purchasedIds,
+    hasPurchased,
+    refreshPurchases,
+    setCartItems,
     savedIds,
     toggleSaved,
     notifications,
@@ -515,9 +830,13 @@ export function AppProvider({ children }) {
     submitContact,
     submitOrder,
     addProject,
+    addProjectFiles,
+    removeProjectFile,
     removeProject,
     downloadProjectFile,
     listUsers,
+    grantProjectToUser,
+    revokeProjectFromUser,
     getThread,
     sendChat,
     openChatThread,
@@ -532,6 +851,7 @@ export function AppProvider({ children }) {
     toast,
     showToast,
     ready,
+    pending,
   }), [
     authOpen,
     authMode,
@@ -550,6 +870,10 @@ export function AppProvider({ children }) {
     removeItem,
     clearCart,
     checkout,
+    purchases,
+    purchasedIds,
+    hasPurchased,
+    refreshPurchases,
     savedIds,
     toggleSaved,
     notifications,
@@ -557,9 +881,13 @@ export function AppProvider({ children }) {
     submitContact,
     submitOrder,
     addProject,
+    addProjectFiles,
+    removeProjectFile,
     removeProject,
     downloadProjectFile,
     listUsers,
+    grantProjectToUser,
+    revokeProjectFromUser,
     getThread,
     sendChat,
     openChatThread,
@@ -572,16 +900,12 @@ export function AppProvider({ children }) {
     toast,
     showToast,
     ready,
+    pending,
   ])
 
   return (
     <AppContext.Provider value={value}>
       {children}
-      {toast ? (
-        <div className={`app-toast is-${toast.type}`} role="status">
-          {toast.message}
-        </div>
-      ) : null}
     </AppContext.Provider>
   )
 }

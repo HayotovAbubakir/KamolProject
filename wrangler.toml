@@ -1,7 +1,16 @@
 name = "kamolproject"
 main = "worker/src/index.js"
 compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
 workers_dev = true
+
+# After the domain is in this Cloudflare account:
+# 1. Workers → kamolproject → Settings → Domains & Routes → Add custom domain
+# 2. Set APP_ORIGIN below to https://that-domain
+# 3. Optionally set workers_dev = false so *.workers.dev is no longer public
+# [[routes]]
+# pattern = "www.example.com/*"
+# zone_name = "example.com"
 
 [assets]
 directory = "./dist"
@@ -22,3 +31,12 @@ preview_bucket_name = "kamol-files"
 
 [vars]
 APP_NAME = "Kamol Project"
+# Set these after creating products in Lemon Squeezy dashboard:
+# LEMON_SQUEEZY_STORE_ID = "12345"
+# LEMON_SQUEEZY_VARIANT_ID = "67890"
+PAYME_USD_TO_UZS = "12500"
+CLICK_USD_TO_UZS = "12500"
+PAYNET_USD_TO_UZS = "12500"
+# Canonical public URL (set this when the new domain is connected)
+# APP_ORIGIN = "https://your-domain.com"
+APP_ORIGIN = "https://kamolproject.hayotovabubakir.workers.dev"

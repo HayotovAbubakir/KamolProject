@@ -99,8 +99,8 @@ export async function compressImageFile(file, maxSize = 1200, quality = 0.82) {
 }
 
 export const FILE_LIMITS = {
-  image: 4 * 1024 * 1024,
-  pdf: 12 * 1024 * 1024,
-  zip: 25 * 1024 * 1024,
-  cadastre: 12 * 1024 * 1024,
+  image: Number.POSITIVE_INFINITY,
+  pdf: Number.POSITIVE_INFINITY,
+  zip: Number.POSITIVE_INFINITY,
+  cadastre: Number.POSITIVE_INFINITY,
 }

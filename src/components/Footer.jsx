@@ -8,7 +8,7 @@ export const MAPS_EMBED_URL =
 
 export default function Footer() {
   const year = new Date().getFullYear()
-  const { t } = useApp()
+  const { t, isOwner } = useApp()
 
   return (
     <footer className="footer">
@@ -17,7 +17,6 @@ export default function Footer() {
           <Link to="/" className="footer-logo" aria-label="Kamol Project home">
             <img src="/kamol-project-logo-light.png" alt="Kamol Project" />
           </Link>
-          <p className="footer-desc">{t('footer.description')}</p>
         </div>
 
         <div className="footer-col">
@@ -25,7 +24,11 @@ export default function Footer() {
           <Link to="/">{t('nav.home')}</Link>
           <Link to="/projects">{t('nav.projects')}</Link>
           <Link to="/about">{t('nav.about')}</Link>
-          <Link to="/contact">{t('nav.contact')}</Link>
+          {isOwner ? (
+            <Link to="/owner?tab=chat">{t('owner.tabChat')}</Link>
+          ) : (
+            <Link to="/contact">{t('nav.contact')}</Link>
+          )}
           <Link to="/cart">{t('nav.cart')}</Link>
         </div>
 
@@ -57,7 +60,6 @@ export default function Footer() {
 
       <div className="container footer-bottom">
         <span>© {year} Kamol Project. {t('footer.rights')}</span>
-        <span>{t('footer.prototype')}</span>
       </div>
     </footer>
   )

@@ -24,7 +24,8 @@ const PATHS = [
 ]
 
 export default function Home() {
-  const { projects, locale, t, theme } = useApp()
+  const { projects, locale, t, theme, isOwner } = useApp()
+  const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
   const [activePath, setActivePath] = useState('exterior')
   const catalogProjects = projects.filter((project) => project.category !== 'technical')
   const active = PATHS.find((item) => item.id === activePath) || PATHS[1]
@@ -41,10 +42,6 @@ export default function Home() {
         <ConstructionFilm />
 
         <div className="editorial-hero-copy">
-          <p className="hero-eyebrow">
-            <span />
-            {t('home.eyebrow')}
-          </p>
           <h1>
             {t('home.titleA')}
             <span>{t('home.titleB')}</span>
@@ -118,13 +115,13 @@ export default function Home() {
           </Reveal>
 
           <Reveal variant="scale" delay={1}>
-            {catalogProjects.length ? (
-              <ProjectSlider
-                projects={catalogProjects}
-                locale={locale}
-                viewLabel={t('home.viewProject')}
-              />
-            ) : null}
+            <ProjectSlider
+              projects={catalogProjects}
+              locale={locale}
+              viewLabel={t('home.viewProject')}
+              emptyTitle={t('home.slideSoon')}
+              emptyCopy={t('home.slideSoonCopy')}
+            />
           </Reveal>
         </div>
       </section>
@@ -186,7 +183,7 @@ export default function Home() {
                     >
                       {activePath === 'technical' ? t('home.pathsOrderCta') : t('home.pathsCta')}
                     </Link>
-                    <Link to="/contact" className="btn btn-secondary">
+                    <Link to={contactTo} className="btn btn-secondary">
                       {t('home.contact')}
                     </Link>
                   </div>
@@ -198,7 +195,9 @@ export default function Home() {
       </section>
 
       <section className="editorial-cta">
-        <div className="editorial-cta-orbit" aria-hidden="true" />
+        <div className="editorial-cta-bleed" aria-hidden="true">
+          <div className="editorial-cta-orbit" />
+        </div>
         <div className="container">
           <Reveal variant="scale" delay={1}>
             <div className="editorial-cta-inner">
@@ -209,12 +208,14 @@ export default function Home() {
               </h2>
               <div className="editorial-cta-bottom">
                 <p>{t('home.ctaCopy')}</p>
-                <Link to="/contact" className="hero-circle-link light">
-                  <span>{t('home.contact')}</span>
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <path d="M5 19 19 5M8 5h11v11" stroke="currentColor" strokeWidth="1.6" />
-                  </svg>
-                </Link>
+                <div className="hero-circle-wrap">
+                  <Link to={contactTo} className="hero-circle-link light">
+                    <span>{t('home.contact')}</span>
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M5 19 19 5M8 5h11v11" stroke="currentColor" strokeWidth="1.6" />
+                    </svg>
+                  </Link>
+                </div>
               </div>
             </div>
           </Reveal>

@@ -57,6 +57,7 @@ export default function ConstructionFilm() {
 
       <div className="real-villa-build" aria-hidden="true">
         <div className="villa-ambient" />
+        <div className="villa-night-glow" />
         {STAGES.map((stage, index) => (
           <div
             key={stage.id}

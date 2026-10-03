@@ -1,4 +1,7 @@
+import { Link, useNavigate } from 'react-router-dom'
 import ProjectVisual from './ProjectVisual'
+import { projectAttachments, fileChipLabel } from '../lib/projectFiles'
+import { styleLabel } from '../lib/styles'
 
 export default function PlanCard({
   project,
@@ -6,30 +9,51 @@ export default function PlanCard({
   t,
   copy,
   saved,
+  purchased,
   onAddCart,
   onToggleSave,
-  onDownloadPdf,
-  onDownloadZip,
-  onDownloadCadastre,
+  onDownloadFile,
 }) {
   const description = project.description?.[locale] || project.description?.uz || ''
   const hasImage = Boolean(project.coverImage)
+  const href = `/projects/${encodeURIComponent(project.id)}`
+  const navigate = useNavigate()
+
+  const openProject = (event) => {
+    if (event.target.closest('a, button')) return
+    navigate(href)
+  }
 
   return (
-    <article className="plan-card">
-      <div className="plan-card-media">
+    <article
+      className="plan-card is-clickable"
+      onClick={openProject}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          navigate(href)
+        }
+      }}
+    >
+      <Link to={href} className="plan-card-media">
         {hasImage ? (
-          <img src={project.coverImage} alt={project.name} loading="lazy" />
+          <img src={project.coverImage} alt={project.name} loading="lazy" draggable="false" />
         ) : (
           <ProjectVisual tone={project.tone} />
         )}
         <span className="plan-card-badge">{copy[project.category] || project.category}</span>
-        {project.style ? <span className="plan-card-style">{project.style}</span> : null}
-      </div>
+        {purchased ? <span className="plan-card-owned">{t('projects.purchased')}</span> : null}
+        {project.style && !purchased ? (
+          <span className="plan-card-style">{styleLabel(project.style)}</span>
+        ) : null}
+      </Link>
 
       <div className="plan-card-body">
         <div className="plan-card-top">
-          <h3>{project.name}</h3>
+          <h3>
+            <Link to={href}>{project.name}</Link>
+          </h3>
           <strong>${Number(project.price || 0).toLocaleString()}</strong>
         </div>
         <p>{description}</p>
@@ -84,32 +108,42 @@ export default function PlanCard({
         </div>
 
         <div className="plan-card-files">
-          {project.pdfFileId ? (
-            <button type="button" className="file-chip" onClick={onDownloadPdf}>
-              PDF
-              {project.pdfName ? ` · ${project.pdfName}` : ''}
-            </button>
-          ) : null}
-          {project.zipFileId ? (
-            <button type="button" className="file-chip" onClick={onDownloadZip}>
-              ZIP
-              {project.zipName ? ` · ${project.zipName}` : ''}
-            </button>
-          ) : null}
-          {project.cadastreFileId ? (
-            <button type="button" className="file-chip" onClick={onDownloadCadastre}>
-              {t('owner.cadastreFile')}
-              {project.cadastreName ? ` · ${project.cadastreName}` : ''}
-            </button>
-          ) : null}
+          {purchased
+            ? projectAttachments(project).map((file) => (
+                <button
+                  key={file.id}
+                  type="button"
+                  className="file-chip"
+                  onClick={() => onDownloadFile(file)}
+                >
+                  {fileChipLabel(file)}
+                </button>
+              ))
+            : null}
         </div>
 
-        <div className="inline-actions">
+        <div className="inline-actions plan-card-actions">
+          <Link to={href} className="btn btn-secondary">
+            {t('projects.details')}
+          </Link>
           <button type="button" className="btn btn-dark" onClick={onAddCart}>
-            {t('projects.addCart')}
+            {purchased ? t('projects.addCart') : t('projects.buy')}
           </button>
-          <button type="button" className="btn btn-secondary" onClick={onToggleSave}>
-            {saved ? t('projects.saved') : t('projects.save')}
+          <button
+            type="button"
+            className={`btn-icon-save ${saved ? 'is-saved' : ''}`}
+            onClick={onToggleSave}
+            aria-label={saved ? t('projects.saved') : t('projects.save')}
+            title={saved ? t('projects.saved') : t('projects.save')}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill={saved ? 'currentColor' : 'none'} aria-hidden="true">
+              <path
+                d="M6 4h12v16l-6-4-6 4V4Z"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinejoin="round"
+              />
+            </svg>
           </button>
         </div>
       </div>

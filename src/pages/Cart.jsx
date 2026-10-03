@@ -1,9 +1,11 @@
-import { Link } from 'react-router-dom'
-import { useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
 import Reveal from '../components/Reveal'
 import ProjectVisual from '../components/ProjectVisual'
+import ModalPortal from '../components/ModalPortal'
 import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
+import Spinner from '../components/Spinner'
 
 function formatMoney(value) {
   return new Intl.NumberFormat('en-US', {
@@ -13,10 +15,27 @@ function formatMoney(value) {
   }).format(value)
 }
 
+function isCatalogItem(id) {
+  return Boolean(id) && !String(id).startsWith('service-')
+}
+
+const CARD_CHECKOUT_ENABLED = false
+
+const SALES_PHONES = [
+  { tel: '+998912017174', label: '+998 91 201 71 74' },
+  { tel: '+998993677174', label: '+998 99 367 71 74' },
+]
+
+const PAY_CARDS = [
+  { id: 'humo', labelKey: 'cart.cardHumo', provider: 'click' },
+  { id: 'uzcard', labelKey: 'cart.cardUzcard', provider: 'click' },
+  { id: 'visa', labelKey: 'cart.cardVisa', provider: 'lemonsqueezy' },
+  { id: 'mastercard', labelKey: 'cart.cardMastercard', provider: 'lemonsqueezy' },
+]
+
 export default function Cart() {
   const {
     cartItems,
-    updateQuantity,
     removeItem,
     checkout,
     clearCart,
@@ -24,17 +43,63 @@ export default function Cart() {
     t,
     isAuthenticated,
     openAuth,
+    projects,
+    user,
   } = useApp()
   const copy = getPageContent(locale, 'cart')
-  const [done, setDone] = useState(false)
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const [paying, setPaying] = useState('')
+  const [payOpen, setPayOpen] = useState(false)
+  const [pendingRemove, setPendingRemove] = useState(null)
+  const [deleteWait, setDeleteWait] = useState(3)
+  const canceled = searchParams.get('canceled') === '1'
 
   const subtotal = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
   const isEmpty = cartItems.length === 0
 
-  const onCheckout = async () => {
-    const result = await checkout()
-    if (result.ok) setDone(true)
-    else if (result.error === 'auth') openAuth('login')
+  useEffect(() => {
+    if (!pendingRemove) return undefined
+    setDeleteWait(3)
+    const timer = window.setInterval(() => {
+      setDeleteWait((current) => Math.max(0, current - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [pendingRemove?.id])
+
+  useEffect(() => {
+    if (!pendingRemove && !payOpen) return undefined
+    document.body.classList.add('modal-open')
+    const onKey = (event) => {
+      if (event.key !== 'Escape') return
+      if (paying) return
+      setPendingRemove(null)
+      setPayOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.classList.remove('modal-open')
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [pendingRemove, payOpen, paying])
+
+  const coverFor = (item) =>
+    item.coverImage || projects.find((project) => project.id === item.id)?.coverImage || ''
+
+  const onCheckout = async (provider) => {
+    setPaying(provider)
+    try {
+      const result = await checkout(provider)
+      if (!result.ok && result.error === 'auth') openAuth('login')
+    } finally {
+      setPaying('')
+    }
+  }
+
+  const openItem = (item, event) => {
+    if (event.target.closest('a, button')) return
+    if (!isCatalogItem(item.id)) return
+    navigate(`/projects/${encodeURIComponent(item.id)}`)
   }
 
   return (
@@ -42,23 +107,18 @@ export default function Cart() {
       <Reveal>
         <span className="section-kicker">{copy.kicker}</span>
         <h1>{copy.title}</h1>
-        <p>{copy.intro}</p>
       </Reveal>
 
-      {done ? (
+      {canceled ? (
         <Reveal>
           <div className="cart-empty">
-            <h2>{t('cart.checkoutDone')}</h2>
-            <p>{t('toast.checkout')}</p>
-            <div className="inline-actions">
-              <Link to="/projects" className="btn btn-primary">{copy.explore}</Link>
-              <button type="button" className="btn btn-secondary" onClick={() => setDone(false)}>
-                OK
-              </button>
-            </div>
+            <h2>{t('cart.canceledTitle')}</h2>
+            <p>{t('cart.canceledCopy')}</p>
           </div>
         </Reveal>
-      ) : !isAuthenticated ? (
+      ) : null}
+
+      {!isAuthenticated ? (
         <Reveal>
           <div className="cart-empty">
             <h2>{copy.title}</h2>
@@ -95,45 +155,51 @@ export default function Cart() {
             <>
               <Reveal>
                 <div className="cart-list">
-                  {cartItems.map((item) => (
-                    <article key={item.id} className="cart-item">
+                  {cartItems.map((item) => {
+                    const cover = coverFor(item)
+                    const canOpen = isCatalogItem(item.id)
+                    return (
+                    <article
+                      key={item.id}
+                      className={`cart-item${canOpen ? ' is-clickable' : ''}`}
+                      onClick={(event) => openItem(item, event)}
+                    >
                       <div className="cart-thumb" aria-hidden="true">
-                        <ProjectVisual tone={item.tone || 'teal'} />
+                        {cover ? (
+                          <img src={cover} alt="" draggable="false" />
+                        ) : (
+                          <ProjectVisual tone={item.tone || 'teal'} />
+                        )}
                       </div>
                       <div>
                         <h3>{item.name}</h3>
                         <p className="price">{formatMoney(item.price)} {copy.each}</p>
                         {item.meta ? <p className="price">{item.meta}</p> : null}
-                        <div className="cart-qty" aria-label={`Quantity for ${item.name}`}>
-                          <button
-                            type="button"
-                            onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                            aria-label="Decrease quantity"
-                          >
-                            −
-                          </button>
-                          <span>{item.quantity}</span>
-                          <button
-                            type="button"
-                            onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                            aria-label="Increase quantity"
-                          >
-                            +
-                          </button>
-                        </div>
                       </div>
                       <div className="cart-item-side">
                         <strong>{formatMoney(item.price * item.quantity)}</strong>
                         <button
                           type="button"
                           className="cart-remove"
-                          onClick={() => removeItem(item.id)}
+                          aria-label={copy.remove}
+                          title={copy.remove}
+                          onClick={() => setPendingRemove({ id: item.id, name: item.name })}
                         >
-                          {copy.remove}
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path
+                              d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"
+                              stroke="currentColor"
+                              strokeWidth="1.7"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                            <path d="M10 11v6M14 11v6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                          </svg>
                         </button>
                       </div>
                     </article>
-                  ))}
+                    )
+                  })}
                 </div>
               </Reveal>
 
@@ -148,11 +214,59 @@ export default function Cart() {
                     <span>{copy.total}</span>
                     <span>{formatMoney(subtotal)}</span>
                   </div>
-                  <button type="button" className="btn btn-primary btn-block" onClick={onCheckout}>
-                    {copy.checkout}
-                  </button>
-                  <button type="button" className="btn btn-secondary btn-block" onClick={clearCart}>
-                    {copy.remove}
+
+                  {CARD_CHECKOUT_ENABLED ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-block"
+                      onClick={() => setPayOpen(true)}
+                      disabled={Boolean(paying)}
+                    >
+                      {paying ? (
+                        <>
+                          <Spinner />
+                          {t('cart.paying')}
+                        </>
+                      ) : (
+                        t('cart.payGo')
+                      )}
+                    </button>
+                  ) : (
+                    <div className="cart-call">
+                      <h3>{t('cart.callTitle')}</h3>
+                      <p>{t('cart.callCopy')}</p>
+                      {user?.publicId ? (
+                        <div className="cart-call-id">
+                          <span>{t('cart.yourId')}</span>
+                          <strong>#{user.publicId}</strong>
+                        </div>
+                      ) : null}
+                      {SALES_PHONES.map((phone, index) => (
+                        <a
+                          key={phone.tel}
+                          href={`tel:${phone.tel}`}
+                          className={`btn btn-block ${index === 0 ? 'btn-primary' : 'btn-secondary'}`}
+                        >
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path
+                              d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"
+                              stroke="currentColor"
+                              strokeWidth="1.7"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                          {phone.label}
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-block"
+                    onClick={() => setPendingRemove({ id: 'all', name: '' })}
+                  >
+                    {t('cart.clear')}
                   </button>
                 </aside>
               </Reveal>
@@ -160,6 +274,106 @@ export default function Cart() {
           )}
         </div>
       )}
+
+      {payOpen ? (
+        <ModalPortal>
+          <div
+            className="modal-backdrop confirm-backdrop"
+            onClick={() => {
+              if (!paying) setPayOpen(false)
+            }}
+          >
+            <div
+              className="confirm-dialog pay-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="cart-pay-title"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <h2 id="cart-pay-title">{t('cart.payGo')}</h2>
+              <p>{t('cart.choosePay')}</p>
+              <div className="pay-card-grid">
+                {PAY_CARDS.map((card) => (
+                  <button
+                    key={card.id}
+                    type="button"
+                    className="pay-card-btn"
+                    disabled={Boolean(paying)}
+                    onClick={() => onCheckout(card.provider)}
+                  >
+                    {paying === card.provider ? <Spinner /> : null}
+                    <strong>{t(card.labelKey)}</strong>
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-block"
+                disabled={Boolean(paying)}
+                onClick={() => setPayOpen(false)}
+              >
+                {t('owner.dismiss')}
+              </button>
+            </div>
+          </div>
+        </ModalPortal>
+      ) : null}
+
+      {pendingRemove ? (
+        <ModalPortal>
+        <div
+          className="modal-backdrop confirm-backdrop"
+          onClick={() => setPendingRemove(null)}
+        >
+          <div
+            className="confirm-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cart-remove-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <span className="confirm-icon" aria-hidden="true">
+              !
+            </span>
+            <h2 id="cart-remove-title">
+              {pendingRemove.id === 'all' ? t('cart.clear') : t('cart.removeTitle')}
+            </h2>
+            <p>
+              {pendingRemove.id === 'all' ? t('cart.clearConfirm') : t('cart.removeConfirm')}
+              {pendingRemove.name ? (
+                <>
+                  {' '}
+                  <strong>{pendingRemove.name}</strong>
+                </>
+              ) : null}
+            </p>
+            <div className="confirm-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setPendingRemove(null)}
+              >
+                {t('owner.dismiss')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={deleteWait > 0}
+                onClick={async () => {
+                  if (pendingRemove.id === 'all') await clearCart()
+                  else await removeItem(pendingRemove.id)
+                  setPendingRemove(null)
+                }}
+              >
+                {deleteWait > 0
+                  ? `${t('owner.deleteYes')} (${deleteWait})`
+                  : t('owner.deleteYes')}
+              </button>
+            </div>
+          </div>
+        </div>
+        </ModalPortal>
+      ) : null}
     </div>
   )
 }

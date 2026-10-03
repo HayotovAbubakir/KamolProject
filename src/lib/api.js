@@ -6,10 +6,12 @@ async function request(path, options = {}) {
     headers['content-type'] = 'application/json'
   }
 
+  const timeout = AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: 'include',
     ...options,
     headers,
+    signal: options.signal || timeout,
     body:
       options.body && !(options.body instanceof FormData) && typeof options.body !== 'string'
         ? JSON.stringify(options.body)
@@ -30,6 +32,7 @@ async function request(path, options = {}) {
 }
 
 export const api = {
+  boot: () => request('/api/boot'),
   me: () => request('/api/auth/me'),
   register: (body) => request('/api/auth/register', { method: 'POST', body }),
   login: (body) => request('/api/auth/login', { method: 'POST', body }),
@@ -39,8 +42,14 @@ export const api = {
   updateProfile: (body) => request('/api/users/me', { method: 'PATCH', body }),
 
   projects: () => request('/api/projects'),
-  createProject: (formData) => request('/api/projects', { method: 'POST', body: formData }),
+  project: (id) => request(`/api/projects/${encodeURIComponent(id)}`),
+  createProject: (body) => request('/api/projects', { method: 'POST', body }),
   deleteProject: (id) => request(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  deleteProjectFile: (projectId, fileId) =>
+    request(
+      `/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`,
+      { method: 'DELETE' },
+    ),
 
   getSaved: () => request('/api/saved'),
   saveProject: (id) => request(`/api/saved/${encodeURIComponent(id)}`, { method: 'POST' }),
@@ -49,7 +58,13 @@ export const api = {
 
   getCart: () => request('/api/cart'),
   putCart: (items) => request('/api/cart', { method: 'PUT', body: { items } }),
-  checkout: () => request('/api/checkout', { method: 'POST' }),
+  checkoutPaynet: () => request('/api/checkout/paynet', { method: 'POST' }),
+  checkoutClick: () => request('/api/checkout/click', { method: 'POST' }),
+  checkoutLemon: () => request('/api/checkout/lemonsqueezy', { method: 'POST' }),
+  confirmCheckout: (orderId) =>
+    request('/api/checkout/confirm', { method: 'POST', body: { orderId } }),
+  checkoutStripe: () => request('/api/checkout/stripe', { method: 'POST' }),
+  getPurchases: () => request('/api/purchases'),
   submitServiceOrder: (payload) =>
     request('/api/orders/service', { method: 'POST', body: payload }),
 
@@ -63,9 +78,23 @@ export const api = {
   chatUnread: () => request('/api/chat/unread-count'),
 
   adminUsers: () => request('/api/admin/users'),
+  grantProject: (userId, projectId) =>
+    request(`/api/admin/users/${encodeURIComponent(userId)}/projects`, {
+      method: 'POST',
+      body: { projectId },
+    }),
+  revokeProject: (userId, projectId) =>
+    request(
+      `/api/admin/users/${encodeURIComponent(userId)}/projects/${encodeURIComponent(projectId)}`,
+      { method: 'DELETE' },
+    ),
   adminStats: () => request('/api/admin/stats'),
 }
 
 export function fileDownloadUrl(fileId) {
   return `/api/files/${encodeURIComponent(fileId)}`
+}
+
+export function filePreviewUrl(fileId) {
+  return `/api/files/${encodeURIComponent(fileId)}?inline=1`
 }

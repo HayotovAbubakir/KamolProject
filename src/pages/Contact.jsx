@@ -1,11 +1,12 @@
 import { useState } from 'react'
+import { Navigate } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import { MAPS_EMBED_URL, MAPS_URL } from '../components/Footer'
 import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
 
 export default function Contact() {
-  const { locale, submitContact, t } = useApp()
+  const { locale, submitContact, t, isOwner } = useApp()
   const copy = getPageContent(locale, 'contact')
   const [form, setForm] = useState({ name: '', email: '', phone: '', message: '' })
   const [error, setError] = useState('')
@@ -14,6 +15,8 @@ export default function Contact() {
   const setField = (key) => (event) => {
     setForm((prev) => ({ ...prev, [key]: event.target.value }))
   }
+
+  if (isOwner) return <Navigate to="/owner?tab=chat" replace />
 
   const onSubmit = async (e) => {
     e.preventDefault()

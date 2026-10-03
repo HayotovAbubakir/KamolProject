@@ -118,6 +118,18 @@ CREATE TABLE IF NOT EXISTS contact_messages (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS purchases (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL,
+  order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  UNIQUE (user_id, project_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_purchases_user ON purchases(user_id);
+CREATE INDEX IF NOT EXISTS idx_purchases_project ON purchases(project_id);
+
 CREATE TABLE IF NOT EXISTS chat_messages (
   id TEXT PRIMARY KEY,
   thread_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -133,4 +145,16 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
 CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
 CREATE INDEX IF NOT EXISTS idx_chat_thread ON chat_messages(thread_user_id);
+CREATE TABLE IF NOT EXISTS file_uploads (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  r2_key TEXT NOT NULL,
+  r2_upload_id TEXT NOT NULL,
+  file_name TEXT,
+  mime TEXT,
+  size INTEGER,
+  created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_project_files_project ON project_files(project_id);

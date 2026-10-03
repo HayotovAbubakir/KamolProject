@@ -9,6 +9,7 @@ export default function Saved() {
     savedIds,
     toggleSaved,
     addToCart,
+    hasPurchased,
     downloadProjectFile,
     locale,
     t,
@@ -62,6 +63,7 @@ export default function Saved() {
                 t={t}
                 copy={categoryCopy}
                 saved
+                purchased={hasPurchased(project.id)}
                 onAddCart={() =>
                   addToCart({
                     id: project.id,
@@ -69,12 +71,11 @@ export default function Saved() {
                     price: project.price || 1800,
                     quantity: 1,
                     tone: project.tone,
+                    coverImage: project.coverImage || '',
                   })
                 }
                 onToggleSave={() => toggleSaved(project.id)}
-                onDownloadPdf={() => downloadProjectFile(project, 'pdf')}
-                onDownloadZip={() => downloadProjectFile(project, 'zip')}
-                onDownloadCadastre={() => downloadProjectFile(project, 'cadastre')}
+                onDownloadFile={(file) => downloadProjectFile(project, file)}
               />
             </Reveal>
           ))}

@@ -27,7 +27,15 @@ function CartIcon() {
 }
 
 export default function Navbar() {
-  const { openAuth, cartCount, t } = useApp()
+  const {
+    openAuth,
+    cartCount,
+    t,
+    isOwner,
+    isAuthenticated,
+    unreadCount,
+    unreadChatCount,
+  } = useApp()
   const location = useLocation()
   const [scrolled, setScrolled] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -63,6 +71,13 @@ export default function Navbar() {
 
   const closeMenu = () => setMenuOpen(false)
 
+  const navLinks = isOwner
+    ? [
+        ...links.filter((link) => link.to !== '/contact'),
+        { to: '/owner', label: 'nav.owner' },
+      ]
+    : links
+
   return (
     <header
       className={`navbar ${scrolled || menuOpen ? 'is-scrolled' : ''} ${
@@ -89,7 +104,7 @@ export default function Navbar() {
         </Link>
 
         <nav className={`nav-links ${menuOpen ? 'is-open' : ''}`} aria-label="Primary">
-          {links.map((link) => (
+          {navLinks.map((link) => (
             <NavLink
               key={link.to}
               to={link.to}
@@ -100,16 +115,40 @@ export default function Navbar() {
               {t(link.label)}
             </NavLink>
           ))}
-          <button
-            type="button"
-            className="nav-auth-btn mobile-auth"
-            onClick={() => {
-              closeMenu()
-              openAuth('login')
-            }}
-          >
-            {t('nav.signIn')}
-          </button>
+
+          {isAuthenticated ? (
+            <div className="mobile-account-links">
+              <NavLink to="/purchases" className="nav-link" onClick={closeMenu}>
+                {t('account.purchases')}
+              </NavLink>
+              <NavLink to="/saved" className="nav-link" onClick={closeMenu}>
+                {t('account.saved')}
+              </NavLink>
+              <NavLink
+                to={isOwner ? '/owner?tab=chat' : '/messages'}
+                className="nav-link"
+                onClick={closeMenu}
+              >
+                {t('account.messages')}
+                {unreadChatCount ? <em className="nav-badge">{unreadChatCount}</em> : null}
+              </NavLink>
+              <NavLink to="/notifications" className="nav-link" onClick={closeMenu}>
+                {t('account.notifications')}
+                {unreadCount ? <em className="nav-badge">{unreadCount}</em> : null}
+              </NavLink>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="nav-auth-btn mobile-auth"
+              onClick={() => {
+                closeMenu()
+                openAuth('login')
+              }}
+            >
+              {t('nav.signIn')}
+            </button>
+          )}
         </nav>
 
         <div className="nav-actions">

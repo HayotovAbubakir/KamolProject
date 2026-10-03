@@ -7,8 +7,10 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8787',
+        // Live Cloudflare Worker (so localhost works without a local worker)
+        target: 'https://kamolproject.hayotovabubakir.workers.dev',
         changeOrigin: true,
+        secure: true,
       },
     },
   },

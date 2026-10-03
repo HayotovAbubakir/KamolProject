@@ -1,6 +1,6 @@
 import {
   OWNER_LOGIN,
-  SEED_PROJECTS,
+  SERVICE_RATES,
   coverUrl,
   hashPassword,
   nowIso,
@@ -8,29 +8,227 @@ import {
   uid,
 } from './utils.js'
 
+let schemaReady = false
+
 export async function ensureSchema(env) {
+  if (schemaReady) return
   // Tables come from schema.sql migrations; this only seeds runtime data.
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS file_uploads (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      r2_key TEXT NOT NULL,
+      r2_upload_id TEXT NOT NULL,
+      file_name TEXT,
+      mime TEXT,
+      size INTEGER,
+      created_at TEXT NOT NULL
+    )`,
+  ).run()
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS purchases (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      project_id TEXT NOT NULL,
+      order_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE (user_id, project_id)
+    )`,
+  ).run()
+  await env.DB.prepare(
+    'CREATE INDEX IF NOT EXISTS idx_purchases_user ON purchases(user_id)',
+  ).run()
+  await env.DB.prepare(
+    'CREATE INDEX IF NOT EXISTS idx_purchases_project ON purchases(project_id)',
+  ).run()
   await ensureOwner(env)
-  await ensureSeedProjects(env)
+  await ensurePublicIds(env)
+  schemaReady = true
+}
+
+const PUBLIC_ID_START = 100000
+
+async function ensurePublicIds(env) {
+  try {
+    await env.DB.prepare('ALTER TABLE users ADD COLUMN public_id INTEGER').run()
+  } catch {
+    /* column already exists */
+  }
+  await env.DB.prepare(
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_public_id ON users(public_id)',
+  ).run()
+  const { results } = await env.DB.prepare(
+    'SELECT id FROM users WHERE public_id IS NULL ORDER BY created_at ASC',
+  ).all()
+  for (const row of results || []) {
+    await assignPublicId(env, row.id)
+  }
+}
+
+export async function assignPublicId(env, userId) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const max = await env.DB.prepare('SELECT MAX(public_id) AS m FROM users').first()
+    const next = Math.max(PUBLIC_ID_START, Number(max?.m || 0)) + 1
+    try {
+      await env.DB.prepare(
+        'UPDATE users SET public_id = ? WHERE id = ? AND public_id IS NULL',
+      )
+        .bind(next, userId)
+        .run()
+      return next
+    } catch {
+      /* unique collision, retry with a fresh max */
+    }
+  }
+  return null
+}
+
+export async function listAdminUsers(env) {
+  const [{ results: users }, { results: owned }] = await Promise.all([
+    env.DB.prepare(
+      `SELECT id, public_id, login, first_name, last_name, phone, provider, created_at
+       FROM users WHERE role != 'owner' AND login != ?
+       ORDER BY created_at DESC`,
+    )
+      .bind(OWNER_LOGIN)
+      .all(),
+    env.DB.prepare('SELECT user_id, project_id, created_at FROM purchases').all(),
+  ])
+  const byUser = new Map()
+  for (const row of owned || []) {
+    const list = byUser.get(row.user_id) || []
+    list.push({ projectId: row.project_id, createdAt: row.created_at })
+    byUser.set(row.user_id, list)
+  }
+  return (users || []).map((u) => ({
+    id: u.id,
+    publicId: u.public_id ? Number(u.public_id) : null,
+    login: u.login,
+    firstName: u.first_name,
+    lastName: u.last_name,
+    phone: u.phone,
+    provider: u.provider,
+    createdAt: u.created_at,
+    purchases: byUser.get(u.id) || [],
+  }))
+}
+
+export async function grantProject(env, { userId, projectId, grantedBy }) {
+  const project = await env.DB.prepare('SELECT id, name, price FROM projects WHERE id = ?')
+    .bind(projectId)
+    .first()
+  if (!project) return { ok: false, error: 'project_not_found' }
+  const target = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(userId).first()
+  if (!target) return { ok: false, error: 'user_not_found' }
+
+  const already = await userOwnsPurchase(env, userId, projectId)
+  if (already) return { ok: true, already: true }
+
+  const orderId = uid('ord')
+  await env.DB.prepare(
+    `INSERT INTO orders (id, user_id, type, status, total, payload, created_at)
+     VALUES (?, ?, 'manual', 'paid', ?, ?, ?)`,
+  )
+    .bind(
+      orderId,
+      userId,
+      Number(project.price || 0),
+      JSON.stringify({ provider: 'manual', grantedBy }),
+      nowIso(),
+    )
+    .run()
+  await env.DB.prepare(
+    `INSERT INTO order_items (order_id, item_id, name, price, quantity, tone, meta)
+     VALUES (?, ?, ?, ?, 1, '', 'manual')`,
+  )
+    .bind(orderId, project.id, project.name, Number(project.price || 0))
+    .run()
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO purchases (id, user_id, project_id, order_id, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  )
+    .bind(uid('pur'), userId, project.id, orderId, nowIso())
+    .run()
+  await env.DB.prepare('DELETE FROM cart_items WHERE user_id = ? AND item_id = ?')
+    .bind(userId, project.id)
+    .run()
+  await pushNotification(env, userId, {
+    title: 'Loyiha berildi',
+    body: `"${project.name}" loyihasi sizning xaridlaringizga qo‘shildi. Fayllarni yuklab olishingiz mumkin.`,
+  })
+  return { ok: true }
+}
+
+export async function revokeProject(env, { userId, projectId }) {
+  await env.DB.prepare('DELETE FROM purchases WHERE user_id = ? AND project_id = ?')
+    .bind(userId, projectId)
+    .run()
+  return { ok: true }
+}
+
+export async function userOwnsPurchase(env, userId, projectId) {
+  if (!userId || !projectId) return false
+  const row = await env.DB.prepare(
+    'SELECT id FROM purchases WHERE user_id = ? AND project_id = ?',
+  )
+    .bind(userId, projectId)
+    .first()
+  return Boolean(row)
+}
+
+export async function fulfillPaidOrder(env, orderId) {
+  const order = await env.DB.prepare('SELECT * FROM orders WHERE id = ?')
+    .bind(orderId)
+    .first()
+  if (!order) return { ok: false, reason: 'not_found' }
+  if (order.status === 'paid') return { ok: true, already: true }
+
+  await env.DB.prepare(`UPDATE orders SET status = 'paid' WHERE id = ?`)
+    .bind(orderId)
+    .run()
+
+  const { results: items } = await env.DB.prepare(
+    'SELECT item_id FROM order_items WHERE order_id = ?',
+  )
+    .bind(orderId)
+    .all()
+
+  for (const item of items || []) {
+    const project = await env.DB.prepare('SELECT id FROM projects WHERE id = ?')
+      .bind(item.item_id)
+      .first()
+    if (!project) continue
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO purchases (id, user_id, project_id, order_id, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+      .bind(uid('pur'), order.user_id, item.item_id, orderId, nowIso())
+      .run()
+  }
+
+  await setCart(env, order.user_id, [])
+  await pushNotification(env, order.user_id, {
+    title: 'To‘lov muvaffaqiyatli',
+    body: `Buyurtma #${String(orderId).slice(-6)} to‘landi. Fayllarni yuklab olishingiz mumkin.`,
+  })
+  return { ok: true }
 }
 
 async function ensureOwner(env) {
-  const existing = await env.DB.prepare('SELECT id FROM users WHERE login = ?')
+  const existing = await env.DB.prepare('SELECT id, role FROM users WHERE login = ?')
     .bind(OWNER_LOGIN)
     .first()
-  const password = env.OWNER_PASSWORD || 'owner123'
-  const passwordHash = await hashPassword(password)
   if (existing) {
-    await env.DB.prepare(
-      `UPDATE users SET role = 'owner', password_hash = ?, provider = 'local',
-       first_name = COALESCE(NULLIF(first_name, ''), 'Kamol'),
-       last_name = COALESCE(NULLIF(last_name, ''), 'Owner')
-       WHERE login = ?`,
-    )
-      .bind(passwordHash, OWNER_LOGIN)
-      .run()
+    if (existing.role !== 'owner') {
+      await env.DB.prepare(`UPDATE users SET role = 'owner' WHERE login = ?`)
+        .bind(OWNER_LOGIN)
+        .run()
+    }
     return
   }
+  const password = env.OWNER_PASSWORD || 'owner123'
+  const passwordHash = await hashPassword(password)
   await env.DB.prepare(
     `INSERT INTO users (id, login, first_name, last_name, phone, password_hash, provider, role, picture, google_id, created_at)
      VALUES (?, ?, ?, ?, ?, ?, 'local', 'owner', '', NULL, ?)`,
@@ -45,20 +243,6 @@ async function ensureOwner(env) {
       nowIso(),
     )
     .run()
-}
-
-async function ensureSeedProjects(env) {
-  const row = await env.DB.prepare('SELECT COUNT(*) AS c FROM projects WHERE is_custom = 0').first()
-  if (row && Number(row.c) > 0) return
-
-  for (const project of SEED_PROJECTS) {
-    await insertProjectRow(env, {
-      ...project,
-      isCustom: 0,
-      ownerId: null,
-      coverImageKey: project.coverImage,
-    })
-  }
 }
 
 export async function insertProjectRow(env, project) {
@@ -84,7 +268,7 @@ export async function insertProjectRow(env, project) {
       project.depthM ?? 0,
       project.garageCars ?? 0,
       project.coverImageKey || '',
-      project.isCustom ? 1 : 0,
+      project.isCustom === 0 || project.isCustom === false ? 0 : 1,
       project.ownerId || null,
       project.createdAt || nowIso(),
     )
@@ -169,25 +353,13 @@ export async function pushNotification(env, userId, { title, body }) {
     .run()
 }
 
-export async function mapProject(env, row) {
-  const translations = await env.DB.prepare(
-    'SELECT locale, tagline, description FROM project_translations WHERE project_id = ?',
-  )
-    .bind(row.id)
-    .all()
-
+function assembleProject(row, translationRows, fileRows) {
   const tagline = { uz: '', ru: '', en: '' }
   const description = { uz: '', ru: '', en: '' }
-  for (const t of translations.results || []) {
+  for (const t of translationRows || []) {
     tagline[t.locale] = t.tagline || ''
     description[t.locale] = t.description || ''
   }
-
-  const files = await env.DB.prepare(
-    'SELECT id, kind, file_name FROM project_files WHERE project_id = ?',
-  )
-    .bind(row.id)
-    .all()
 
   let imageFileId = ''
   let pdfFileId = ''
@@ -196,20 +368,39 @@ export async function mapProject(env, row) {
   let zipName = ''
   let cadastreFileId = ''
   let cadastreName = ''
+  const gallery = []
+  const attachments = []
+  const DOWNLOAD_KINDS = new Set(['pdf', 'zip', 'cadastre', 'file'])
 
-  for (const f of files.results || []) {
+  for (const f of fileRows || []) {
     if (f.kind === 'image') imageFileId = f.id
-    if (f.kind === 'pdf') {
+    if (f.kind === 'pdf' && !pdfFileId) {
       pdfFileId = f.id
       pdfName = f.file_name || ''
     }
-    if (f.kind === 'zip') {
+    if (f.kind === 'zip' && !zipFileId) {
       zipFileId = f.id
       zipName = f.file_name || ''
     }
-    if (f.kind === 'cadastre') {
+    if (f.kind === 'cadastre' && !cadastreFileId) {
       cadastreFileId = f.id
       cadastreName = f.file_name || ''
+    }
+    if (f.kind === 'gallery') {
+      gallery.push({
+        id: f.id,
+        name: f.file_name || '',
+        url: `/api/files/${encodeURIComponent(f.id)}?inline=1`,
+      })
+    }
+    if (DOWNLOAD_KINDS.has(f.kind)) {
+      attachments.push({
+        id: f.id,
+        kind: f.kind,
+        name: f.file_name || f.kind,
+        mime: f.mime || '',
+        size: Number(f.size || 0),
+      })
     }
   }
 
@@ -238,20 +429,174 @@ export async function mapProject(env, row) {
     zipName,
     cadastreFileId,
     cadastreName,
+    gallery,
+    attachments,
     custom: Boolean(row.is_custom),
     createdAt: row.created_at,
   }
+}
+
+export async function mapProject(env, row) {
+  const [translations, files] = await Promise.all([
+    env.DB.prepare(
+      'SELECT locale, tagline, description FROM project_translations WHERE project_id = ?',
+    )
+      .bind(row.id)
+      .all(),
+    env.DB.prepare(
+      'SELECT id, kind, file_name, mime, size FROM project_files WHERE project_id = ? ORDER BY created_at ASC',
+    )
+      .bind(row.id)
+      .all(),
+  ])
+  return assembleProject(row, translations.results || [], files.results || [])
+}
+
+async function queryByIds(env, sql, ids) {
+  if (!ids.length) return []
+  const chunks = []
+  for (let i = 0; i < ids.length; i += 40) chunks.push(ids.slice(i, i + 40))
+  const rows = []
+  for (const chunk of chunks) {
+    const placeholders = chunk.map(() => '?').join(',')
+    const result = await env.DB.prepare(sql.replace('__IN__', placeholders))
+      .bind(...chunk)
+      .all()
+    rows.push(...(result.results || []))
+  }
+  return rows
 }
 
 export async function listProjects(env) {
   const { results } = await env.DB.prepare(
     'SELECT * FROM projects ORDER BY is_custom DESC, created_at DESC',
   ).all()
-  const mapped = []
-  for (const row of results || []) {
-    mapped.push(await mapProject(env, row))
+  const rows = results || []
+  if (!rows.length) return []
+  const ids = rows.map((row) => row.id)
+  const [translationRows, fileRows] = await Promise.all([
+    queryByIds(
+      env,
+      'SELECT project_id, locale, tagline, description FROM project_translations WHERE project_id IN (__IN__)',
+      ids,
+    ),
+    queryByIds(
+      env,
+      'SELECT id, project_id, kind, file_name, mime, size FROM project_files WHERE project_id IN (__IN__) ORDER BY created_at ASC',
+      ids,
+    ),
+  ])
+  const translationsById = new Map()
+  for (const item of translationRows) {
+    const list = translationsById.get(item.project_id) || []
+    list.push(item)
+    translationsById.set(item.project_id, list)
   }
-  return mapped
+  const filesById = new Map()
+  for (const item of fileRows) {
+    const list = filesById.get(item.project_id) || []
+    list.push(item)
+    filesById.set(item.project_id, list)
+  }
+  return rows.map((row) =>
+    assembleProject(row, translationsById.get(row.id) || [], filesById.get(row.id) || []),
+  )
+}
+
+export async function getWorkspace(env, user, catalog = []) {
+  if (!user) {
+    return {
+      savedIds: [],
+      cartItems: [],
+      notifications: [],
+      purchases: [],
+      purchaseIds: [],
+      unreadChatCount: 0,
+      adminUsers: [],
+      ownerStats: null,
+    }
+  }
+
+  const byId = Object.fromEntries(catalog.map((project) => [project.id, project]))
+  const isOwner = user.role === 'owner' || user.login === OWNER_LOGIN
+
+  const unreadQuery = isOwner
+    ? env.DB.prepare(
+        `SELECT COUNT(*) AS c FROM chat_messages WHERE from_role != 'owner' AND read = 0`,
+      ).first()
+    : env.DB.prepare(
+        `SELECT COUNT(*) AS c FROM chat_messages
+         WHERE thread_user_id = ? AND from_role = 'owner' AND read = 0`,
+      )
+        .bind(user.id)
+        .first()
+
+  const adminQuery = isOwner
+    ? Promise.all([
+        listAdminUsers(env),
+        env.DB.prepare(`SELECT COUNT(*) AS c FROM users WHERE login != ?`)
+          .bind(OWNER_LOGIN)
+          .first(),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM projects').first(),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM projects WHERE is_custom = 1').first(),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM orders').first(),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM contact_messages').first(),
+      ])
+    : Promise.resolve(null)
+
+  const [saved, cartItems, notes, purch, unread, admin] = await Promise.all([
+    env.DB.prepare(
+      'SELECT project_id FROM saved_projects WHERE user_id = ? ORDER BY created_at DESC',
+    )
+      .bind(user.id)
+      .all(),
+    getCart(env, user.id),
+    env.DB.prepare(
+      'SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 40',
+    )
+      .bind(user.id)
+      .all(),
+    env.DB.prepare(
+      `SELECT id, project_id, order_id, created_at
+       FROM purchases WHERE user_id = ? ORDER BY created_at DESC`,
+    )
+      .bind(user.id)
+      .all(),
+    unreadQuery,
+    adminQuery,
+  ])
+
+  const purchaseRows = purch.results || []
+  return {
+    savedIds: (saved.results || []).map((row) => row.project_id),
+    cartItems,
+    notifications: (notes.results || []).map((item) => ({
+      id: item.id,
+      title: item.title,
+      body: item.body,
+      read: Boolean(item.read),
+      createdAt: item.created_at,
+    })),
+    purchases: purchaseRows.map((row) => ({
+      id: row.id,
+      projectId: row.project_id,
+      orderId: row.order_id,
+      createdAt: row.created_at,
+      project: byId[row.project_id] || null,
+    })),
+    purchaseIds: purchaseRows.map((row) => row.project_id),
+    unreadChatCount: Number(unread?.c || 0),
+    adminUsers: admin ? admin[0] : [],
+    ownerStats: admin
+      ? {
+          users: Number(admin[1]?.c || 0),
+          projects: Number(admin[2]?.c || 0),
+          customProjects: Number(admin[3]?.c || 0),
+          orders: Number(admin[4]?.c || 0),
+          contactMessages: Number(admin[5]?.c || 0),
+        }
+      : null,
+  }
 }
 
 export async function getCart(env, userId) {
@@ -270,9 +615,59 @@ export async function getCart(env, userId) {
   }))
 }
 
+export async function sanitizeCartItems(env, items) {
+  const next = []
+  const seen = new Set()
+  for (const raw of Array.isArray(items) ? items.slice(0, 40) : []) {
+    const id = String(raw?.id || '')
+    if (!id || seen.has(id)) continue
+
+    const serviceMatch = id.match(
+      /^service-(interior|exterior|technical)-(basic|optimal|premium|technical)-(\d+)/,
+    )
+    if (serviceMatch) {
+      const [, service, plan, areaRaw] = serviceMatch
+      const area = Math.max(1, Math.min(20000, Number(areaRaw) || 0))
+      const rate = SERVICE_RATES[service]?.[plan]
+      if (!rate || !area) continue
+      const stableId = `service-${service}-${plan}-${area}`
+      if (seen.has(stableId)) continue
+      seen.add(stableId)
+      next.push({
+        id: stableId,
+        name: `${service} · ${plan} (${area} m²)`,
+        price: rate * area,
+        quantity: 1,
+        tone:
+          service === 'interior' ? 'blue' : service === 'exterior' ? 'ember' : 'indigo',
+        meta: String(raw.meta || '').slice(0, 500),
+      })
+      continue
+    }
+
+    const row = await env.DB.prepare(
+      'SELECT id, name, price, tone FROM projects WHERE id = ?',
+    )
+      .bind(id)
+      .first()
+    if (!row) continue
+      seen.add(id)
+      next.push({
+        id: row.id,
+        name: row.name,
+        price: Number(row.price),
+        quantity: 1,
+        tone: row.tone || 'teal',
+        meta: '',
+      })
+  }
+  return next
+}
+
 export async function setCart(env, userId, items) {
+  const safeItems = await sanitizeCartItems(env, items)
   await env.DB.prepare('DELETE FROM cart_items WHERE user_id = ?').bind(userId).run()
-  for (const item of items || []) {
+  for (const item of safeItems) {
     await env.DB.prepare(
       `INSERT INTO cart_items (user_id, item_id, name, price, quantity, tone, meta)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -288,4 +683,5 @@ export async function setCart(env, userId, items) {
       )
       .run()
   }
+  return safeItems
 }

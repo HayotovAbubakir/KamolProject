@@ -6,10 +6,13 @@ import PlanCard from '../components/PlanCard'
 import SelectMenu from '../components/SelectMenu'
 import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
+import { filterProjectsBySearch } from '../lib/projectSearch'
+import { HOUSE_STYLES, styleLabel } from '../lib/styles'
 
 const uiCopy = {
   uz: {
-    search: 'Loyiha nomi yoki yo‘nalish bo‘yicha qidiring',
+    search: 'Nomi, uslub, m² yoki xona soni…',
+    style: 'Uslub',
     all: 'Barchasi',
     interior: 'Interyer',
     exterior: 'Eksteryer',
@@ -54,7 +57,8 @@ const uiCopy = {
     technicalFeatures: ['Qavat rejalari', 'Fasad va kesimlar', 'Kadastr rasmi hujjat', 'PDF texnik albom'],
   },
   ru: {
-    search: 'Поиск по названию или направлению',
+    search: 'Название, стиль, м² или число комнат…',
+    style: 'Стиль',
     all: 'Все',
     interior: 'Интерьер',
     exterior: 'Экстерьер',
@@ -99,7 +103,8 @@ const uiCopy = {
     technicalFeatures: ['Планы этажей', 'Фасады и разрезы', 'Кадастровый документ', 'Технический альбом PDF'],
   },
   en: {
-    search: 'Search by project name or service',
+    search: 'Name, style, m² or bedrooms…',
+    style: 'Style',
     all: 'All',
     interior: 'Interior',
     exterior: 'Exterior',
@@ -158,6 +163,8 @@ export default function Projects() {
     submitOrder,
     user,
     downloadProjectFile,
+    hasPurchased,
+    ready,
   } = useApp()
   const pageCopy = getPageContent(locale, 'projects')
   const copy = uiCopy[locale] || uiCopy.uz
@@ -167,6 +174,7 @@ export default function Projects() {
   const [beds, setBeds] = useState('all')
   const [areaBand, setAreaBand] = useState('all')
   const [stories, setStories] = useState('all')
+  const [style, setStyle] = useState('all')
   const [service, setService] = useState('interior')
   const [orderOpen, setOrderOpen] = useState(false)
   const [orderService, setOrderService] = useState('interior')
@@ -184,9 +192,9 @@ export default function Projects() {
   )
 
   const filteredProjects = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase(locale)
-    return catalogProjects.filter((project) => {
+    const byFilters = catalogProjects.filter((project) => {
       const matchesCategory = category === 'all' || project.category === category
+      const matchesStyle = style === 'all' || project.style === style
       const matchesBeds =
         beds === 'all'
         || (beds === '5+' ? Number(project.bedrooms || 0) >= 5 : Number(project.bedrooms || 0) === Number(beds))
@@ -199,24 +207,10 @@ export default function Projects() {
         || (areaBand === '150-250' && sqm > 150 && sqm <= 250)
         || (areaBand === '250-400' && sqm > 250 && sqm <= 400)
         || (areaBand === '400+' && sqm > 400)
-      const searchable = [
-        project.name,
-        project.tagline?.[locale] || project.tagline?.uz,
-        project.description?.[locale] || project.description?.uz,
-        project.style,
-        copy[project.category],
-      ]
-        .join(' ')
-        .toLocaleLowerCase(locale)
-      return (
-        matchesCategory
-        && matchesBeds
-        && matchesStories
-        && matchesArea
-        && (!normalized || searchable.includes(normalized))
-      )
+      return matchesCategory && matchesStyle && matchesBeds && matchesStories && matchesArea
     })
-  }, [areaBand, beds, category, catalogProjects, copy, locale, query, stories])
+    return filterProjectsBySearch(byFilters, query, locale, copy)
+  }, [areaBand, beds, category, catalogProjects, copy, locale, query, stories, style])
 
   useEffect(() => {
     if (!orderOpen) return undefined
@@ -360,6 +354,21 @@ export default function Projects() {
           <>
             <div className="plan-filter-bar">
               <label>
+                <span>{copy.style}</span>
+                <SelectMenu
+                  aria-label={copy.style}
+                  value={style}
+                  onChange={setStyle}
+                  options={[
+                    { value: 'all', label: copy.all },
+                    ...HOUSE_STYLES.map((item) => ({
+                      value: item.id,
+                      label: styleLabel(item.id),
+                    })),
+                  ]}
+                />
+              </label>
+              <label>
                 <span>{t('plan.beds')}</span>
                 <SelectMenu
                   aria-label={t('plan.beds')}
@@ -432,6 +441,12 @@ export default function Projects() {
             </button>
           </div>
         </Reveal>
+      ) : !ready ? (
+        <div className="plan-grid is-loading" aria-busy="true" aria-label={t('projects.loading')}>
+          {[1, 2, 3, 4, 5, 6].map((item) => (
+            <div key={item} className="plan-card-skeleton" />
+          ))}
+        </div>
       ) : filteredProjects.length ? (
         <div className="plan-grid">
           {filteredProjects.map((project, index) => (
@@ -442,6 +457,7 @@ export default function Projects() {
                 t={t}
                 copy={copy}
                 saved={savedIds.includes(project.id)}
+                purchased={hasPurchased(project.id)}
                 onAddCart={() =>
                   addToCart({
                     id: project.id,
@@ -449,12 +465,11 @@ export default function Projects() {
                     price: project.price || 1800,
                     quantity: 1,
                     tone: project.tone,
+                    coverImage: project.coverImage || '',
                   })
                 }
                 onToggleSave={() => toggleSaved(project.id)}
-                onDownloadPdf={() => downloadProjectFile(project, 'pdf')}
-                onDownloadZip={() => downloadProjectFile(project, 'zip')}
-                onDownloadCadastre={() => downloadProjectFile(project, 'cadastre')}
+                onDownloadFile={(file) => downloadProjectFile(project, file)}
               />
             </Reveal>
           ))}

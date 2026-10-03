@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Navigate } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import { useApp } from '../context/useApp'
 
@@ -15,10 +15,23 @@ export default function Messages() {
     openChatThread,
   } = useApp()
   const [draft, setDraft] = useState('')
+  const threadEndRef = useRef(null)
 
   useEffect(() => {
     if (user?.id && !isOwner) openChatThread(user.id)
   }, [user?.id, isOwner, openChatThread])
+
+  useEffect(() => {
+    if (!user?.id || isOwner) return undefined
+    const timer = window.setInterval(() => openChatThread(user.id), 8000)
+    return () => window.clearInterval(timer)
+  }, [user?.id, isOwner, openChatThread])
+
+  const thread = user?.id && !isOwner ? getThread(user.id) : []
+
+  useEffect(() => {
+    threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [thread.length, thread[thread.length - 1]?.id])
 
   if (!isAuthenticated) {
     return (
@@ -34,19 +47,7 @@ export default function Messages() {
     )
   }
 
-  if (isOwner) {
-    return (
-      <div className="container page-hero">
-        <Reveal>
-          <h1>{t('chat.title')}</h1>
-          <p>{t('chat.ownerHint')}</p>
-          <Link to="/owner" className="btn btn-primary">{t('owner.title')}</Link>
-        </Reveal>
-      </div>
-    )
-  }
-
-  const thread = getThread(user.id)
+  if (isOwner) return <Navigate to="/owner?tab=chat" replace />
 
   const onSend = (event) => {
     event.preventDefault()
@@ -81,6 +82,7 @@ export default function Messages() {
               </div>
             ))
           )}
+          <div ref={threadEndRef} />
         </div>
         <form className="chat-compose" onSubmit={onSend}>
           <input

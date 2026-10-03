@@ -4,13 +4,34 @@ import Navbar from './Navbar'
 import Footer from './Footer'
 import AuthModal from './AuthModal'
 import ToastHost from './ToastHost'
+import BackToTop from './BackToTop'
+import AppLoader from './AppLoader'
+import { useApp } from '../context/useApp'
 
 export default function Layout() {
   const location = useLocation()
+  const { ready, pending, t } = useApp()
 
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [location.pathname])
+
+  useEffect(() => {
+    const stopNumberWheel = (event) => {
+      const el = event.target
+      if (!(el instanceof HTMLInputElement) || el.type !== 'number') return
+      if (document.activeElement !== el) return
+      event.preventDefault()
+      el.blur()
+    }
+    document.addEventListener('wheel', stopNumberWheel, { passive: false, capture: true })
+    return () => document.removeEventListener('wheel', stopNumberWheel, { capture: true })
+  }, [])
+
+  useEffect(() => {
+    document.body.classList.toggle('is-busy', Boolean(pending) || !ready)
+    return () => document.body.classList.remove('is-busy')
+  }, [pending, ready])
 
   useEffect(() => {
     const bar = document.querySelector('.scroll-progress span')
@@ -39,7 +60,10 @@ export default function Layout() {
           <Outlet />
         </div>
       </main>
-      <Footer />
+      {ready ? <Footer /> : null}
+      {!ready ? <AppLoader label={t('ui.loading')} /> : null}
+      {ready && pending > 0 ? <AppLoader overlay label={t('ui.working')} /> : null}
+      <BackToTop />
       <AuthModal />
       <ToastHost />
     </div>
