@@ -15,7 +15,7 @@ export default function Messages() {
     openChatThread,
   } = useApp()
   const [draft, setDraft] = useState('')
-  const threadEndRef = useRef(null)
+  const threadRef = useRef(null)
 
   useEffect(() => {
     if (user?.id && !isOwner) openChatThread(user.id)
@@ -30,7 +30,8 @@ export default function Messages() {
   const thread = user?.id && !isOwner ? getThread(user.id) : []
 
   useEffect(() => {
-    threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    const el = threadRef.current
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
   }, [thread.length, thread[thread.length - 1]?.id])
 
   if (!isAuthenticated) {
@@ -60,7 +61,6 @@ export default function Messages() {
     <div className="container page-hero">
       <Reveal>
         <h1>{t('chat.title')}</h1>
-        <p className="section-copy">{t('chat.intro')}</p>
       </Reveal>
 
       <div className="chat-panel chat-panel-solo">
@@ -68,7 +68,7 @@ export default function Messages() {
           <strong>{t('chat.withOwner')}</strong>
           <small>owner</small>
         </div>
-        <div className="chat-thread">
+        <div className="chat-thread" ref={threadRef}>
           {!thread.length ? (
             <p className="chat-empty">{t('chat.empty')}</p>
           ) : (
@@ -82,7 +82,6 @@ export default function Messages() {
               </div>
             ))
           )}
-          <div ref={threadEndRef} />
         </div>
         <form className="chat-compose" onSubmit={onSend}>
           <input

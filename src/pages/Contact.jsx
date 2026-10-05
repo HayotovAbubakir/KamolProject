@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import Reveal from '../components/Reveal'
-import { MAPS_EMBED_URL, MAPS_URL } from '../components/Footer'
+import { InstagramLink, MAPS_EMBED_URL, MAPS_URL, TelegramLink } from '../components/Footer'
 import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
+import { formatUzPhone } from '../lib/phone'
 
 export default function Contact() {
   const { locale, submitContact, t, isOwner } = useApp()
@@ -13,7 +14,8 @@ export default function Contact() {
   const [success, setSuccess] = useState(false)
 
   const setField = (key) => (event) => {
-    setForm((prev) => ({ ...prev, [key]: event.target.value }))
+    const value = key === 'phone' ? formatUzPhone(event.target.value) : event.target.value
+    setForm((prev) => ({ ...prev, [key]: value }))
   }
 
   if (isOwner) return <Navigate to="/owner?tab=chat" replace />
@@ -23,7 +25,7 @@ export default function Contact() {
     const result = await submitContact(form)
     if (!result.ok) {
       setSuccess(false)
-      setError(t('contact.error'))
+      setError(result.error === 'phone' ? t('auth.errorPhone') : t('contact.error'))
       return
     }
     setError('')
@@ -36,7 +38,6 @@ export default function Contact() {
       <Reveal variant="blur">
         <span className="section-kicker">{copy.kicker}</span>
         <h1>{copy.title}</h1>
-        <p>{copy.intro}</p>
       </Reveal>
 
       <div className="contact-layout">
@@ -80,6 +81,7 @@ export default function Contact() {
                   id="contact-phone"
                   name="phone"
                   type="tel"
+                  inputMode="numeric"
                   value={form.phone}
                   onChange={setField('phone')}
                   placeholder="+998 91 201 71 74"
@@ -117,6 +119,12 @@ export default function Contact() {
               </p>
               <p>
                 <a href="tel:+998993677174">+998 99 367 71 74</a>
+              </p>
+              <p>
+                <TelegramLink />
+              </p>
+              <p>
+                <InstagramLink />
               </p>
               <p>{copy.hours}</p>
             </div>

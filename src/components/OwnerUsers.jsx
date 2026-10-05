@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
-import SelectMenu from './SelectMenu'
-import Spinner from './Spinner'
+import { Link, useNavigate } from 'react-router-dom'
 import { foldText } from '../lib/projectSearch'
 
 function displayName(user) {
@@ -22,129 +21,76 @@ function matchesUser(user, query) {
   return needle.split(/\s+/).every((part) => haystack.includes(part))
 }
 
-function UserCard({ user, projects, onGrant, onAskRevoke, onMessage, t }) {
-  const [pick, setPick] = useState('')
-  const [granting, setGranting] = useState(false)
-  const owned = user.purchases || []
-  const ownedIds = new Set(owned.map((item) => item.projectId))
-  const options = projects
-    .filter((project) => !ownedIds.has(project.id))
-    .map((project) => ({ value: project.id, label: project.name }))
-
-  const submit = async () => {
-    if (!pick) return
-    setGranting(true)
-    const result = await onGrant(user.id, pick)
-    setGranting(false)
-    if (result?.ok) setPick('')
-  }
-
-  return (
-    <article className="owner-user-card">
-      <header>
-        <span className="owner-user-id">#{user.publicId || '—'}</span>
-        <div>
-          <strong>{displayName(user)}</strong>
-          <small>
-            {user.login}
-            {user.phone ? ` · ${user.phone}` : ''}
-          </small>
-        </div>
-        <button type="button" className="btn btn-secondary owner-user-chat" onClick={() => onMessage(user.id)}>
-          {t('owner.userChat')}
-        </button>
-      </header>
-
-      <div className="owner-user-owned">
-        <span>{t('owner.userOwned')}</span>
-        {owned.length ? (
-          <ul>
-            {owned.map((item) => {
-              const project = projects.find((entry) => entry.id === item.projectId)
-              const name = project?.name || item.projectId
-              return (
-                <li key={item.projectId}>
-                  <span>{name}</span>
-                  <button
-                    type="button"
-                    aria-label={t('owner.revokeTitle')}
-                    title={t('owner.revokeTitle')}
-                    onClick={() => onAskRevoke(user, item.projectId, name)}
-                  >
-                    ×
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        ) : (
-          <p>{t('owner.userNoOwned')}</p>
-        )}
-      </div>
-
-      <div className="owner-user-grant">
-        <SelectMenu
-          value={pick}
-          onChange={setPick}
-          options={options}
-          placeholder={t('owner.grantPick')}
-          disabled={!options.length || granting}
-          aria-label={t('owner.grantPick')}
-        />
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={!pick || granting}
-          onClick={submit}
-        >
-          {granting ? <Spinner /> : null}
-          {t('owner.grantBtn')}
-        </button>
-      </div>
-
-      {user.createdAt ? (
-        <small className="owner-user-joined">
-          {t('owner.userJoined')}: {new Date(user.createdAt).toLocaleDateString()}
-        </small>
-      ) : null}
-    </article>
-  )
+function userHref(userId) {
+  return `/owner/users/${encodeURIComponent(userId)}`
 }
 
-export default function OwnerUsers({ users, projects, onGrant, onAskRevoke, onMessage, t }) {
+export default function OwnerUsers({ users, t }) {
+  const navigate = useNavigate()
   const [query, setQuery] = useState('')
   const filtered = useMemo(() => users.filter((user) => matchesUser(user, query)), [users, query])
 
   return (
-    <section className="owner-users">
-      <div className="owner-users-head">
-        <h2>
-          {t('owner.usersTitle')} <small>{users.length} {t('owner.usersCount')}</small>
-        </h2>
+    <section className="owner-users-panel">
+      <div className="owner-users-toolbar">
         <input
           type="search"
+          className="owner-users-search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={t('owner.usersSearch')}
           aria-label={t('owner.usersSearch')}
         />
+        <span className="owner-users-count">{filtered.length}</span>
       </div>
 
       {!filtered.length ? (
         <p className="owner-users-empty">{t('owner.usersEmpty')}</p>
       ) : (
-        <div className="owner-users-grid">
-          {filtered.map((user) => (
-            <UserCard
-              key={user.id}
-              user={user}
-              projects={projects}
-              onGrant={onGrant}
-              onAskRevoke={onAskRevoke}
-              onMessage={onMessage}
-              t={t}
-            />
-          ))}
+        <div className="owner-users-table-wrap">
+          <table className="owner-users-table">
+            <thead>
+              <tr>
+                <th>{t('cart.yourId')}</th>
+                <th>{t('settings.name')}</th>
+                <th>{t('auth.login')}</th>
+                <th>{t('auth.phone')}</th>
+                <th>{t('owner.userOwned')}</th>
+                <th aria-hidden="true" />
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((user) => {
+                const owned = user.purchases?.length || 0
+                const href = userHref(user.id)
+                return (
+                  <tr
+                    key={user.id}
+                    className="is-clickable"
+                    onClick={(event) => {
+                      if (event.target.closest('a')) return
+                      navigate(href)
+                    }}
+                  >
+                    <td>
+                      <span className="owner-user-id-pill">#{user.publicId || '—'}</span>
+                    </td>
+                    <td>
+                      <strong>{displayName(user)}</strong>
+                    </td>
+                    <td>{user.login}</td>
+                    <td>{user.phone || '—'}</td>
+                    <td>{owned}</td>
+                    <td className="owner-users-open">
+                      <Link to={href} className="btn btn-secondary">
+                        {t('owner.openUser')}
+                      </Link>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       )}
     </section>

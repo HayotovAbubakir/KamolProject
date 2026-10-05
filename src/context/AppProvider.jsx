@@ -4,6 +4,7 @@ import { AppContext } from './app-context'
 import { api, fileDownloadUrl, filePreviewUrl } from '../lib/api'
 import { uploadProjectFile } from '../lib/upload'
 import { kindFromFileName, previewType, projectAttachments } from '../lib/projectFiles'
+import { formatUzPhone, normalizeUzPhone } from '../lib/phone'
 
 const OWNER_LOGIN = 'owner'
 const PROJECTS_CACHE_KEY = 'kamol-projects'
@@ -58,7 +59,7 @@ function withRole(user) {
 
 export function AppProvider({ children }) {
   const cachedProjects = readCachedProjects()
-  const [ready, setReady] = useState(() => cachedProjects.length > 0)
+  const [ready, setReady] = useState(false)
   const [pending, setPending] = useState(0)
   const [authOpen, setAuthOpen] = useState(false)
   const [authMode, setAuthMode] = useState('login')
@@ -215,9 +216,6 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     let alive = true
-    const failSafe = window.setTimeout(() => {
-      if (alive) setReady(true)
-    }, 1800)
     ;(async () => {
       try {
         let data
@@ -232,12 +230,11 @@ export function AppProvider({ children }) {
         const list = data.projects || []
         setProjects(list)
         writeCachedProjects(list)
-        if (alive) setReady(true)
         if (Array.isArray(data.savedIds) || data.cartItems) {
           setUser(withRole(data.user))
           applyWorkspace(data)
         } else if (data.user) {
-          hydrateUserData(data.user)
+          await hydrateUserData(data.user)
         } else {
           setUser(null)
           applyWorkspace({})
@@ -245,16 +242,13 @@ export function AppProvider({ children }) {
       } catch {
         if (alive) {
           showToast('Cloud API ulanmadi. Wrangler/deploy tekshiring.', 'error')
-          setReady(true)
         }
       } finally {
         if (alive) setReady(true)
-        window.clearTimeout(failSafe)
       }
     })()
     return () => {
       alive = false
-      window.clearTimeout(failSafe)
     }
   }, [applyWorkspace, hydrateUserData, showToast])
 
@@ -317,9 +311,11 @@ export function AppProvider({ children }) {
   }, [])
 
   const register = useCallback(async ({ firstName, lastName, phone, login, password }) => {
+    const cleanPhone = normalizeUzPhone(phone)
+    if (!cleanPhone) return { ok: false, error: 'phone' }
     return runBusy(async () => {
       try {
-        const data = await api.register({ firstName, lastName, phone, login, password })
+        const data = await api.register({ firstName, lastName, phone: formatUzPhone(cleanPhone), login, password })
         await hydrateUserData(data.user)
         closeAuth()
         showToast(translate(locale, 'toast.registered'))
@@ -374,14 +370,20 @@ export function AppProvider({ children }) {
 
   const updateProfile = useCallback(async (patch) => {
     if (!user) return { ok: false }
+    const next = { ...patch }
+    if (patch.phone != null) {
+      const cleanPhone = normalizeUzPhone(patch.phone)
+      if (!cleanPhone) return { ok: false, error: 'phone' }
+      next.phone = formatUzPhone(cleanPhone)
+    }
     return runBusy(async () => {
       try {
-        const data = await api.updateProfile(patch)
+        const data = await api.updateProfile(next)
         await hydrateUserData(data.user)
         showToast(translate(locale, 'toast.profileSaved'))
         return { ok: true }
-      } catch {
-        return { ok: false }
+      } catch (err) {
+        return { ok: false, error: err.code || 'validation' }
       }
     })
   }, [hydrateUserData, locale, runBusy, showToast, user])
@@ -514,8 +516,11 @@ export function AppProvider({ children }) {
   }, [])
 
   const submitContact = useCallback(async (payload) => {
+    const rawPhone = String(payload.phone || '').trim()
+    const phone = rawPhone ? normalizeUzPhone(rawPhone) : ''
+    if (rawPhone && !phone) return { ok: false, error: 'phone' }
     try {
-      await api.contact(payload)
+      await api.contact({ ...payload, phone: phone ? formatUzPhone(phone) : '' })
       if (user) await refreshNotifications()
       showToast(translate(locale, 'toast.messageSent'))
       return { ok: true }
@@ -526,15 +531,16 @@ export function AppProvider({ children }) {
 
   const submitOrder = useCallback(async (payload) => {
     const area = Number(payload.area)
-    if (!payload.name?.trim() || !payload.phone?.trim() || !area || area < 1) {
-      return { ok: false, error: 'validation' }
+    const phone = normalizeUzPhone(payload.phone)
+    if (!payload.name?.trim() || !phone || !area || area < 1) {
+      return { ok: false, error: phone ? 'validation' : 'phone' }
     }
     if (!user) {
       openAuth('login')
       return { ok: false, error: 'auth' }
     }
     try {
-      const data = await api.submitServiceOrder(payload)
+      const data = await api.submitServiceOrder({ ...payload, phone: formatUzPhone(phone) })
       setCartItems(data.items || [])
       await refreshNotifications()
       return { ok: true }

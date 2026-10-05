@@ -1,42 +1,70 @@
+import { Link } from 'react-router-dom'
 import Reveal from '../components/Reveal'
+import SoonMedia from '../components/SoonMedia'
 import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
+import { projectPreview } from '../lib/projectPhotos'
+
+function pickAboutPhotos(projects, count) {
+  const catalog = (projects || []).filter((project) => project.category !== 'technical')
+  const pool = catalog.length ? catalog : projects || []
+  const usedUrls = new Set()
+  const slots = []
+  const prefer = ['exterior', 'interior', 'exterior', 'interior']
+
+  const takeFrom = (list, category) => {
+    for (const project of list) {
+      if (category && project.category !== category) continue
+      const photo = projectPreview(project, usedUrls)
+      if (photo) return photo
+    }
+    return null
+  }
+
+  for (let index = 0; index < count; index += 1) {
+    const category = prefer[index % prefer.length]
+    slots.push(takeFrom(pool, category) || takeFrom(pool))
+  }
+
+  return slots
+}
 
 export default function About() {
-  const { locale } = useApp()
+  const { locale, projects } = useApp()
   const copy = getPageContent(locale, 'about')
+  const photos = pickAboutPhotos(projects, copy.sections.length)
 
   return (
     <div className="container page-hero">
       <Reveal variant="blur">
         <span className="section-kicker">{copy.kicker}</span>
         <h1>{copy.title}</h1>
-        <p>{copy.intro}</p>
       </Reveal>
 
       <div className="about-stack">
-        {copy.sections.map(([title, body, points], index) => (
-          <Reveal
-            key={title}
-            delay={(index % 4) + 1}
-            variant={index % 2 === 0 ? 'left' : 'right'}
-          >
-            <article className="about-block">
-              <div className="lux-media">
-                <div className={`about-media m${index + 1}`} aria-hidden="true" />
-              </div>
+        {copy.sections.map(([title, body, points], index) => {
+          const photo = photos[index]
+          return (
+            <article key={title} className="about-block">
+              {photo ? (
+                <Link to={photo.href} className="about-media" aria-label={photo.alt || title}>
+                  <img src={photo.src} alt={photo.alt || ''} loading="lazy" />
+                </Link>
+              ) : (
+                <SoonMedia label={title} />
+              )}
               <div className="about-copy">
                 <h2>{title}</h2>
                 <p>{body}</p>
                 <ul className="about-points">
                   {points.map((point) => (
-                    <li key={point} className="stagger-child">{point}</li>
+                    <li key={point}>{point}</li>
                   ))}
                 </ul>
               </div>
             </article>
-          </Reveal>
-        ))}
+          )
+        })}
       </div>
     </div>
   )

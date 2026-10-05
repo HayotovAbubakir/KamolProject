@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "db:migrate:local": "wrangler d1 execute kamol-db --local --file=worker/schema.sql",
     "db:migrate": "wrangler d1 execute kamol-db --remote --file=worker/schema.sql",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "ui:audit": "node scripts/ui-audit.mjs"
   },
   "dependencies": {
     "react": "^19.2.7",
@@ -27,6 +28,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.3",
     "globals": "^17.7.0",
+    "playwright": "^1.49.1",
     "vite": "^8.1.1",
     "wrangler": "^4.136.1"
   }

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import Navbar from './Navbar'
+import MobileDock from './MobileDock'
 import Footer from './Footer'
 import AuthModal from './AuthModal'
 import ToastHost from './ToastHost'
@@ -56,10 +57,13 @@ export default function Layout() {
         <span />
       </div>
       <Navbar />
+      <MobileDock />
       <main className="site-main">
-        <div key={location.pathname} className="page-enter">
-          <Outlet />
-        </div>
+        {ready ? (
+          <div key={location.pathname} className="page-enter">
+            <Outlet />
+          </div>
+        ) : null}
       </main>
       {ready ? <Footer /> : null}
       {!ready ? <AppLoader label={t('ui.loading')} /> : null}

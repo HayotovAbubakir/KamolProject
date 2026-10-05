@@ -2,14 +2,16 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import { useApp } from '../context/useApp'
+import { formatUzPhone } from '../lib/phone'
 
 export default function Profile() {
   const { user, isAuthenticated, openAuth, updateProfile, t } = useApp()
   const [form, setForm] = useState(() => ({
     firstName: user?.firstName || '',
     lastName: user?.lastName || '',
-    phone: user?.phone || '',
+    phone: user?.phone ? formatUzPhone(user.phone) : '',
   }))
+  const [error, setError] = useState('')
 
   if (!isAuthenticated) {
     return (
@@ -34,9 +36,14 @@ export default function Profile() {
       <Reveal>
         <form
           className="account-form-card"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault()
-            updateProfile(form)
+            const result = await updateProfile(form)
+            if (!result?.ok) {
+              setError(result?.error === 'phone' ? t('auth.errorPhone') : t('auth.errorValidation'))
+              return
+            }
+            setError('')
           }}
         >
           <div className="field-row">
@@ -60,10 +67,15 @@ export default function Profile() {
           <label className="field">
             <span>{t('auth.phone')}</span>
             <input
+              type="tel"
+              inputMode="numeric"
+              placeholder="+998 91 201 71 74"
               value={form.phone}
-              onChange={(e) => setForm((prev) => ({ ...prev, phone: e.target.value }))}
+              onChange={(e) => setForm((prev) => ({ ...prev, phone: formatUzPhone(e.target.value) }))}
+              required
             />
           </label>
+          {error ? <p className="form-error">{error}</p> : null}
           <div className="inline-actions">
             <button type="submit" className="btn btn-primary">{t('profile.save')}</button>
             <Link to="/settings" className="btn btn-secondary">{t('settings.title')}</Link>

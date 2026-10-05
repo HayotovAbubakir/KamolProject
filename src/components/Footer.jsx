@@ -5,6 +5,32 @@ export const MAPS_URL =
   'https://www.google.com/maps/place/Kamol+Project+Arxitektura+instituti/@40.5494816,70.9227697,19.71z/data=!4m6!3m5!1s0x38baef005312d92f:0xd7445db41702c4a1!8m2!3d40.5494709!4d70.9228078!16s%2Fg%2F11mzjc1ryj'
 export const MAPS_EMBED_URL =
   'https://www.google.com/maps?q=Kamol+Project+Arxitektura+instituti&ll=40.5494709,70.9228078&z=19&output=embed'
+export const INSTAGRAM_URL = 'https://www.instagram.com/kamolproject/'
+export const TELEGRAM_URL = 'https://t.me/AbdullohZiyo_1030'
+
+export function TelegramLink() {
+  return (
+    <a className="social-link" href={TELEGRAM_URL} target="_blank" rel="noreferrer">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+        <path d="M21 4 3 11.2l6.3 2.3L19 7l-7.6 7.9.1 5.1 3.2-3.6 4.1 3.1z" />
+      </svg>
+      @AbdullohZiyo_1030
+    </a>
+  )
+}
+
+export function InstagramLink() {
+  return (
+    <a className="social-link" href={INSTAGRAM_URL} target="_blank" rel="noreferrer">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+        <rect x="3" y="3" width="18" height="18" rx="5" />
+        <circle cx="12" cy="12" r="4.2" />
+        <circle cx="17.4" cy="6.6" r="1" fill="currentColor" stroke="none" />
+      </svg>
+      @kamolproject
+    </a>
+  )
+}
 
 export default function Footer() {
   const year = new Date().getFullYear()
@@ -23,7 +49,10 @@ export default function Footer() {
           <h4>{t('footer.navigate')}</h4>
           <Link to="/">{t('nav.home')}</Link>
           <Link to="/projects">{t('nav.projects')}</Link>
+          <Link to="/services">{t('nav.services')}</Link>
           <Link to="/about">{t('nav.about')}</Link>
+          <Link to="/studio">{t('nav.studio')}</Link>
+          <Link to="/faq">{t('nav.faq')}</Link>
           {isOwner ? (
             <Link to="/owner?tab=chat">{t('owner.tabChat')}</Link>
           ) : (
@@ -42,6 +71,12 @@ export default function Footer() {
           </p>
           <p>
             <a href="tel:+998993677174">+998 99 367 71 74</a>
+          </p>
+          <p>
+            <TelegramLink />
+          </p>
+          <p>
+            <InstagramLink />
           </p>
           <p>{t('footer.hours')}</p>
         </div>

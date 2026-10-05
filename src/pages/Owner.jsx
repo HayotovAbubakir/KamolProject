@@ -66,7 +66,6 @@ export default function Owner() {
     removeProject,
     projects,
     listUsers,
-    grantProjectToUser,
     revokeProjectFromUser,
     getThread,
     sendChat,
@@ -89,7 +88,7 @@ export default function Owner() {
     if (id === 'overview') setSearchParams({})
     else setSearchParams({ tab: id })
   }
-  const threadEndRef = useRef(null)
+  const threadRef = useRef(null)
   const [deletingId, setDeletingId] = useState('')
   const [form, setForm] = useState({
     name: '',
@@ -116,6 +115,10 @@ export default function Owner() {
   const [uploadStatus, setUploadStatus] = useState('')
   const [formError, setFormError] = useState('')
   const [activeUserId, setActiveUserId] = useState('')
+  const chatUserParam = searchParams.get('user')
+  useEffect(() => {
+    if (chatUserParam) setActiveUserId(chatUserParam)
+  }, [chatUserParam])
   const [draft, setDraft] = useState('')
   const [pendingDelete, setPendingDelete] = useState(null)
   const [deleteWait, setDeleteWait] = useState(5)
@@ -141,7 +144,8 @@ export default function Owner() {
 
   useEffect(() => {
     if (tab !== 'chat') return
-    threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    const el = threadRef.current
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
   }, [tab, thread.length, thread[thread.length - 1]?.id])
 
   useEffect(() => {
@@ -309,7 +313,7 @@ export default function Owner() {
   }
 
   return (
-    <div className="container page-hero owner-page">
+    <div className={`container page-hero owner-page${tab === 'users' ? ' owner-page-wide' : ''}`}>
       <Reveal>
         <div className="projects-title-row">
           <div>
@@ -321,11 +325,11 @@ export default function Owner() {
 
       <div className="owner-tabs" role="tablist" aria-label={t('owner.title')}>
         {[
-          ['overview', t('owner.tabOverview'), t('owner.tabOverviewHint')],
-          ['users', t('owner.tabUsers'), t('owner.tabUsersHint')],
-          ['projects', t('owner.tabProjects'), t('owner.tabProjectsHint')],
-          ['chat', t('owner.tabChat'), t('owner.tabChatHint')],
-        ].map(([id, label, hint]) => (
+          ['overview', t('owner.tabOverview')],
+          ['users', t('owner.tabUsers')],
+          ['projects', t('owner.tabProjects')],
+          ['chat', t('owner.tabChat')],
+        ].map(([id, label]) => (
           <button
             type="button"
             key={id}
@@ -336,7 +340,6 @@ export default function Owner() {
           >
             <span>
               <strong>{label}</strong>
-              <small>{hint}</small>
             </span>
             {id === 'chat' && unreadChatCount ? (
               <em className="owner-tab-badge">{unreadChatCount}</em>
@@ -593,27 +596,7 @@ export default function Owner() {
         </div>
       ) : null}
 
-      {tab === 'users' ? (
-        <OwnerUsers
-          users={users}
-          projects={projects}
-          onGrant={grantProjectToUser}
-          onAskRevoke={(user, projectId, name) =>
-            setPendingDelete({
-              kind: 'revoke',
-              id: `revoke-${user.id}-${projectId}`,
-              userId: user.id,
-              projectId,
-              name: `${name} → #${user.publicId || user.login}`,
-            })
-          }
-          onMessage={(userId) => {
-            setActiveUserId(userId)
-            goTab('chat')
-          }}
-          t={t}
-        />
-      ) : null}
+      {tab === 'users' ? <OwnerUsers users={users} t={t} /> : null}
 
       {tab === 'chat' ? (
         <div className="chat-layout">
@@ -651,7 +634,7 @@ export default function Owner() {
               {activeUser ? <small>{activeUser.login}</small> : null}
             </div>
 
-            <div className="chat-thread">
+            <div className="chat-thread" ref={threadRef}>
               {!thread.length ? (
                 <p className="chat-empty">{t('owner.chatEmpty')}</p>
               ) : (
@@ -665,7 +648,6 @@ export default function Owner() {
                   </div>
                 ))
               )}
-              <div ref={threadEndRef} />
             </div>
 
             <form className="chat-compose" onSubmit={onSend}>

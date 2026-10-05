@@ -110,7 +110,7 @@ export async function handleClickMerchant(request, env, { fulfillPaidOrder }) {
     return clickReply({ click_trans_id: params.click_trans_id }, -5, 'Order not found')
   }
 
-  let payload = {}
+  let payload
   try {
     payload = order.payload ? JSON.parse(order.payload) : {}
   } catch {

@@ -1,13 +1,30 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../context/useApp'
 import Spinner from './Spinner'
+import ModalPortal from './ModalPortal'
+import { hasGoogleClientId } from '../lib/googleAuth'
+import { formatUzPhone } from '../lib/phone'
+
+const GOOGLE_ENABLED = hasGoogleClientId()
 
 function GoogleIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
       <path
         fill="#EA4335"
-        d="M9 7.2v3.5h4.9c-.2 1.2-1.5 3.5-4.9 3.5A5.6 5.6 0 1 1 9 3.4c1.6 0 2.7.7 3.3 1.3l2.2-2.2A9 9 0 1 0 9 18c5.2 0 8.7-3.6 8.7-8.7 0-.6-.1-1-.2-1.5H9z"
+        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+      />
+      <path
+        fill="#4285F4"
+        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
       />
     </svg>
   )
@@ -59,7 +76,8 @@ export default function AuthModal() {
   }
 
   const setField = (key) => (event) => {
-    setForm((prev) => ({ ...prev, [key]: event.target.value }))
+    const value = key === 'phone' ? formatUzPhone(event.target.value) : event.target.value
+    setForm((prev) => ({ ...prev, [key]: value }))
   }
 
   const changeMode = (mode) => {
@@ -83,6 +101,7 @@ export default function AuthModal() {
     if (!result.ok) {
       if (result.error === 'exists') setError(t('auth.errorExists'))
       else if (result.error === 'invalid') setError(t('auth.errorInvalid'))
+      else if (result.error === 'phone') setError(t('auth.errorPhone'))
       else setError(t('auth.errorValidation'))
     }
   }
@@ -101,6 +120,7 @@ export default function AuthModal() {
   }
 
   return (
+    <ModalPortal>
     <div
       className="modal-backdrop"
       role="presentation"
@@ -128,17 +148,21 @@ export default function AuthModal() {
           {isLogin ? t('auth.loginSubtitle') : t('auth.registerSubtitle')}
         </p>
 
-        <button
-          type="button"
-          className="btn-google auth-google-top"
-          onClick={onGoogle}
-          disabled={busy}
-        >
-          {busy ? <Spinner /> : <GoogleIcon />}
-          {busy ? t('ui.loading') : t('auth.google')}
-        </button>
+        {GOOGLE_ENABLED ? (
+          <>
+            <button
+              type="button"
+              className="btn-google auth-google-top"
+              onClick={onGoogle}
+              disabled={busy}
+            >
+              {busy ? <Spinner /> : <GoogleIcon />}
+              {busy ? t('ui.loading') : t('auth.google')}
+            </button>
 
-        <div className="auth-divider">{t('auth.or')}</div>
+            <div className="auth-divider">{t('auth.or')}</div>
+          </>
+        ) : null}
 
         <form className="auth-form" onSubmit={onSubmit}>
           {!isLogin ? (
@@ -179,6 +203,7 @@ export default function AuthModal() {
                   onChange={setField('phone')}
                   placeholder="+998 91 201 71 74"
                   autoComplete="tel"
+                  inputMode="numeric"
                   required
                 />
               </div>
@@ -237,5 +262,6 @@ export default function AuthModal() {
         </p>
       </div>
     </div>
+    </ModalPortal>
   )
 }

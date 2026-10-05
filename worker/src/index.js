@@ -32,6 +32,7 @@ import {
   paynetConfigured,
   usdToPaynetTiyin,
 } from './paynet.js'
+import { getUsdToUzsRate } from './exchange.js'
 import {
   ACCENT_BY_CATEGORY,
   OWNER_LOGIN,
@@ -50,6 +51,7 @@ import {
   safeDownloadName,
   SERVICE_RATES,
 } from './utils.js'
+import { normalizeUzPhone } from './phone.js'
 
 async function readJson(request) {
   try {
@@ -129,11 +131,11 @@ async function handleApi(request, env) {
     const cleanLogin = String(body.login || '').trim().toLowerCase()
     const firstName = String(body.firstName || '').trim()
     const lastName = String(body.lastName || '').trim()
-    const phone = String(body.phone || '').trim()
+    const phone = normalizeUzPhone(body.phone)
     const password = String(body.password || '')
     if (cleanLogin === OWNER_LOGIN) return error(400, 'exists')
     if (!firstName || !lastName || !phone || !cleanLogin || password.length < 8) {
-      return error(400, 'validation')
+      return error(400, phone ? 'validation' : 'phone')
     }
     const exists = await env.DB.prepare('SELECT id FROM users WHERE login = ?')
       .bind(cleanLogin)
@@ -196,6 +198,16 @@ async function handleApi(request, env) {
     const body = await readJson(request)
     const accessToken = body?.accessToken
     if (!accessToken) return error(400, 'validation')
+
+    if (env.GOOGLE_CLIENT_ID) {
+      const infoRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`,
+      )
+      if (!infoRes.ok) return error(401, 'google')
+      const info = await infoRes.json()
+      const audience = info.azp || info.aud
+      if (audience !== env.GOOGLE_CLIENT_ID) return error(401, 'google')
+    }
 
     const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -271,6 +283,11 @@ async function handleApi(request, env) {
     const denied = requireUser(user)
     if (denied) return denied
     const body = await readJson(request)
+    let phone = null
+    if (body?.phone != null) {
+      phone = normalizeUzPhone(body.phone)
+      if (!phone) return error(400, 'phone')
+    }
     await env.DB.prepare(
       `UPDATE users SET
         first_name = COALESCE(?, first_name),
@@ -281,7 +298,7 @@ async function handleApi(request, env) {
       .bind(
         body?.firstName != null ? String(body.firstName).trim() : null,
         body?.lastName != null ? String(body.lastName).trim() : null,
-        body?.phone != null ? String(body.phone).trim() : null,
+        phone,
         user.id,
       )
       .run()
@@ -796,6 +813,18 @@ async function handleApi(request, env) {
     return json({ ok: true })
   }
 
+  if (path === '/api/fx/usd-uzs' && method === 'GET') {
+    const fx = await getUsdToUzsRate(env)
+    return json({
+      ok: true,
+      rate: fx.rate,
+      source: fx.source,
+      date: fx.date || null,
+      fetchedAt: fx.fetchedAt ? new Date(fx.fetchedAt).toISOString() : null,
+      stale: Boolean(fx.stale),
+    })
+  }
+
   // ---- Cart ----
   if (path === '/api/cart' && method === 'GET') {
     const denied = requireUser(user)
@@ -867,7 +896,8 @@ async function handleApi(request, env) {
     await setCart(env, user.id, items)
 
     const { orderId, total } = await createPendingOrder(env, user, items, 'paynet')
-    const rate = env.PAYNET_USD_TO_UZS || env.CLICK_USD_TO_UZS || env.PAYME_USD_TO_UZS
+    const fx = await getUsdToUzsRate(env, { bypassCache: true })
+    const rate = fx.rate
     const amountTiyin = usdToPaynetTiyin(total, rate)
 
     try {
@@ -878,7 +908,9 @@ async function handleApi(request, env) {
             provider: 'paynet',
             paynetAmountTiyin: amountTiyin,
             totalUsd: total,
-            rate: Number(rate || 12500),
+            rate,
+            fxSource: fx.source,
+            fxDate: fx.date || '',
           }),
           orderId,
         )
@@ -915,7 +947,9 @@ async function handleApi(request, env) {
 
     const { orderId, total } = await createPendingOrder(env, user, items, 'click')
     const origin = checkoutOrigin(env, request)
-    const amountUzs = usdToClickUzs(total, env.CLICK_USD_TO_UZS || env.PAYME_USD_TO_UZS)
+    const fx = await getUsdToUzsRate(env, { bypassCache: true })
+    const rate = fx.rate
+    const amountUzs = usdToClickUzs(total, rate)
 
     try {
       const checkoutUrl = buildClickPayUrl(env, {
@@ -929,7 +963,9 @@ async function handleApi(request, env) {
             provider: 'click',
             clickAmountUzs: amountUzs,
             totalUsd: total,
-            rate: Number(env.CLICK_USD_TO_UZS || env.PAYME_USD_TO_UZS || 12500),
+            rate,
+            fxSource: fx.source,
+            fxDate: fx.date || '',
           }),
           orderId,
         )
@@ -940,6 +976,8 @@ async function handleApi(request, env) {
         orderId,
         provider: 'click',
         amountUzs,
+        rate,
+        fxSource: fx.source,
       })
     } catch (err) {
       await env.DB.prepare(`UPDATE orders SET status = 'failed' WHERE id = ?`)
@@ -1012,7 +1050,7 @@ async function handleApi(request, env) {
     if (!items.length) return error(400, 'empty')
     await setCart(env, user.id, items)
 
-    const { orderId, total } = await createPendingOrder(env, user, items, 'stripe')
+    const { orderId } = await createPendingOrder(env, user, items, 'stripe')
     const origin = checkoutOrigin(env, request)
 
     const params = {
@@ -1124,8 +1162,9 @@ async function handleApi(request, env) {
     const service = String(payload?.service || '')
     const plan = String(payload?.plan || '')
     const rate = SERVICE_RATES[service]?.[plan]
-    if (!payload?.name?.trim() || !payload?.phone?.trim() || !area || area < 1 || area > 20000 || !rate) {
-      return error(400, 'validation')
+    const orderPhone = normalizeUzPhone(payload?.phone)
+    if (!payload?.name?.trim() || !orderPhone || !area || area < 1 || area > 20000 || !rate) {
+      return error(400, orderPhone ? 'validation' : 'phone')
     }
     const price = rate * area
     const cartItem = {
@@ -1153,7 +1192,7 @@ async function handleApi(request, env) {
       `INSERT INTO orders (id, user_id, type, status, total, payload, created_at)
        VALUES (?, ?, 'service', 'draft', ?, ?, ?)`,
     )
-      .bind(orderId, user.id, price, JSON.stringify(payload), nowIso())
+      .bind(orderId, user.id, price, JSON.stringify({ ...payload, phone: orderPhone }), nowIso())
       .run()
 
     await pushNotification(env, user.id, {
@@ -1209,8 +1248,10 @@ async function handleApi(request, env) {
     const body = await readJson(request)
     const name = String(body?.name || '').trim()
     const email = String(body?.email || '').trim()
-    const phone = String(body?.phone || '').trim()
+    const rawPhone = String(body?.phone || '').trim()
+    const phone = rawPhone ? normalizeUzPhone(rawPhone) : ''
     const message = String(body?.message || '').trim()
+    if (rawPhone && !phone) return error(400, 'phone')
     if (!name || !email || !message || message.length > 4000 || !email.includes('@')) {
       return error(400, 'validation')
     }

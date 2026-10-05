@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import PlanCard from '../components/PlanCard'
 import SelectMenu from '../components/SelectMenu'
@@ -8,6 +8,7 @@ import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
 import { filterProjectsBySearch } from '../lib/projectSearch'
 import { HOUSE_STYLES, styleLabel } from '../lib/styles'
+import { formatUzPhone } from '../lib/phone'
 
 const uiCopy = {
   uz: {
@@ -42,8 +43,10 @@ const uiCopy = {
     premium: 'Premium',
     technicalPlan: 'Texnik',
     technicalTitle: 'Texnik loyiha tayyor holda sotilmaydi',
-    technicalCopy: 'Katalogda tayyor texnik paket yo‘q. Qavat rejalari, kesimlar va kadastr hujjati sizning maydoningizga moslab buyurtma asosida chiziladi.',
-    technicalOrder: 'Texnik loyiha buyurtma qilish',
+    technicalCopy: 'Texnik loyihada tarif tanlanmaydi. Qavat rejalari, kesim, fasad va ishchi chizmalar buyurtma asosida chiziladi. Narx avval bog‘langandan so‘ng aytiladi.',
+    technicalOrder: 'Bog‘lanish',
+    technicalPriceNote: 'Narx bog‘langandan so‘ng aytiladi',
+    tariffCopyTechnical: 'Texnik loyihada paket va m² narxi yo‘q. Avval bog‘laning — shart va narx keyin aytiladi.',
     interiorFeatures: [
       ['Rejalashtirish yechimi', 'Moodboard va uslub yo‘nalishi', 'Mebel joylashuvi', '1 ta tuzatish'],
       ['Start paketidagi hamma narsa', 'Fotorealistik 3D vizualizatsiya', 'Material va ranglar palitrasi', '2 ta tuzatish'],
@@ -54,7 +57,7 @@ const uiCopy = {
       ['Start paketidagi hamma narsa', '4 tomondan 3D vizualizatsiya', 'Tungi yoritish ssenariysi', '2 ta tuzatish'],
       ['Optimal paketidagi hamma narsa', 'Fasad ishchi chizmalari', 'Materiallar spetsifikatsiyasi', 'Landshaft bilan uyg‘unlashtirish'],
     ],
-    technicalFeatures: ['Qavat rejalari', 'Fasad va kesimlar', 'Kadastr rasmi hujjat', 'PDF texnik albom'],
+    technicalFeatures: ['Qavat rejalari', 'Kesim va fasadlar', 'Tom va konstruksiya', 'Ishchi chizmalar to‘plami'],
   },
   ru: {
     search: 'Название, стиль, м² или число комнат…',
@@ -88,8 +91,10 @@ const uiCopy = {
     premium: 'Premium',
     technicalPlan: 'Технический',
     technicalTitle: 'Технический проект только под заказ',
-    technicalCopy: 'Готового технического пакета в каталоге нет. Планы этажей, разрезы и кадастровый документ готовим под вашу площадь.',
-    technicalOrder: 'Заказать технический проект',
+    technicalCopy: 'В техническом проекте тариф не выбирается. Планы, разрезы, фасады и чертежи готовим под заказ. Цену сообщаем после связи.',
+    technicalOrder: 'Связаться',
+    technicalPriceNote: 'Цену сообщаем после связи',
+    tariffCopyTechnical: 'Для технического проекта нет пакетов и цены за м². Сначала свяжитесь — условия и стоимость обсудим после.',
     interiorFeatures: [
       ['Планировочное решение', 'Moodboard и направление стиля', 'Расстановка мебели', '1 корректировка'],
       ['Всё из пакета Start', 'Фотореалистичная 3D-визуализация', 'Палитра материалов и цветов', '2 корректировки'],
@@ -100,7 +105,7 @@ const uiCopy = {
       ['Всё из пакета Start', '3D-визуализация с четырёх сторон', 'Сценарий ночного освещения', '2 корректировки'],
       ['Всё из пакета Optimal', 'Рабочие чертежи фасада', 'Спецификация материалов', 'Интеграция с ландшафтом'],
     ],
-    technicalFeatures: ['Планы этажей', 'Фасады и разрезы', 'Кадастровый документ', 'Технический альбом PDF'],
+    technicalFeatures: ['Планы этажей', 'Разрезы и фасады', 'Кровля и конструкции', 'Комплект рабочих чертежей'],
   },
   en: {
     search: 'Name, style, m² or bedrooms…',
@@ -134,8 +139,10 @@ const uiCopy = {
     premium: 'Premium',
     technicalPlan: 'Technical',
     technicalTitle: 'Technical design is made to order',
-    technicalCopy: 'There are no ready technical packages in the catalog. Floor plans, sections, and cadastre documents are drawn for your site.',
-    technicalOrder: 'Order technical design',
+    technicalCopy: 'No package is chosen for a technical project. Floor plans, sections, facades, and drawings are made to order. Price is given after you get in touch.',
+    technicalOrder: 'Contact us',
+    technicalPriceNote: 'Price is given after contact',
+    tariffCopyTechnical: 'Technical design has no packages or per-m² price. Contact us first — terms and cost come after.',
     interiorFeatures: [
       ['Space-planning solution', 'Moodboard and style direction', 'Furniture layout', '1 revision'],
       ['Everything in Start', 'Photorealistic 3D visualization', 'Material and color palette', '2 revisions'],
@@ -146,7 +153,7 @@ const uiCopy = {
       ['Everything in Start', 'Four-sided 3D visualization', 'Night lighting concept', '2 revisions'],
       ['Everything in Optimal', 'Facade working drawings', 'Material specification', 'Landscape integration'],
     ],
-    technicalFeatures: ['Floor plans', 'Elevations and sections', 'Cadastre document', 'Technical PDF album'],
+    technicalFeatures: ['Floor plans', 'Sections and facades', 'Roof and structure', 'Full working-drawing set'],
   },
 }
 
@@ -165,9 +172,12 @@ export default function Projects() {
     downloadProjectFile,
     hasPurchased,
     ready,
+    isOwner,
   } = useApp()
   const pageCopy = getPageContent(locale, 'projects')
   const copy = uiCopy[locale] || uiCopy.uz
+  const navigate = useNavigate()
+  const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
   const [searchParams, setSearchParams] = useSearchParams()
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
@@ -239,7 +249,7 @@ export default function Projects() {
       return [{
         id: 'technical',
         name: copy.technicalPlan,
-        price: 1,
+        price: null,
         features: copy.technicalFeatures,
       }]
     }
@@ -256,7 +266,7 @@ export default function Projects() {
   }, [copy, service])
 
   const orderPlans = orderService === 'technical'
-    ? [{ id: 'technical', name: copy.technicalPlan, price: 1 }]
+    ? [{ id: 'technical', name: copy.technicalPlan, price: 0 }]
     : [
         { id: 'basic', name: copy.basic, price: 5 },
         { id: 'optimal', name: copy.optimal, price: 8 },
@@ -271,8 +281,12 @@ export default function Projects() {
   }
 
   const openOrder = (nextService = 'interior', nextPlan = 'basic') => {
+    if (nextService === 'technical') {
+      navigate(contactTo)
+      return
+    }
     setOrderService(nextService)
-    setOrderPlan(nextService === 'technical' ? 'technical' : nextPlan)
+    setOrderPlan(nextPlan)
     setOrderError('')
     setOrderSuccess(false)
     setOrderName(user ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : '')
@@ -292,12 +306,25 @@ export default function Projects() {
       setService(requestedCategory)
     }
 
+    if (requestedOrder === 'technical') {
+      setCategory('technical')
+      setService('technical')
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current)
+        next.delete('order')
+        next.set('category', 'technical')
+        return next
+      }, { replace: true })
+      navigate(contactTo, { replace: true })
+      return
+    }
+
     if (!valid.includes(requestedOrder)) return
 
     setCategory(requestedOrder)
     setService(requestedOrder)
     setOrderService(requestedOrder)
-    setOrderPlan(requestedOrder === 'technical' ? 'technical' : 'basic')
+    setOrderPlan('basic')
     setOrderError('')
     setOrderSuccess(false)
     setOrderName(user ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : '')
@@ -321,7 +348,7 @@ export default function Projects() {
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => openOrder(technicalOnly ? 'technical' : 'interior')}
+            onClick={() => (technicalOnly ? navigate(contactTo) : openOrder('interior'))}
           >
             <span>＋</span>{technicalOnly ? copy.technicalOrder : copy.newOrder}
           </button>
@@ -440,9 +467,9 @@ export default function Projects() {
                 </li>
               ))}
             </ul>
-            <button type="button" className="btn btn-primary" onClick={() => openOrder('technical')}>
+            <Link to={contactTo} className="btn btn-primary">
               {copy.technicalOrder}
-            </button>
+            </Link>
           </div>
         </Reveal>
       ) : !ready ? (
@@ -488,7 +515,7 @@ export default function Projects() {
             <div>
               <span className="section-kicker">{copy.tariffs}</span>
               <h2>{copy.tariffs}</h2>
-              <p>{copy.tariffCopy}</p>
+              <p>{service === 'technical' ? copy.tariffCopyTechnical : copy.tariffCopy}</p>
             </div>
             <div className="service-tabs">
               {['interior', 'exterior', 'technical'].map((key) => (
@@ -513,10 +540,16 @@ export default function Projects() {
                 <div className="pricing-card-top">
                   <span>{copy[service]}</span>
                   <h3>{plan.name}</h3>
-                  <div className="pricing-price">
-                    <strong>${plan.price}</strong>
-                    <small>{copy.perMeter}</small>
-                  </div>
+                  {plan.price == null ? (
+                    <div className="pricing-price is-quote">
+                      <strong>{copy.technicalPriceNote}</strong>
+                    </div>
+                  ) : (
+                    <div className="pricing-price">
+                      <strong>${plan.price}</strong>
+                      <small>{copy.perMeter}</small>
+                    </div>
+                  )}
                 </div>
                 <ul>
                   {plan.features.map((feature) => (
@@ -525,13 +558,19 @@ export default function Projects() {
                     </li>
                   ))}
                 </ul>
-                <button
-                  type="button"
-                  className={`btn btn-block ${plan.popular ? 'btn-primary' : 'btn-secondary'}`}
-                  onClick={() => openOrder(service, plan.id)}
-                >
-                  {copy.choose}
-                </button>
+                {plan.price == null ? (
+                  <Link to={contactTo} className="btn btn-block btn-primary">
+                    {copy.technicalOrder}
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    className={`btn btn-block ${plan.popular ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => openOrder(service, plan.id)}
+                  >
+                    {copy.choose}
+                  </button>
+                )}
               </article>
             </Reveal>
           ))}
@@ -579,7 +618,7 @@ export default function Projects() {
                   })
                   if (!result.ok) {
                     setOrderSuccess(false)
-                    setOrderError(result.error === 'auth' ? t('toast.needAuth') : t('auth.errorValidation'))
+                    setOrderError(result.error === 'auth' ? t('toast.needAuth') : result.error === 'phone' ? t('auth.errorPhone') : t('auth.errorValidation'))
                     return
                   }
                   setOrderError('')
@@ -596,12 +635,11 @@ export default function Projects() {
                       value={orderService}
                       onChange={(nextService) => {
                         setOrderService(nextService)
-                        setOrderPlan(nextService === 'technical' ? 'technical' : 'basic')
+                        setOrderPlan('basic')
                       }}
                       options={[
                         { value: 'interior', label: copy.interior },
                         { value: 'exterior', label: copy.exterior },
-                        { value: 'technical', label: copy.technical },
                       ]}
                     />
                   </label>
@@ -644,9 +682,10 @@ export default function Projects() {
                   <span>{copy.phone}</span>
                   <input
                     type="tel"
+                    inputMode="numeric"
                     placeholder="+998 91 201 71 74"
                     value={orderPhone}
-                    onChange={(event) => setOrderPhone(event.target.value)}
+                    onChange={(event) => setOrderPhone(formatUzPhone(event.target.value))}
                     required
                   />
                 </label>

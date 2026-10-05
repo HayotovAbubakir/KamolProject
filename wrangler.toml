@@ -31,12 +31,12 @@ preview_bucket_name = "kamol-files"
 
 [vars]
 APP_NAME = "Kamol Project"
+GOOGLE_CLIENT_ID = "433949733538-qd1dv0i4q07k1r323id67f9eoanh92o3.apps.googleusercontent.com"
 # Set these after creating products in Lemon Squeezy dashboard:
 # LEMON_SQUEEZY_STORE_ID = "12345"
 # LEMON_SQUEEZY_VARIANT_ID = "67890"
-PAYME_USD_TO_UZS = "12500"
-CLICK_USD_TO_UZS = "12500"
-PAYNET_USD_TO_UZS = "12500"
+# Fallback only if CBU rate API is unreachable (live rate: O'zMB / cbu.uz at checkout)
+USD_TO_UZS_FALLBACK = "12500"
 # Canonical public URL (set this when the new domain is connected)
 # APP_ORIGIN = "https://your-domain.com"
 APP_ORIGIN = "https://kamolproject.hayotovabubakir.workers.dev"

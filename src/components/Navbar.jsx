@@ -6,7 +6,10 @@ import AccountMenu from './AccountMenu'
 const links = [
   { to: '/', label: 'nav.home', end: true },
   { to: '/projects', label: 'nav.projects' },
+  { to: '/services', label: 'nav.services' },
   { to: '/about', label: 'nav.about' },
+  { to: '/studio', label: 'nav.studio' },
+  { to: '/faq', label: 'nav.faq' },
   { to: '/contact', label: 'nav.contact' },
 ]
 
@@ -27,21 +30,12 @@ function CartIcon() {
 }
 
 export default function Navbar() {
-  const {
-    openAuth,
-    cartCount,
-    t,
-    isOwner,
-    isAuthenticated,
-    unreadCount,
-    unreadChatCount,
-  } = useApp()
+  const { cartCount, t, isOwner } = useApp()
   const location = useLocation()
   const [scrolled, setScrolled] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
   const [navVisible, setNavVisible] = useState(true)
   const lastScrollY = useRef(0)
-  const overHomeHero = location.pathname === '/' && !scrolled && !menuOpen
+  const overHomeHero = location.pathname === '/' && !scrolled
 
   useEffect(() => {
     const onScroll = () => {
@@ -64,13 +58,6 @@ export default function Navbar() {
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
-  useEffect(() => {
-    document.body.classList.toggle('modal-open', menuOpen)
-    return () => document.body.classList.remove('modal-open')
-  }, [menuOpen])
-
-  const closeMenu = () => setMenuOpen(false)
-
   const navLinks = isOwner
     ? [
         ...links.filter((link) => link.to !== '/contact'),
@@ -80,75 +67,32 @@ export default function Navbar() {
 
   return (
     <header
-      className={`navbar ${scrolled || menuOpen ? 'is-scrolled' : ''} ${
+      className={`navbar ${scrolled ? 'is-scrolled' : ''} ${
         overHomeHero ? 'is-over-hero' : ''
-      } ${!navVisible && !menuOpen ? 'is-hidden' : ''}`}
+      } ${!navVisible ? 'is-hidden' : ''}`}
     >
       <div className="navbar-inner">
-        <Link to="/" className="brand" aria-label="Kamol Project home" onClick={closeMenu}>
+        <Link to="/" className="brand" aria-label="Kamol Project home">
           <span className="brand-logo-wrap" aria-hidden="true">
-            <img
-              className="brand-logo brand-logo-dark"
-              src="/kamol-project-mark.png"
-              alt=""
-            />
-            <img
-              className="brand-logo brand-logo-light"
-              src="/kamol-project-mark-light.png"
-              alt=""
-            />
+            <img className="brand-logo brand-logo-dark" src="/kamol-project-mark.png" alt="" />
+            <img className="brand-logo brand-logo-light" src="/kamol-project-mark-light.png" alt="" />
           </span>
           <span className="brand-name">
             Kamol <small>Project</small>
           </span>
         </Link>
 
-        <nav className={`nav-links ${menuOpen ? 'is-open' : ''}`} aria-label="Primary">
+        <nav className="nav-links" aria-label="Primary">
           {navLinks.map((link) => (
             <NavLink
               key={link.to}
               to={link.to}
               end={link.end}
               className={({ isActive }) => `nav-link${isActive ? ' is-active' : ''}`}
-              onClick={closeMenu}
             >
               {t(link.label)}
             </NavLink>
           ))}
-
-          {isAuthenticated ? (
-            <div className="mobile-account-links">
-              <NavLink to="/purchases" className="nav-link" onClick={closeMenu}>
-                {t('account.purchases')}
-              </NavLink>
-              <NavLink to="/saved" className="nav-link" onClick={closeMenu}>
-                {t('account.saved')}
-              </NavLink>
-              <NavLink
-                to={isOwner ? '/owner?tab=chat' : '/messages'}
-                className="nav-link"
-                onClick={closeMenu}
-              >
-                {t('account.messages')}
-                {unreadChatCount ? <em className="nav-badge">{unreadChatCount}</em> : null}
-              </NavLink>
-              <NavLink to="/notifications" className="nav-link" onClick={closeMenu}>
-                {t('account.notifications')}
-                {unreadCount ? <em className="nav-badge">{unreadCount}</em> : null}
-              </NavLink>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="nav-auth-btn mobile-auth"
-              onClick={() => {
-                closeMenu()
-                openAuth('login')
-              }}
-            >
-              {t('nav.signIn')}
-            </button>
-          )}
         </nav>
 
         <div className="nav-actions">
@@ -156,21 +100,11 @@ export default function Navbar() {
             to="/cart"
             className="nav-cart"
             aria-label={`${t('nav.cart')}${cartCount ? `, ${cartCount}` : ''}`}
-            onClick={closeMenu}
           >
             <CartIcon />
             {cartCount > 0 ? <span className="nav-cart-count">{cartCount}</span> : null}
           </NavLink>
           <AccountMenu overHero={overHomeHero} />
-          <button
-            type="button"
-            className={`nav-toggle ${menuOpen ? 'is-open' : ''}`}
-            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((v) => !v)}
-          >
-            <span />
-          </button>
         </div>
       </div>
     </header>

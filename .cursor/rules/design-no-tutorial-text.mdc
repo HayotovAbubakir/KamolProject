@@ -1,0 +1,30 @@
+---
+description: Design restrictions from the project owner — no intro/tutorial text under page titles, no grid/dot/line-drawing backgrounds
+alwaysApply: true
+---
+
+# Design restrictions (owner's explicit request)
+
+## No intro / tutorial text under page titles
+
+Page heroes show only the kicker and the title. Never add an explanatory paragraph under an `<h1>` (e.g. `copy.intro`, `t('*.intro')`, `section-copy`).
+
+```jsx
+// ❌ BAD
+<span className="section-kicker">{copy.kicker}</span>
+<h1>{copy.title}</h1>
+<p>{copy.intro}</p>
+
+// ✅ GOOD
+<span className="section-kicker">{copy.kicker}</span>
+<h1>{copy.title}</h1>
+```
+
+Allowed: functional messages (e.g. `toast.needAuth` with a sign-in button), real data (user login, project description).
+
+## No patterned backgrounds
+
+Section backgrounds may use soft colour glows (`radial-gradient`) only. Never add:
+- grid / checkered lines ("katak")
+- dot patterns ("nuqta")
+- blueprint or house line drawings

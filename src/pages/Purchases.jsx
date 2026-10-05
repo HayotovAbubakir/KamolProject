@@ -94,7 +94,6 @@ export default function Purchases() {
     <div className="container page-hero">
       <Reveal>
         <h1>{t('purchases.title')}</h1>
-        <p>{t('purchases.intro')}</p>
       </Reveal>
 
       {confirming ? (

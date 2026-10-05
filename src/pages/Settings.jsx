@@ -28,7 +28,6 @@ export default function Settings() {
     <div className="container page-hero account-page">
       <Reveal>
         <h1>{t('settings.title')}</h1>
-        <p className="section-copy">{t('settings.intro')}</p>
       </Reveal>
 
       {isAuthenticated ? (

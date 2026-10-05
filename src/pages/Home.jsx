@@ -135,6 +135,10 @@ export default function Home() {
                 <h2>{t('home.pathsTitle')}</h2>
                 <p>{t('home.pathsCopy')}</p>
               </div>
+              <Link to="/services" className="text-arrow-link">
+                {t('nav.services')}
+                <span>↗</span>
+              </Link>
             </div>
           </Reveal>
 
@@ -177,15 +181,23 @@ export default function Home() {
                     ))}
                   </ul>
                   <div className="inline-actions">
-                    <Link
-                      to={activePath === 'technical' ? '/projects?order=technical' : `/projects?category=${activePath}`}
-                      className="btn btn-primary"
-                    >
-                      {activePath === 'technical' ? t('home.pathsOrderCta') : t('home.pathsCta')}
-                    </Link>
-                    <Link to={contactTo} className="btn btn-secondary">
-                      {t('home.contact')}
-                    </Link>
+                    {activePath === 'technical' ? (
+                      <Link to={contactTo} className="btn btn-primary">
+                        {t('home.contact')}
+                      </Link>
+                    ) : (
+                      <>
+                        <Link
+                          to={`/projects?category=${activePath}`}
+                          className="btn btn-primary"
+                        >
+                          {t('home.pathsCta')}
+                        </Link>
+                        <Link to={contactTo} className="btn btn-secondary">
+                          {t('home.contact')}
+                        </Link>
+                      </>
+                    )}
                   </div>
                 </div>
               </Reveal>

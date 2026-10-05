@@ -16,6 +16,14 @@ dist-ssr
 .dev.vars
 .wrangler
 
+# UI audit output (Playwright)
+.playwright-mcp
+tmp
+
+# Local-only files
+.env.production
+ayol-auto.user.js
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

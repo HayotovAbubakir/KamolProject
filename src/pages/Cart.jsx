@@ -6,6 +6,7 @@ import ModalPortal from '../components/ModalPortal'
 import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
 import Spinner from '../components/Spinner'
+import { TELEGRAM_URL } from '../components/Footer'
 
 function formatMoney(value) {
   return new Intl.NumberFormat('en-US', {
@@ -45,6 +46,7 @@ export default function Cart() {
     openAuth,
     projects,
     user,
+    isOwner,
   } = useApp()
   const copy = getPageContent(locale, 'cart')
   const navigate = useNavigate()
@@ -234,31 +236,48 @@ export default function Cart() {
                   ) : (
                     <div className="cart-call">
                       <h3>{t('cart.callTitle')}</h3>
-                      <p>{t('cart.callCopy')}</p>
                       {user?.publicId ? (
                         <div className="cart-call-id">
                           <span>{t('cart.yourId')}</span>
                           <strong>#{user.publicId}</strong>
                         </div>
                       ) : null}
-                      {SALES_PHONES.map((phone, index) => (
+                      <div className="cart-call-ways">
                         <a
-                          key={phone.tel}
-                          href={`tel:${phone.tel}`}
-                          className={`btn btn-block ${index === 0 ? 'btn-primary' : 'btn-secondary'}`}
+                          href={TELEGRAM_URL}
+                          className="btn btn-primary"
+                          target="_blank"
+                          rel="noreferrer"
                         >
                           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                             <path
-                              d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"
+                              d="M21 5 3 11.5l6.2 2.2L17 8l-6.2 7.6L15.5 21 21 5Z"
                               stroke="currentColor"
                               strokeWidth="1.7"
-                              strokeLinecap="round"
                               strokeLinejoin="round"
                             />
                           </svg>
-                          {phone.label}
+                          {t('cart.viaTelegram')}
                         </a>
-                      ))}
+                        <Link to={isOwner ? '/owner?tab=chat' : '/messages'} className="btn btn-secondary">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path
+                              d="M4 6h16v12H7l-3 3V6Z"
+                              stroke="currentColor"
+                              strokeWidth="1.7"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                          {t('cart.viaChat')}
+                        </Link>
+                      </div>
+                      <div className="cart-call-phones">
+                        {SALES_PHONES.map((phone) => (
+                          <a key={phone.tel} href={`tel:${phone.tel}`}>
+                            {phone.label}
+                          </a>
+                        ))}
+                      </div>
                     </div>
                   )}
                   <button
