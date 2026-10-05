@@ -42,6 +42,13 @@ export async function ensureSchema(env) {
   await env.DB.prepare(
     'CREATE INDEX IF NOT EXISTS idx_purchases_project ON purchases(project_id)',
   ).run()
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS rate_limits (
+      key TEXT PRIMARY KEY,
+      window_start INTEGER NOT NULL,
+      count INTEGER NOT NULL
+    )`,
+  ).run()
   await ensureOwner(env)
   await ensurePublicIds(env)
   schemaReady = true
@@ -227,7 +234,10 @@ async function ensureOwner(env) {
     }
     return
   }
-  const password = env.OWNER_PASSWORD || 'owner123'
+  if (!env.OWNER_PASSWORD) {
+    console.warn('OWNER_PASSWORD is not set; owner account created with a random password')
+  }
+  const password = env.OWNER_PASSWORD || crypto.randomUUID() + crypto.randomUUID()
   const passwordHash = await hashPassword(password)
   await env.DB.prepare(
     `INSERT INTO users (id, login, first_name, last_name, phone, password_hash, provider, role, picture, google_id, created_at)
@@ -312,6 +322,21 @@ export async function getSessionUser(env, request) {
     return null
   }
   return safeUser(session)
+}
+
+export async function isRateLimited(env, key, limit, windowSeconds) {
+  const now = Math.floor(Date.now() / 1000)
+  const windowStart = now - (now % windowSeconds)
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN window_start = excluded.window_start THEN count + 1 ELSE 1 END,
+       window_start = excluded.window_start
+     RETURNING count`,
+  )
+    .bind(key, windowStart)
+    .first()
+  return Number(row?.count || 0) > limit
 }
 
 export async function createSession(env, userId) {

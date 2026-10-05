@@ -25,7 +25,9 @@ export default function Contact() {
     const result = await submitContact(form)
     if (!result.ok) {
       setSuccess(false)
-      setError(result.error === 'phone' ? t('auth.errorPhone') : t('contact.error'))
+      if (result.error === 'phone') setError(t('auth.errorPhone'))
+      else if (result.error === 'rate_limited') setError(t('auth.errorRateLimited'))
+      else setError(t('contact.error'))
       return
     }
     setError('')

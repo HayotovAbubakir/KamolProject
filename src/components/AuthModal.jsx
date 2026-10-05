@@ -102,6 +102,7 @@ export default function AuthModal() {
       if (result.error === 'exists') setError(t('auth.errorExists'))
       else if (result.error === 'invalid') setError(t('auth.errorInvalid'))
       else if (result.error === 'phone') setError(t('auth.errorPhone'))
+      else if (result.error === 'rate_limited') setError(t('auth.errorRateLimited'))
       else setError(t('auth.errorValidation'))
     }
   }

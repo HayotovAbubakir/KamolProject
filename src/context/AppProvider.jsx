@@ -77,6 +77,7 @@ export function AppProvider({ children }) {
   const [purchasedIds, setPurchasedIds] = useState([])
   const [notifications, setNotifications] = useState([])
   const [toast, setToast] = useState(null)
+  const [weakPassword, setWeakPassword] = useState(false)
   const [locale, setLocale] = useState(() => {
     try {
       return localStorage.getItem('kamol-locale') || 'uz'
@@ -332,7 +333,15 @@ export function AppProvider({ children }) {
         const data = await api.login({ login: loginValue, password })
         await hydrateUserData(data.user)
         closeAuth()
-        showToast(translate(locale, 'toast.loggedIn'))
+        setWeakPassword(Boolean(data.weakPassword))
+        if (data.weakPassword) {
+          showToast(translate(locale, 'settings.weakPasswordWarning'), 'error', {
+            href: '/settings',
+            actionLabel: translate(locale, 'settings.changePassword'),
+          })
+        } else {
+          showToast(translate(locale, 'toast.loggedIn'))
+        }
         return { ok: true }
       } catch (err) {
         return { ok: false, error: err.code || 'invalid' }
@@ -365,8 +374,23 @@ export function AppProvider({ children }) {
       /* ignore */
     }
     await hydrateUserData(null)
+    setWeakPassword(false)
     showToast(translate(locale, 'toast.loggedOut'))
   }, [hydrateUserData, locale, showToast])
+
+  const changePassword = useCallback(async ({ currentPassword, newPassword }) => {
+    if (!user) return { ok: false }
+    return runBusy(async () => {
+      try {
+        await api.changePassword({ currentPassword, newPassword })
+        setWeakPassword(false)
+        showToast(translate(locale, 'settings.passwordChanged'))
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: err.code || 'validation' }
+      }
+    })
+  }, [locale, runBusy, showToast, user])
 
   const updateProfile = useCallback(async (patch) => {
     if (!user) return { ok: false }
@@ -868,6 +892,8 @@ export function AppProvider({ children }) {
     loginWithGoogle,
     logout,
     updateProfile,
+    changePassword,
+    weakPassword,
     cartItems,
     cartCount: cartItems.reduce((sum, item) => sum + item.quantity, 0),
     cartTotal: cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0),
@@ -926,6 +952,8 @@ export function AppProvider({ children }) {
     loginWithGoogle,
     logout,
     updateProfile,
+    changePassword,
+    weakPassword,
     cartItems,
     addToCart,
     updateQuantity,

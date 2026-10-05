@@ -11,6 +11,7 @@ import {
   getSessionUser,
   getWorkspace,
   insertProjectRow,
+  isRateLimited,
   listProjects,
   mapProject,
   pushNotification,
@@ -36,6 +37,7 @@ import { getUsdToUzsRate } from './exchange.js'
 import {
   ACCENT_BY_CATEGORY,
   OWNER_LOGIN,
+  SESSION_COOKIE,
   SESSION_DAYS,
   TONE_BY_CATEGORY,
   clearSessionCookie,
@@ -45,6 +47,7 @@ import {
   isLegacyPasswordHash,
   json,
   nowIso,
+  parseCookies,
   sessionCookie,
   uid,
   checkoutOrigin,
@@ -59,6 +62,16 @@ async function readJson(request) {
   } catch {
     return null
   }
+}
+
+const DEFAULT_OWNER_PASSWORD = 'owner123'
+
+function clientIp(request) {
+  return request.headers.get('CF-Connecting-IP') || 'unknown'
+}
+
+function tooManyRequests() {
+  return error(429, 'rate_limited')
 }
 
 function requireUser(user) {
@@ -134,6 +147,9 @@ async function handleApi(request, env) {
     const phone = normalizeUzPhone(body.phone)
     const password = String(body.password || '')
     if (cleanLogin === OWNER_LOGIN) return error(400, 'exists')
+    if (await isRateLimited(env, `register:${clientIp(request)}`, 5, 3600)) {
+      return tooManyRequests()
+    }
     if (!firstName || !lastName || !phone || !cleanLogin || password.length < 8) {
       return error(400, phone ? 'validation' : 'phone')
     }
@@ -172,6 +188,12 @@ async function handleApi(request, env) {
     const cleanLogin = String(body.login || '').trim().toLowerCase()
     const password = String(body.password || '')
     if (!cleanLogin || !password) return error(400, 'validation')
+    if (
+      await isRateLimited(env, `login-ip:${clientIp(request)}`, 20, 900)
+      || await isRateLimited(env, `login:${cleanLogin}`, 30, 900)
+    ) {
+      return tooManyRequests()
+    }
 
     const found = await env.DB.prepare('SELECT * FROM users WHERE login = ?')
       .bind(cleanLogin)
@@ -179,6 +201,7 @@ async function handleApi(request, env) {
     if (!found || found.provider === 'google') return error(401, 'invalid')
     const ok = await verifyPassword(password, found.password_hash)
     if (!ok) return error(401, 'invalid')
+    const weakPassword = password === DEFAULT_OWNER_PASSWORD
     if (isLegacyPasswordHash(found.password_hash)) {
       const upgraded = await hashPassword(password)
       await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
@@ -188,7 +211,7 @@ async function handleApi(request, env) {
 
     const session = await createSession(env, found.id)
     return json(
-      { ok: true, user: (await import('./utils.js')).safeUser(found) },
+      { ok: true, user: (await import('./utils.js')).safeUser(found), weakPassword },
       200,
       { 'Set-Cookie': sessionCookie(session.token, SESSION_DAYS * 86400, secure) },
     )
@@ -198,6 +221,9 @@ async function handleApi(request, env) {
     const body = await readJson(request)
     const accessToken = body?.accessToken
     if (!accessToken) return error(400, 'validation')
+    if (await isRateLimited(env, `google:${clientIp(request)}`, 20, 900)) {
+      return tooManyRequests()
+    }
 
     if (env.GOOGLE_CLIENT_ID) {
       const infoRes = await fetch(
@@ -304,6 +330,34 @@ async function handleApi(request, env) {
       .run()
     const fresh = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first()
     return json({ ok: true, user: (await import('./utils.js')).safeUser(fresh) })
+  }
+
+  if (path === '/api/users/me/password' && method === 'POST') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    if (await isRateLimited(env, `password:${user.id}`, 10, 900)) return tooManyRequests()
+    const body = await readJson(request)
+    const currentPassword = String(body?.currentPassword || '')
+    const newPassword = String(body?.newPassword || '')
+    if (newPassword.length < 8 || newPassword.length > 200) return error(400, 'password_short')
+    if (newPassword === DEFAULT_OWNER_PASSWORD) return error(400, 'password_weak')
+
+    const row = await env.DB.prepare('SELECT provider, password_hash FROM users WHERE id = ?')
+      .bind(user.id)
+      .first()
+    if (!row || row.provider === 'google') return error(400, 'google_account')
+    if (!(await verifyPassword(currentPassword, row.password_hash))) {
+      return error(401, 'invalid_password')
+    }
+
+    await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+      .bind(await hashPassword(newPassword), user.id)
+      .run()
+    const currentToken = parseCookies(request)[SESSION_COOKIE] || ''
+    await env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?')
+      .bind(user.id, currentToken)
+      .run()
+    return json({ ok: true })
   }
 
   // ---- Projects ----
@@ -1255,6 +1309,7 @@ async function handleApi(request, env) {
     if (!name || !email || !message || message.length > 4000 || !email.includes('@')) {
       return error(400, 'validation')
     }
+    if (await isRateLimited(env, `contact:${clientIp(request)}`, 5, 600)) return tooManyRequests()
     const id = uid('msg')
     await env.DB.prepare(
       `INSERT INTO contact_messages (id, name, email, phone, message, created_at)
@@ -1440,22 +1495,43 @@ async function handleApi(request, env) {
   return error(404, 'not_found')
 }
 
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': "frame-ancestors 'none'",
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+}
+
+function withSecurityHeaders(response) {
+  const secured = new Response(response.body, response)
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    if (!secured.headers.has(name)) secured.headers.set(name, value)
+  }
+  return secured
+}
+
+async function route(request, env) {
+  const url = new URL(request.url)
+
+  if (url.pathname.startsWith('/api/')) {
+    try {
+      return await handleApi(request, env)
+    } catch (err) {
+      console.error(err)
+      return error(500, 'server')
+    }
+  }
+
+  if (env.ASSETS) {
+    return env.ASSETS.fetch(request)
+  }
+  return new Response('Not found', { status: 404 })
+}
+
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url)
-
-    if (url.pathname.startsWith('/api/')) {
-      try {
-        return await handleApi(request, env)
-      } catch (err) {
-        console.error(err)
-        return error(500, 'server')
-      }
-    }
-
-    if (env.ASSETS) {
-      return env.ASSETS.fetch(request)
-    }
-    return new Response('Not found', { status: 404 })
+    return withSecurityHeaders(await route(request, env))
   },
 }

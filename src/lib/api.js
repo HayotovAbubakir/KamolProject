@@ -40,6 +40,7 @@ export const api = {
     request('/api/auth/google', { method: 'POST', body: { accessToken } }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   updateProfile: (body) => request('/api/users/me', { method: 'PATCH', body }),
+  changePassword: (body) => request('/api/users/me/password', { method: 'POST', body }),
 
   projects: () => request('/api/projects'),
   project: (id) => request(`/api/projects/${encodeURIComponent(id)}`),
