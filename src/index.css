@@ -524,7 +524,19 @@ body.is-busy {
   opacity: 1;
   filter: none;
   transform: none;
+}
+
+.reveal-clip.is-visible {
   clip-path: inset(0 0 0 0);
+}
+
+.reveal:has(.select-menu.is-open) {
+  clip-path: none;
+}
+
+body:has(.select-menu.is-open) .back-to-top {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .reveal-delay-1 {
@@ -2463,7 +2475,7 @@ body.is-busy {
 }
 
 @media (max-width: 860px) {
-  .site-shell {
+  :root {
     --dock-h: calc(64px + env(safe-area-inset-bottom, 0px));
   }
 
@@ -5646,6 +5658,9 @@ html[data-theme='dark'] .contact-map {
     position: fixed;
     top: calc(var(--nav-h) + env(safe-area-inset-top, 0px) - 0.25rem);
     right: max(0.75rem, env(safe-area-inset-right, 0px));
+    max-height: calc(100svh - var(--nav-h) - env(safe-area-inset-top, 0px) - var(--dock-h, 0px) - 0.75rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .account-popover::before {
@@ -8619,6 +8634,9 @@ a.owner-icon-btn {
   right: 0;
   max-height: min(280px, 50vh);
   overflow: auto;
+  overscroll-behavior: contain;
+  scroll-margin-top: calc(var(--nav-h) + 1rem);
+  scroll-margin-bottom: calc(var(--dock-h, 0px) + 1rem);
   padding: 0.4rem;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -9172,6 +9190,18 @@ html[data-theme='dark'] .account-language > div {
 @media (orientation: landscape) and (max-height: 520px) {
   .construction-phases {
     display: none;
+  }
+
+  .mobile-sheet {
+    padding-top: calc(var(--nav-h) + env(safe-area-inset-top, 0px) + 0.2rem);
+  }
+
+  .mobile-sheet-head {
+    margin-bottom: 0.6rem;
+  }
+
+  .mobile-sheet-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .editorial-hero-bottom > p {

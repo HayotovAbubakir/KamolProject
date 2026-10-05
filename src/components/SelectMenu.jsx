@@ -11,6 +11,7 @@ export default function SelectMenu({
 }) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef(null)
+  const panelRef = useRef(null)
   const listId = useId()
   const selected = options.find((item) => String(item.value) === String(value))
   const label = selected?.label || placeholder || '—'
@@ -27,6 +28,7 @@ export default function SelectMenu({
 
     document.addEventListener('pointerdown', onPointer)
     window.addEventListener('keydown', onKey)
+    panelRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     return () => {
       document.removeEventListener('pointerdown', onPointer)
       window.removeEventListener('keydown', onKey)
@@ -57,7 +59,13 @@ export default function SelectMenu({
       </button>
 
       {open ? (
-        <div className="select-menu-panel" role="listbox" id={listId} aria-label={ariaLabel || label}>
+        <div
+          ref={panelRef}
+          className="select-menu-panel"
+          role="listbox"
+          id={listId}
+          aria-label={ariaLabel || label}
+        >
           {options.map((option) => {
             const active = String(option.value) === String(value)
             return (
