@@ -2,10 +2,7 @@ import { useEffect, useState } from 'react'
 import { useApp } from '../context/useApp'
 import Spinner from './Spinner'
 import ModalPortal from './ModalPortal'
-import { hasGoogleClientId } from '../lib/googleAuth'
-import { formatUzPhone } from '../lib/phone'
-
-const GOOGLE_ENABLED = hasGoogleClientId()
+import PhoneField from './PhoneField'
 
 function GoogleIcon() {
   return (
@@ -34,8 +31,10 @@ const emptyForm = {
   firstName: '',
   lastName: '',
   phone: '',
+  email: '',
   login: '',
   password: '',
+  code: '',
 }
 
 export default function AuthModal() {
@@ -45,16 +44,26 @@ export default function AuthModal() {
     closeAuth,
     switchAuthMode,
     login,
-    register,
+    startRegister,
+    completeRegister,
     loginWithGoogle,
+    googleEnabled,
     t,
   } = useApp()
   const [form, setForm] = useState(emptyForm)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [autofillGuard, setAutofillGuard] = useState(true)
+  const [registerStep, setRegisterStep] = useState('details')
+  const [pendingEmail, setPendingEmail] = useState('')
 
   useEffect(() => {
     if (!authOpen) return undefined
+    setForm(emptyForm)
+    setError('')
+    setAutofillGuard(true)
+    setRegisterStep('details')
+    setPendingEmail('')
     document.body.classList.add('modal-open')
     const onKey = (e) => {
       if (e.key === 'Escape') closeAuth()
@@ -73,16 +82,37 @@ export default function AuthModal() {
   const resetFields = () => {
     setError('')
     setForm(emptyForm)
+    setAutofillGuard(true)
+  }
+
+  const releaseAutofill = () => {
+    setAutofillGuard(false)
   }
 
   const setField = (key) => (event) => {
-    const value = key === 'phone' ? formatUzPhone(event.target.value) : event.target.value
+    const value = event.target.value
     setForm((prev) => ({ ...prev, [key]: value }))
   }
 
   const changeMode = (mode) => {
     resetFields()
+    setRegisterStep('details')
+    setPendingEmail('')
     switchAuthMode(mode)
+  }
+
+  const mapRegisterError = (code) => {
+    if (code === 'phone') return t('auth.errorPhone')
+    if (code === 'invalid_email') return t('auth.errorEmailInvalid')
+    if (code === 'invalid_login') return t('auth.errorLoginFormat')
+    if (code === 'login_exists') return t('auth.errorLoginExists')
+    if (code === 'email_exists') return t('auth.errorEmailExists')
+    if (code === 'code_invalid') return t('auth.errorCode')
+    if (code === 'code_expired') return t('auth.errorCodeExpired')
+    if (code === 'email_not_configured') return t('auth.errorEmailNotConfigured')
+    if (code === 'email_send_failed') return t('auth.errorEmailSend')
+    if (code === 'rate_limited') return t('auth.errorRateLimited')
+    return t('auth.errorValidation')
   }
 
   const onClose = () => {
@@ -94,17 +124,41 @@ export default function AuthModal() {
     e.preventDefault()
     setBusy(true)
     setError('')
-    const result = isLogin
-      ? await login({ login: form.login, password: form.password })
-      : await register(form)
+    if (isLogin) {
+      const result = await login({ login: form.login, password: form.password })
+      setBusy(false)
+      if (!result.ok) {
+        if (result.error === 'invalid') setError(t('auth.errorInvalid'))
+        else if (result.error === 'rate_limited') setError(t('auth.errorRateLimited'))
+        else setError(t('auth.errorValidation'))
+      }
+      return
+    }
+
+    if (registerStep === 'verify') {
+      const result = await completeRegister({ email: pendingEmail, code: form.code })
+      setBusy(false)
+      if (!result.ok) setError(mapRegisterError(result.error))
+      return
+    }
+
+    const result = await startRegister(form)
     setBusy(false)
     if (!result.ok) {
-      if (result.error === 'exists') setError(t('auth.errorExists'))
-      else if (result.error === 'invalid') setError(t('auth.errorInvalid'))
-      else if (result.error === 'phone') setError(t('auth.errorPhone'))
-      else if (result.error === 'rate_limited') setError(t('auth.errorRateLimited'))
-      else setError(t('auth.errorValidation'))
+      setError(mapRegisterError(result.error))
+      return
     }
+    setPendingEmail(String(form.email || '').trim().toLowerCase())
+    setRegisterStep('verify')
+    setForm((prev) => ({ ...prev, code: '' }))
+  }
+
+  const resendCode = async () => {
+    setBusy(true)
+    setError('')
+    const result = await startRegister(form)
+    setBusy(false)
+    if (!result.ok) setError(mapRegisterError(result.error))
   }
 
   const onGoogle = async () => {
@@ -146,10 +200,14 @@ export default function AuthModal() {
           {isLogin ? t('auth.welcome') : t('auth.create')}
         </h2>
         <p className="modal-subtitle">
-          {isLogin ? t('auth.loginSubtitle') : t('auth.registerSubtitle')}
+          {isLogin
+            ? t('auth.loginSubtitle')
+            : registerStep === 'verify'
+              ? t('auth.verifySubtitle').replace('{email}', pendingEmail)
+              : t('auth.registerSubtitle')}
         </p>
 
-        {GOOGLE_ENABLED ? (
+        {googleEnabled && (isLogin || registerStep === 'details') ? (
           <>
             <button
               type="button"
@@ -165,8 +223,64 @@ export default function AuthModal() {
           </>
         ) : null}
 
-        <form className="auth-form" onSubmit={onSubmit}>
-          {!isLogin ? (
+        <form className="auth-form" onSubmit={onSubmit} autoComplete={isLogin ? 'off' : 'on'}>
+          <input
+            type="text"
+            name="fake_username"
+            autoComplete="username"
+            tabIndex={-1}
+            aria-hidden="true"
+            className="auth-autofill-trap"
+          />
+          <input
+            type="password"
+            name="fake_password"
+            autoComplete="current-password"
+            tabIndex={-1}
+            aria-hidden="true"
+            className="auth-autofill-trap"
+          />
+          {!isLogin && registerStep === 'verify' ? (
+            <>
+              <div className="field">
+                <label htmlFor="auth-code">{t('auth.verifyCode')}</label>
+                <input
+                  id="auth-code"
+                  name="code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  value={form.code}
+                  onChange={setField('code')}
+                  placeholder="123456"
+                  required
+                />
+              </div>
+              <button
+                type="button"
+                className="auth-resend-link"
+                onClick={resendCode}
+                disabled={busy}
+              >
+                {t('auth.resendCode')}
+              </button>
+              <button
+                type="button"
+                className="auth-resend-link"
+                onClick={() => {
+                  setRegisterStep('details')
+                  setError('')
+                }}
+                disabled={busy}
+              >
+                {t('auth.backToDetails')}
+              </button>
+            </>
+          ) : null}
+
+          {!isLogin && registerStep === 'details' ? (
             <>
               <div className="field-row">
                 <div className="field">
@@ -196,48 +310,80 @@ export default function AuthModal() {
               </div>
               <div className="field">
                 <label htmlFor="phone">{t('auth.phone')}</label>
-                <input
+                <PhoneField
                   id="phone"
-                  name="phone"
-                  type="tel"
                   value={form.phone}
-                  onChange={setField('phone')}
-                  placeholder="+998 91 201 71 74"
-                  autoComplete="tel"
-                  inputMode="numeric"
                   required
+                  onChange={(phone) => setForm((prev) => ({ ...prev, phone }))}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="auth-email">{t('auth.email')}</label>
+                <input
+                  id="auth-email"
+                  name="email"
+                  type="email"
+                  value={form.email}
+                  onChange={setField('email')}
+                  placeholder="siz@example.com"
+                  autoComplete="email"
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="auth-username">{t('auth.username')}</label>
+                <input
+                  id="auth-username"
+                  name="kp_login"
+                  type="text"
+                  value={form.login}
+                  onChange={setField('login')}
+                  placeholder={t('auth.usernamePlaceholder')}
+                  autoComplete="username"
+                  required
+                  minLength={3}
+                  maxLength={32}
                 />
               </div>
             </>
           ) : null}
 
-          <div className="field">
-            <label htmlFor="login">{t('auth.login')}</label>
-            <input
-              id="login"
-              name="login"
-              type="text"
-              value={form.login}
-              onChange={setField('login')}
-              placeholder={t('auth.loginPlaceholder')}
-              autoComplete="username"
-              required
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="password">{t('auth.password')}</label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              value={form.password}
-              onChange={setField('password')}
-              placeholder="••••••••"
-              autoComplete={isLogin ? 'current-password' : 'new-password'}
-              required
-              minLength={isLogin ? 4 : 8}
-            />
-          </div>
+          {isLogin ? (
+            <div className="field">
+              <label htmlFor="auth-login">{t('auth.login')}</label>
+              <input
+                id="auth-login"
+                name="kp_login"
+                type="text"
+                value={form.login}
+                onChange={setField('login')}
+                onFocus={releaseAutofill}
+                readOnly={autofillGuard}
+                placeholder={t('auth.loginPlaceholder')}
+                autoComplete="off"
+                required
+              />
+            </div>
+          ) : null}
+
+          {isLogin || registerStep === 'details' ? (
+            <div className="field">
+              <label htmlFor="auth-password">{t('auth.password')}</label>
+              <input
+                id="auth-password"
+                name="kp_password"
+                type="password"
+                value={form.password}
+                onChange={setField('password')}
+                onFocus={releaseAutofill}
+                readOnly={isLogin && autofillGuard}
+                placeholder="••••••••"
+                autoComplete={isLogin ? 'new-password' : 'new-password'}
+                required
+                minLength={isLogin ? 4 : 8}
+              />
+            </div>
+          ) : null}
 
           {error ? <p className="form-error">{error}</p> : null}
 
@@ -247,7 +393,11 @@ export default function AuthModal() {
                 <Spinner />
                 {t('ui.loading')}
               </>
-            ) : isLogin ? t('auth.loginButton') : t('auth.registerButton')}
+            ) : isLogin
+              ? t('auth.loginButton')
+              : registerStep === 'verify'
+                ? t('auth.confirmRegister')
+                : t('auth.sendCode')}
           </button>
         </form>
 

@@ -14,6 +14,7 @@ import {
   isRateLimited,
   listProjects,
   mapProject,
+  dropChatNotifications,
   pushNotification,
   sanitizeCartItems,
   setCart,
@@ -43,9 +44,13 @@ import {
   clearSessionCookie,
   error,
   hashPassword,
+  hashVerificationCode,
   verifyPassword,
   isLegacyPasswordHash,
   json,
+  normalizeEmail,
+  normalizeLoginUsername,
+  randomVerificationCode,
   nowIso,
   parseCookies,
   sessionCookie,
@@ -54,7 +59,8 @@ import {
   safeDownloadName,
   SERVICE_RATES,
 } from './utils.js'
-import { normalizeUzPhone } from './phone.js'
+import { sendRegisterCodeEmail } from './email.js'
+import { normalizePhone } from './phone.js'
 
 async function readJson(request) {
   try {
@@ -135,37 +141,154 @@ async function handleApi(request, env) {
   if (path === '/api/boot' && method === 'GET') {
     const projects = await listProjects(env)
     const workspace = await getWorkspace(env, user, projects)
-    return json({ ok: true, user, projects, ...workspace })
+    return json({
+      ok: true,
+      user,
+      projects,
+      ...workspace,
+      publicConfig: {
+        googleClientId: String(env.GOOGLE_CLIENT_ID || '').trim(),
+      },
+    })
   }
 
-  if (path === '/api/auth/register' && method === 'POST') {
+  if (path === '/api/config' && method === 'GET') {
+    return json({
+      ok: true,
+      googleClientId: String(env.GOOGLE_CLIENT_ID || '').trim(),
+    })
+  }
+
+  if (path === '/api/auth/register/start' && method === 'POST') {
     const body = await readJson(request)
     if (!body) return error(400, 'validation')
-    const cleanLogin = String(body.login || '').trim().toLowerCase()
+    const email = normalizeEmail(body.email)
+    const cleanLogin = normalizeLoginUsername(body.login)
     const firstName = String(body.firstName || '').trim()
     const lastName = String(body.lastName || '').trim()
-    const phone = normalizeUzPhone(body.phone)
+    const phone = normalizePhone(body.phone)
     const password = String(body.password || '')
-    if (cleanLogin === OWNER_LOGIN) return error(400, 'exists')
-    if (await isRateLimited(env, `register:${clientIp(request)}`, 5, 3600)) {
+    const locale = String(body.locale || 'uz').slice(0, 2)
+
+    if (cleanLogin === OWNER_LOGIN) return error(400, 'login_exists')
+    if (await isRateLimited(env, `register-ip:${clientIp(request)}`, 8, 3600)) {
       return tooManyRequests()
     }
-    if (!firstName || !lastName || !phone || !cleanLogin || password.length < 8) {
+    if (email && (await isRateLimited(env, `register-email:${email}`, 5, 3600))) {
+      return tooManyRequests()
+    }
+    if (!email) return error(400, 'invalid_email')
+    if (!cleanLogin) return error(400, 'invalid_login')
+    if (!firstName || !lastName || !phone || password.length < 8) {
       return error(400, phone ? 'validation' : 'phone')
     }
-    const exists = await env.DB.prepare('SELECT id FROM users WHERE login = ?')
+
+    const loginTaken = await env.DB.prepare('SELECT id FROM users WHERE login = ?')
       .bind(cleanLogin)
       .first()
-    if (exists) return error(409, 'exists')
+    if (loginTaken) return error(409, 'login_exists')
+
+    const emailTaken = await env.DB.prepare(
+      `SELECT id FROM users WHERE email = ? OR login = ?`,
+    )
+      .bind(email, email)
+      .first()
+    if (emailTaken) return error(409, 'email_exists')
+
+    const code = randomVerificationCode()
+    const codeHash = await hashVerificationCode(code, email)
+    const passwordHash = await hashPassword(password)
+    const pendingId = uid('rp')
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString()
+    const createdAt = nowIso()
+
+    await env.DB.prepare('DELETE FROM registration_pending WHERE email = ?').bind(email).run()
+    await env.DB.prepare(
+      `INSERT INTO registration_pending
+        (id, email, login, first_name, last_name, phone, password_hash, code_hash, attempts, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+    )
+      .bind(
+        pendingId,
+        email,
+        cleanLogin,
+        firstName,
+        lastName,
+        phone,
+        passwordHash,
+        codeHash,
+        expiresAt,
+        createdAt,
+      )
+      .run()
+
+    const sent = await sendRegisterCodeEmail(env, { to: email, code, locale })
+    if (!sent.ok) {
+      await env.DB.prepare('DELETE FROM registration_pending WHERE id = ?').bind(pendingId).run()
+      return error(sent.error === 'email_not_configured' ? 503 : 502, sent.error)
+    }
+
+    return json({ ok: true, email })
+  }
+
+  if (path === '/api/auth/register/complete' && method === 'POST') {
+    const body = await readJson(request)
+    if (!body) return error(400, 'validation')
+    const email = normalizeEmail(body.email)
+    const code = String(body.code || '').trim()
+    if (!email || !/^\d{6}$/.test(code)) return error(400, 'validation')
+    if (await isRateLimited(env, `register-verify:${email}`, 12, 900)) {
+      return tooManyRequests()
+    }
+
+    const pending = await env.DB.prepare('SELECT * FROM registration_pending WHERE email = ?')
+      .bind(email)
+      .first()
+    if (!pending) return error(400, 'code_invalid')
+    if (new Date(pending.expires_at).getTime() < Date.now()) {
+      await env.DB.prepare('DELETE FROM registration_pending WHERE id = ?').bind(pending.id).run()
+      return error(400, 'code_expired')
+    }
+    if (Number(pending.attempts) >= 6) {
+      await env.DB.prepare('DELETE FROM registration_pending WHERE id = ?').bind(pending.id).run()
+      return error(429, 'code_invalid')
+    }
+
+    const codeHash = await hashVerificationCode(code, email)
+    if (codeHash !== pending.code_hash) {
+      await env.DB.prepare(
+        'UPDATE registration_pending SET attempts = attempts + 1 WHERE id = ?',
+      )
+        .bind(pending.id)
+        .run()
+      return error(400, 'code_invalid')
+    }
+
+    const loginTaken = await env.DB.prepare('SELECT id FROM users WHERE login = ?')
+      .bind(pending.login)
+      .first()
+    if (loginTaken) {
+      await env.DB.prepare('DELETE FROM registration_pending WHERE id = ?').bind(pending.id).run()
+      return error(409, 'login_exists')
+    }
 
     const id = uid('u')
-    const passwordHash = await hashPassword(password)
     await env.DB.prepare(
-      `INSERT INTO users (id, login, first_name, last_name, phone, password_hash, provider, role, picture, google_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'local', 'user', '', NULL, ?)`,
+      `INSERT INTO users (id, login, email, first_name, last_name, phone, password_hash, provider, role, picture, google_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'local', 'user', '', NULL, ?)`,
     )
-      .bind(id, cleanLogin, firstName, lastName, phone, passwordHash, nowIso())
+      .bind(
+        id,
+        pending.login,
+        pending.email,
+        pending.first_name,
+        pending.last_name,
+        pending.phone,
+        pending.password_hash,
+        nowIso(),
+      )
       .run()
+    await env.DB.prepare('DELETE FROM registration_pending WHERE id = ?').bind(pending.id).run()
     await assignPublicId(env, id)
 
     await pushNotification(env, id, {
@@ -195,8 +318,13 @@ async function handleApi(request, env) {
       return tooManyRequests()
     }
 
-    const found = await env.DB.prepare('SELECT * FROM users WHERE login = ?')
-      .bind(cleanLogin)
+    const found = await env.DB.prepare(
+      `SELECT * FROM users
+       WHERE login = ?
+          OR (email IS NOT NULL AND email != '' AND email = ?)
+       LIMIT 1`,
+    )
+      .bind(cleanLogin, cleanLogin)
       .first()
     if (!found || found.provider === 'google') return error(401, 'invalid')
     const ok = await verifyPassword(password, found.password_hash)
@@ -253,11 +381,12 @@ async function handleApi(request, env) {
     if (!googleUser) {
       const id = `g-${profile.sub}`
       await env.DB.prepare(
-        `INSERT INTO users (id, login, first_name, last_name, phone, password_hash, provider, role, picture, google_id, created_at)
-         VALUES (?, ?, ?, ?, '', '', 'google', 'user', ?, ?, ?)`,
+        `INSERT INTO users (id, login, email, first_name, last_name, phone, password_hash, provider, role, picture, google_id, created_at)
+         VALUES (?, ?, ?, ?, ?, '', '', 'google', 'user', ?, ?, ?)`,
       )
         .bind(
           id,
+          loginKey,
           loginKey,
           profile.given_name || profile.name || '',
           profile.family_name || '',
@@ -311,20 +440,26 @@ async function handleApi(request, env) {
     const body = await readJson(request)
     let phone = null
     if (body?.phone != null) {
-      phone = normalizeUzPhone(body.phone)
+      phone = normalizePhone(body.phone)
       if (!phone) return error(400, 'phone')
     }
+    const region = body?.region != null ? String(body.region).trim().slice(0, 80) : null
+    const country = body?.country != null ? String(body.country).trim().slice(0, 80) : null
     await env.DB.prepare(
       `UPDATE users SET
         first_name = COALESCE(?, first_name),
         last_name = COALESCE(?, last_name),
-        phone = COALESCE(?, phone)
+        phone = COALESCE(?, phone),
+        region = COALESCE(?, region),
+        country = COALESCE(?, country)
        WHERE id = ?`,
     )
       .bind(
         body?.firstName != null ? String(body.firstName).trim() : null,
         body?.lastName != null ? String(body.lastName).trim() : null,
         phone,
+        region,
+        country,
         user.id,
       )
       .run()
@@ -1216,7 +1351,7 @@ async function handleApi(request, env) {
     const service = String(payload?.service || '')
     const plan = String(payload?.plan || '')
     const rate = SERVICE_RATES[service]?.[plan]
-    const orderPhone = normalizeUzPhone(payload?.phone)
+    const orderPhone = normalizePhone(payload?.phone)
     if (!payload?.name?.trim() || !orderPhone || !area || area < 1 || area > 20000 || !rate) {
       return error(400, orderPhone ? 'validation' : 'phone')
     }
@@ -1271,6 +1406,7 @@ async function handleApi(request, env) {
   if (path === '/api/notifications' && method === 'GET') {
     const denied = requireUser(user)
     if (denied) return denied
+    await dropChatNotifications(env, user.id)
     const { results } = await env.DB.prepare(
       'SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 40',
     )
@@ -1303,7 +1439,7 @@ async function handleApi(request, env) {
     const name = String(body?.name || '').trim()
     const email = String(body?.email || '').trim()
     const rawPhone = String(body?.phone || '').trim()
-    const phone = rawPhone ? normalizeUzPhone(rawPhone) : ''
+    const phone = rawPhone ? normalizePhone(rawPhone) : ''
     const message = String(body?.message || '').trim()
     if (rawPhone && !phone) return error(400, 'phone')
     if (!name || !email || !message || message.length > 4000 || !email.includes('@')) {
@@ -1324,6 +1460,185 @@ async function handleApi(request, env) {
       })
     }
     return json({ ok: true })
+  }
+
+  function mapChatMessage(m) {
+    const deleted = Boolean(m.deleted_at)
+    const attachment =
+      !deleted && m.attachment_key
+        ? {
+            key: m.attachment_key,
+            name: m.attachment_name || 'file',
+            mime: m.attachment_mime || 'application/octet-stream',
+            size: Number(m.attachment_size || 0),
+            url: `/api/chat/files?key=${encodeURIComponent(m.attachment_key)}`,
+          }
+        : null
+    return {
+      id: m.id,
+      createdAt: m.created_at,
+      editedAt: m.edited_at || null,
+      deletedAt: m.deleted_at || null,
+      deleted,
+      fromId: m.from_id,
+      fromRole: m.from_role,
+      fromName: m.from_name,
+      text: deleted ? '' : m.text,
+      attachment,
+      read: Boolean(m.read),
+    }
+  }
+
+  async function canAccessChatThread(user, threadUserId) {
+    if (!user || !threadUserId) return false
+    if (user.role === 'owner') return true
+    return user.id === threadUserId
+  }
+
+  async function authorizeChatMessage(env, user, messageId) {
+    const row = await env.DB.prepare('SELECT * FROM chat_messages WHERE id = ?')
+      .bind(messageId)
+      .first()
+    if (!row) return { error: error(404, 'not_found') }
+    if (row.from_id !== user.id) return { error: error(403, 'forbidden') }
+    if (user.role === 'owner') {
+      if (row.from_role !== 'owner') return { error: error(403, 'forbidden') }
+    } else if (row.thread_user_id !== user.id) {
+      return { error: error(403, 'forbidden') }
+    }
+    return { row }
+  }
+
+  const CHAT_REACTIONS = ['👍', '❤️', '🔥', '😂', '😮', '😢', '👏']
+
+  async function loadChatReactions(env, messageIds, userId) {
+    const grouped = new Map()
+    if (!messageIds.length) return grouped
+    try {
+      const placeholders = messageIds.map(() => '?').join(',')
+      const { results } = await env.DB.prepare(
+        `SELECT message_id, emoji, user_id, created_at FROM chat_reactions
+         WHERE message_id IN (${placeholders})`,
+      )
+        .bind(...messageIds)
+        .all()
+      const latest = new Map()
+      for (const row of results || []) {
+        const key = `${row.message_id}:${row.user_id}`
+        const prev = latest.get(key)
+        if (!prev || String(prev.created_at) <= String(row.created_at)) latest.set(key, row)
+      }
+      for (const row of latest.values()) {
+        const bucket = grouped.get(row.message_id) || new Map()
+        const item = bucket.get(row.emoji) || { emoji: row.emoji, count: 0, mine: false }
+        item.count += 1
+        if (row.user_id === userId) item.mine = true
+        bucket.set(row.emoji, item)
+        grouped.set(row.message_id, bucket)
+      }
+    } catch {
+      return new Map()
+    }
+    const lists = new Map()
+    for (const [messageId, bucket] of grouped) lists.set(messageId, [...bucket.values()])
+    return lists
+  }
+
+  const reactionMatch = path.match(/^\/api\/chat\/messages\/([^/]+)\/reactions$/)
+  if (reactionMatch && method === 'POST') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    const messageId = decodeURIComponent(reactionMatch[1])
+    const body = await readJson(request)
+    const emoji = String(body?.emoji || '')
+    if (!CHAT_REACTIONS.includes(emoji)) return error(400, 'validation')
+    const row = await env.DB.prepare('SELECT * FROM chat_messages WHERE id = ?')
+      .bind(messageId)
+      .first()
+    if (!row || row.deleted_at) return error(404, 'not_found')
+    if (!(await canAccessChatThread(user, row.thread_user_id))) return error(403, 'forbidden')
+    const current = await env.DB.prepare(
+      'SELECT emoji FROM chat_reactions WHERE message_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 1',
+    )
+      .bind(messageId, user.id)
+      .first()
+    await env.DB.prepare('DELETE FROM chat_reactions WHERE message_id = ? AND user_id = ?')
+      .bind(messageId, user.id)
+      .run()
+    if (!current || current.emoji !== emoji) {
+      await env.DB.prepare(
+        'INSERT INTO chat_reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)',
+      )
+        .bind(messageId, user.id, emoji, nowIso())
+        .run()
+    }
+    const reactions = await loadChatReactions(env, [messageId], user.id)
+    return json({ ok: true, reactions: reactions.get(messageId) || [] })
+  }
+
+  const chatMessageMatch = path.match(/^\/api\/chat\/messages\/([^/]+)$/)
+  if (chatMessageMatch && method === 'PATCH') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    const messageId = decodeURIComponent(chatMessageMatch[1])
+    const auth = await authorizeChatMessage(env, user, messageId)
+    if (auth.error) return auth.error
+    if (auth.row.deleted_at) return error(400, 'deleted')
+    const body = await readJson(request)
+    const text = String(body?.text || '').trim().slice(0, 2000)
+    if (!text) return error(400, 'validation')
+    await env.DB.prepare(
+      `UPDATE chat_messages SET text = ?, edited_at = ? WHERE id = ?`,
+    )
+      .bind(text, nowIso(), messageId)
+      .run()
+    return json({ ok: true })
+  }
+
+  if (chatMessageMatch && method === 'DELETE') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    const messageId = decodeURIComponent(chatMessageMatch[1])
+    const auth = await authorizeChatMessage(env, user, messageId)
+    if (auth.error) return auth.error
+    if (auth.row.attachment_key) {
+      try { await env.FILES.delete(auth.row.attachment_key) } catch { /* already gone */ }
+    }
+    try {
+      await env.DB.prepare('DELETE FROM chat_reactions WHERE message_id = ?').bind(messageId).run()
+    } catch { /* table missing */ }
+    await env.DB.prepare('DELETE FROM chat_messages WHERE id = ?').bind(messageId).run()
+    return json({ ok: true })
+  }
+
+  if (path === '/api/chat/files' && method === 'GET') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    const key = url.searchParams.get('key')
+    if (
+      !key
+      || key.includes('..')
+      || key.includes('\\')
+      || !key.startsWith('chat/')
+    ) {
+      return error(400, 'validation')
+    }
+    const threadUserId = key.split('/')[1]
+    if (!(await canAccessChatThread(user, threadUserId))) return error(403, 'forbidden')
+    const owned = await env.DB.prepare(
+      'SELECT id FROM chat_messages WHERE attachment_key = ? LIMIT 1',
+    )
+      .bind(key)
+      .first()
+    if (!owned) return error(404, 'not_found')
+    const obj = await env.FILES.get(key)
+    if (!obj) return error(404, 'not_found')
+    const headers = new Headers()
+    obj.writeHttpMetadata(headers)
+    if (obj.size) headers.set('content-length', String(obj.size))
+    headers.set('x-content-type-options', 'nosniff')
+    headers.set('cache-control', 'private, max-age=3600')
+    return new Response(obj.body, { headers })
   }
 
   // ---- Chat ----
@@ -1369,22 +1684,19 @@ async function handleApi(request, env) {
     }
 
     const { results } = await env.DB.prepare(
-      `SELECT * FROM chat_messages WHERE thread_user_id = ?
+      `SELECT * FROM chat_messages WHERE thread_user_id = ? AND deleted_at IS NULL
        ORDER BY created_at ASC LIMIT 200`,
     )
       .bind(threadUserId)
       .all()
 
+    const rows = results || []
+    const reactions = await loadChatReactions(env, rows.map((row) => row.id), user.id)
     return json({
       ok: true,
-      messages: (results || []).map((m) => ({
-        id: m.id,
-        createdAt: m.created_at,
-        fromId: m.from_id,
-        fromRole: m.from_role,
-        fromName: m.from_name,
-        text: m.text,
-        read: Boolean(m.read),
+      messages: rows.map((row) => ({
+        ...mapChatMessage(row),
+        reactions: reactions.get(row.id) || [],
       })),
     })
   }
@@ -1392,14 +1704,37 @@ async function handleApi(request, env) {
   if (path === '/api/chat' && method === 'POST') {
     const denied = requireUser(user)
     if (denied) return denied
-    const body = await readJson(request)
-    const text = String(body?.text || '').trim().slice(0, 2000)
-    if (!text) return error(400, 'validation')
+
+    const contentType = request.headers.get('content-type') || ''
+    let text = ''
+    let threadUserId = ''
+    let uploadFile = null
+
+    if (contentType.includes('multipart/form-data')) {
+      const form = await request.formData()
+      text = String(form.get('text') || '').trim().slice(0, 2000)
+      threadUserId = String(form.get('targetUserId') || '').trim()
+      const rawFile = form.get('file')
+      if (rawFile && typeof rawFile !== 'string' && rawFile.size > 0) uploadFile = rawFile
+    } else {
+      const body = await readJson(request)
+      if (!body) return error(400, 'validation')
+      text = String(body?.text || '').trim().slice(0, 2000)
+      threadUserId = String(body?.targetUserId || '').trim()
+    }
 
     const isOwner = user.role === 'owner'
-    const threadUserId = isOwner ? body?.targetUserId : user.id
+    if (!isOwner) threadUserId = user.id
     if (!threadUserId) return error(400, 'validation')
     if (isOwner && threadUserId === user.id) return error(400, 'validation')
+    if (!text && !uploadFile) return error(400, 'validation')
+
+    const CHAT_FILE_MAX = 50 * 1024 * 1024
+    if (uploadFile && uploadFile.size > CHAT_FILE_MAX) return error(400, 'file_too_large')
+
+    if (await isRateLimited(env, `chat-send:${user.id}`, 40, 900)) {
+      return tooManyRequests()
+    }
 
     const owner = await env.DB.prepare(
       `SELECT * FROM users WHERE login = ? OR role = 'owner' LIMIT 1`,
@@ -1409,10 +1744,27 @@ async function handleApi(request, env) {
     if (!owner) return error(500, 'owner')
 
     const id = uid('c')
+    let attachmentKey = ''
+    let attachmentName = ''
+    let attachmentMime = ''
+    let attachmentSize = 0
+
+    if (uploadFile) {
+      const safeName = safeDownloadName(uploadFile.name || 'file')
+      attachmentKey = `chat/${threadUserId}/${id}-${safeName}`
+      attachmentName = uploadFile.name || safeName
+      attachmentMime = uploadFile.type || 'application/octet-stream'
+      attachmentSize = uploadFile.size || 0
+      await env.FILES.put(attachmentKey, uploadFile.stream(), {
+        httpMetadata: { contentType: attachmentMime },
+      })
+    }
+
     await env.DB.prepare(
       `INSERT INTO chat_messages
-        (id, thread_user_id, from_id, from_role, from_name, text, read, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
+        (id, thread_user_id, from_id, from_role, from_name, text, read,
+         attachment_key, attachment_name, attachment_mime, attachment_size, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
     )
       .bind(
         id,
@@ -1421,15 +1773,13 @@ async function handleApi(request, env) {
         isOwner ? 'owner' : 'user',
         `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.login,
         text,
+        attachmentKey || null,
+        attachmentName || null,
+        attachmentMime || null,
+        attachmentSize || null,
         nowIso(),
       )
       .run()
-
-    const recipientId = isOwner ? threadUserId : owner.id
-    await pushNotification(env, recipientId, {
-      title: isOwner ? 'Owner xabari' : 'Yangi chat',
-      body: text.slice(0, 80),
-    })
 
     return json({ ok: true })
   }

@@ -104,7 +104,7 @@ export default function Navbar() {
             <CartIcon />
             {cartCount > 0 ? <span className="nav-cart-count">{cartCount}</span> : null}
           </NavLink>
-          <AccountMenu overHero={overHomeHero} />
+          <AccountMenu />
         </div>
       </div>
     </header>

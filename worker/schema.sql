@@ -3,6 +3,9 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   login TEXT UNIQUE NOT NULL,
+  email TEXT,
+  region TEXT,
+  country TEXT,
   first_name TEXT,
   last_name TEXT,
   phone TEXT,
@@ -11,6 +14,22 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL DEFAULT 'user',
   picture TEXT,
   google_id TEXT UNIQUE,
+  created_at TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email);
+
+CREATE TABLE IF NOT EXISTS registration_pending (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  login TEXT NOT NULL UNIQUE,
+  first_name TEXT NOT NULL,
+  last_name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
 
@@ -138,6 +157,12 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   from_name TEXT,
   text TEXT NOT NULL,
   read INTEGER NOT NULL DEFAULT 0,
+  edited_at TEXT,
+  deleted_at TEXT,
+  attachment_key TEXT,
+  attachment_name TEXT,
+  attachment_mime TEXT,
+  attachment_size INTEGER,
   created_at TEXT NOT NULL
 );
 
@@ -145,6 +170,13 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
 CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
 CREATE INDEX IF NOT EXISTS idx_chat_thread ON chat_messages(thread_user_id);
+CREATE TABLE IF NOT EXISTS chat_reactions (
+  message_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  emoji TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (message_id, user_id, emoji)
+);
 CREATE TABLE IF NOT EXISTS file_uploads (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL,

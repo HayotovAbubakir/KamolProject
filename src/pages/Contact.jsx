@@ -4,7 +4,7 @@ import Reveal from '../components/Reveal'
 import { InstagramLink, MAPS_EMBED_URL, MAPS_URL, TelegramLink } from '../components/Footer'
 import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
-import { formatUzPhone } from '../lib/phone'
+import PhoneField from '../components/PhoneField'
 
 export default function Contact() {
   const { locale, submitContact, t, isOwner } = useApp()
@@ -14,7 +14,7 @@ export default function Contact() {
   const [success, setSuccess] = useState(false)
 
   const setField = (key) => (event) => {
-    const value = key === 'phone' ? formatUzPhone(event.target.value) : event.target.value
+    const value = event.target.value
     setForm((prev) => ({ ...prev, [key]: value }))
   }
 
@@ -79,14 +79,10 @@ export default function Contact() {
               </div>
               <div className="field">
                 <label htmlFor="contact-phone">{copy.phone}</label>
-                <input
+                <PhoneField
                   id="contact-phone"
-                  name="phone"
-                  type="tel"
-                  inputMode="numeric"
                   value={form.phone}
-                  onChange={setField('phone')}
-                  placeholder="+998 91 201 71 74"
+                  onChange={(phone) => setForm((prev) => ({ ...prev, phone }))}
                 />
               </div>
               <div className="field">

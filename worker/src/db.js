@@ -51,7 +51,69 @@ export async function ensureSchema(env) {
   ).run()
   await ensureOwner(env)
   await ensurePublicIds(env)
+  await ensureEmailAuth(env)
+  await ensureChatMessageMeta(env)
+  await ensureChatReactions(env)
   schemaReady = true
+}
+
+async function ensureChatMessageMeta(env) {
+  const columns = [
+    'edited_at TEXT',
+    'deleted_at TEXT',
+    'attachment_key TEXT',
+    'attachment_name TEXT',
+    'attachment_mime TEXT',
+    'attachment_size INTEGER',
+  ]
+  for (const spec of columns) {
+    try {
+      await env.DB.prepare(`ALTER TABLE chat_messages ADD COLUMN ${spec}`).run()
+    } catch {
+      /* exists */
+    }
+  }
+}
+
+async function ensureChatReactions(env) {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS chat_reactions (
+      message_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      emoji TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (message_id, user_id, emoji)
+    )`,
+  ).run()
+}
+
+async function ensureEmailAuth(env) {
+  const userColumns = ['email TEXT', 'region TEXT', 'country TEXT']
+  for (const spec of userColumns) {
+    try {
+      await env.DB.prepare(`ALTER TABLE users ADD COLUMN ${spec}`).run()
+    } catch {
+      /* exists */
+    }
+  }
+  await env.DB.prepare(
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email)',
+  ).run()
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS registration_pending (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      login TEXT NOT NULL UNIQUE,
+      first_name TEXT NOT NULL,
+      last_name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+  ).run()
 }
 
 const PUBLIC_ID_START = 100000
@@ -360,6 +422,15 @@ export async function destroySession(env, request) {
   }
 }
 
+export async function dropChatNotifications(env, userId) {
+  if (!userId) return
+  await env.DB.prepare(
+    `DELETE FROM notifications WHERE user_id = ? AND title IN ('Owner xabari', 'Yangi chat')`,
+  )
+    .bind(userId)
+    .run()
+}
+
 export async function pushNotification(env, userId, { title, body }) {
   await env.DB.prepare(
     `INSERT INTO notifications (id, user_id, title, body, read, created_at)
@@ -542,6 +613,7 @@ export async function getWorkspace(env, user, catalog = []) {
     }
   }
 
+  await dropChatNotifications(env, user.id)
   const byId = Object.fromEntries(catalog.map((project) => [project.id, project]))
   const isOwner = user.role === 'owner' || user.login === OWNER_LOGIN
 

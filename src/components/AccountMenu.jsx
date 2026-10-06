@@ -26,7 +26,7 @@ function MenuIcon({ type }) {
   )
 }
 
-export default function AccountMenu({ overHero = false }) {
+export default function AccountMenu() {
   const {
     locale,
     setLocale,
@@ -48,14 +48,12 @@ export default function AccountMenu({ overHero = false }) {
 
   useEffect(() => {
     if (!open) return undefined
-
     const closeOutside = (event) => {
       if (!rootRef.current?.contains(event.target)) setOpen(false)
     }
     const closeOnEscape = (event) => {
       if (event.key === 'Escape') setOpen(false)
     }
-
     document.addEventListener('pointerdown', closeOutside)
     window.addEventListener('keydown', closeOnEscape)
     return () => {
@@ -68,33 +66,49 @@ export default function AccountMenu({ overHero = false }) {
     ? `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.login
     : t('account.guest')
 
+  const face = (
+    <>
+      <span className="account-avatar">
+        {user?.picture ? (
+          <img src={user.picture} alt="" referrerPolicy="no-referrer" />
+        ) : (
+          userInitials
+        )}
+      </span>
+      <span className="account-trigger-label">
+        {isAuthenticated ? displayName.split(' ')[0] : t('nav.signIn')}
+      </span>
+    </>
+  )
+
   return (
     <div className="account-menu-root" ref={rootRef}>
       <button
         type="button"
         className={`account-trigger ${open ? 'is-open' : ''}`}
-        onClick={() => setOpen((value) => !value)}
-        aria-label={t('nav.account')}
-        aria-expanded={open}
+        aria-label={isAuthenticated ? t('nav.account') : t('nav.signIn')}
+        aria-expanded={isAuthenticated ? open : undefined}
+        onClick={() => {
+          if (!isAuthenticated) {
+            openAuth('login')
+            return
+          }
+          setOpen((value) => !value)
+        }}
       >
-        <span className="account-avatar">
-          {user?.picture ? (
-            <img src={user.picture} alt="" referrerPolicy="no-referrer" />
-          ) : (
-            userInitials
-          )}
-        </span>
-        <span className="account-trigger-label">
-          {isAuthenticated ? displayName.split(' ')[0] : t('nav.signIn')}
-        </span>
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-          <path d="m3 4.5 3 3 3-3" stroke="currentColor" strokeWidth="1.4" />
-        </svg>
+        <span className="account-trigger-main">{face}</span>
+        {isAuthenticated ? (
+          <span className="account-trigger-chevron" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+              <path d="m3 4.5 3 3 3-3" stroke="currentColor" strokeWidth="1.4" />
+            </svg>
+          </span>
+        ) : null}
       </button>
 
       {open ? (
-        <div className={`account-popover ${overHero ? 'from-hero' : ''}`}>
-          <div className="account-head">
+        <div className="account-popover">
+          <Link to="/profile" className="account-head" onClick={() => setOpen(false)}>
             <span className="account-avatar large">
               {user?.picture ? (
                 <img src={user.picture} alt="" referrerPolicy="no-referrer" />
@@ -103,27 +117,13 @@ export default function AccountMenu({ overHero = false }) {
               )}
             </span>
             <div>
-              <strong>{isAuthenticated ? displayName : t('account.greeting')}</strong>
+              <strong>{displayName}</strong>
               <small>
-                {isAuthenticated
-                  ? `${user.publicId ? `ID #${user.publicId} · ` : ''}${user.login}`
-                  : t('account.demo')}
+                {user.publicId ? `ID #${user.publicId} · ` : ''}
+                {user.login}
               </small>
             </div>
-          </div>
-
-          {!isAuthenticated ? (
-            <button
-              type="button"
-              className="account-login"
-              onClick={() => {
-                setOpen(false)
-                openAuth('login')
-              }}
-            >
-              {t('account.login')}
-            </button>
-          ) : null}
+          </Link>
 
           <div className="account-links">
             {isOwner ? (
@@ -193,18 +193,16 @@ export default function AccountMenu({ overHero = false }) {
             </div>
           </div>
 
-          {isAuthenticated ? (
-            <button
-              type="button"
-              className="account-signout"
-              onClick={() => {
-                logout()
-                setOpen(false)
-              }}
-            >
-              {t('account.signOut')}
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className="account-signout"
+            onClick={() => {
+              logout()
+              setOpen(false)
+            }}
+          >
+            {t('account.signOut')}
+          </button>
         </div>
       ) : null}
     </div>

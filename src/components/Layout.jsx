@@ -4,6 +4,7 @@ import Navbar from './Navbar'
 import MobileDock from './MobileDock'
 import Footer from './Footer'
 import AuthModal from './AuthModal'
+import ProfileCompleteModal from './ProfileCompleteModal'
 import ToastHost from './ToastHost'
 import BackToTop from './BackToTop'
 import AppLoader from './AppLoader'
@@ -70,6 +71,7 @@ export default function Layout() {
       {ready && pending > 0 ? <AppLoader overlay label={t('ui.working')} /> : null}
       <BackToTop />
       <AuthModal />
+      <ProfileCompleteModal />
       <FilePreviewModal />
       <ToastHost />
     </div>

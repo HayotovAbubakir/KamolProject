@@ -15,6 +15,16 @@ const UZ_MOBILE_PREFIXES = new Set([
   '99',
 ])
 
+export function normalizePhone(input) {
+  const digits = String(input || '').replace(/\D/g, '')
+  if (!digits) return null
+  if (digits.startsWith('998') || digits.length <= 9) {
+    return normalizeUzPhone(digits.startsWith('998') ? `+${digits}` : digits)
+  }
+  if (digits.length < 8 || digits.length > 15) return null
+  return `+${digits}`
+}
+
 export function normalizeUzPhone(input) {
   let digits = String(input || '').replace(/\D/g, '')
   if (digits.startsWith('00')) digits = digits.slice(2)

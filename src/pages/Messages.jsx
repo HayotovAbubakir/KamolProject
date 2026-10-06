@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import Reveal from '../components/Reveal'
+import ChatThread from '../components/ChatThread'
+import ChatCompose from '../components/ChatCompose'
 import { useApp } from '../context/useApp'
 
 export default function Messages() {
@@ -12,10 +14,11 @@ export default function Messages() {
     user,
     getThread,
     sendChat,
+    editChatMessage,
+    deleteChatMessage,
+    reactChatMessage,
     openChatThread,
   } = useApp()
-  const [draft, setDraft] = useState('')
-  const threadRef = useRef(null)
 
   useEffect(() => {
     if (user?.id && !isOwner) openChatThread(user.id)
@@ -28,11 +31,7 @@ export default function Messages() {
   }, [user?.id, isOwner, openChatThread])
 
   const thread = user?.id && !isOwner ? getThread(user.id) : []
-
-  useEffect(() => {
-    const el = threadRef.current
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-  }, [thread.length, thread[thread.length - 1]?.id])
+  const [reply, setReply] = useState(null)
 
   if (!isAuthenticated) {
     return (
@@ -50,15 +49,8 @@ export default function Messages() {
 
   if (isOwner) return <Navigate to="/owner?tab=chat" replace />
 
-  const onSend = (event) => {
-    event.preventDefault()
-    if (!draft.trim()) return
-    sendChat(draft)
-    setDraft('')
-  }
-
   return (
-    <div className="container page-hero">
+    <div className="container page-hero chat-page">
       <Reveal>
         <h1>{t('chat.title')}</h1>
       </Reveal>
@@ -68,32 +60,26 @@ export default function Messages() {
           <strong>{t('chat.withOwner')}</strong>
           <small>owner</small>
         </div>
-        <div className="chat-thread" ref={threadRef}>
-          {!thread.length ? (
-            <p className="chat-empty">{t('chat.empty')}</p>
-          ) : (
-            thread.map((message) => (
-              <div
-                key={message.id}
-                className={`chat-bubble ${message.fromRole === 'user' ? 'is-mine' : ''}`}
-              >
-                <p>{message.text}</p>
-                <small>{new Date(message.createdAt).toLocaleString()}</small>
-              </div>
-            ))
-          )}
-        </div>
-        <form className="chat-compose" onSubmit={onSend}>
-          <input
-            type="text"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={t('chat.placeholder')}
-          />
-          <button type="submit" className="btn btn-primary">
-            {t('owner.send')}
-          </button>
-        </form>
+        <ChatThread
+          messages={thread}
+          mineRole="user"
+          emptyLabel={t('chat.empty')}
+          onEdit={(id, text) => editChatMessage(id, text, user.id)}
+          onDelete={(id) => deleteChatMessage(id, user.id)}
+          onReact={(id, emoji) => reactChatMessage(id, emoji, user.id)}
+          onReply={setReply}
+        />
+        <ChatCompose
+          placeholder={t('chat.placeholder')}
+          t={t}
+          reply={reply}
+          onCancelReply={() => setReply(null)}
+          onSend={async (payload) => {
+            const result = await sendChat({ ...payload, reply }, user.id)
+            if (result?.ok) setReply(null)
+            return result
+          }}
+        />
       </div>
     </div>
   )

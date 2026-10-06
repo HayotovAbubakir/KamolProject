@@ -29,6 +29,31 @@ export function error(status, errorCode, extra = {}) {
   return json({ ok: false, error: errorCode, ...extra }, status)
 }
 
+export function normalizeEmail(input) {
+  const email = String(input || '').trim().toLowerCase()
+  if (!email || email.length > 254 || !email.includes('@')) return ''
+  const [local, domain] = email.split('@')
+  if (!local || !domain || !domain.includes('.')) return ''
+  if (/\s/.test(email)) return ''
+  return email
+}
+
+export function normalizeLoginUsername(input) {
+  const login = String(input || '').trim().toLowerCase()
+  if (!login || login.includes('@')) return ''
+  if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(login)) return ''
+  return login
+}
+
+export function randomVerificationCode() {
+  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000
+  return String(n).padStart(6, '0')
+}
+
+export async function hashVerificationCode(code, email) {
+  return sha256Hex(`kamol-verify:${email}:${String(code).trim()}`)
+}
+
 export const SERVICE_RATES = {
   interior: { basic: 5, optimal: 8, premium: 10 },
   exterior: { basic: 5, optimal: 8, premium: 10 },
@@ -162,13 +187,17 @@ export function clearSessionCookie(secure = true) {
 
 export function safeUser(row) {
   if (!row) return null
+  const email = row.email || (String(row.login || '').includes('@') ? row.login : '')
   return {
     id: row.id,
     publicId: row.public_id ? Number(row.public_id) : null,
     login: row.login,
+    email,
     firstName: row.first_name || '',
     lastName: row.last_name || '',
     phone: row.phone || '',
+    region: row.region || '',
+    country: row.country || '',
     provider: row.provider || 'local',
     picture: row.picture || '',
     role: row.login === OWNER_LOGIN || row.role === 'owner' ? 'owner' : 'user',

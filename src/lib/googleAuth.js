@@ -2,12 +2,14 @@ const GIS_SRC = 'https://accounts.google.com/gsi/client'
 
 let scriptPromise = null
 
-function getClientId() {
+function getClientId(override) {
+  const fromOverride = String(override || '').trim()
+  if (fromOverride) return fromOverride
   return (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim()
 }
 
-export function hasGoogleClientId() {
-  return Boolean(getClientId())
+export function hasGoogleClientId(override) {
+  return Boolean(getClientId(override))
 }
 
 function loadGisScript() {
@@ -39,8 +41,8 @@ function loadGisScript() {
  * Opens the real Google account chooser, then returns profile info.
  * Requires VITE_GOOGLE_CLIENT_ID in .env
  */
-export async function signInWithGoogleAccount() {
-  const clientId = getClientId()
+export async function signInWithGoogleAccount(clientIdOverride) {
+  const clientId = getClientId(clientIdOverride)
   if (!clientId) {
     return { ok: false, error: 'missing_client_id' }
   }

@@ -70,10 +70,12 @@ export default function MobileDock() {
 
   const accountLinks = isAuthenticated
     ? [
-        { to: '/purchases', label: 'account.purchases' },
+        { to: '/profile', label: 'account.profile' },
         { to: '/saved', label: 'account.saved' },
+        { to: '/purchases', label: 'account.purchases' },
         { to: isOwner ? '/owner?tab=chat' : '/messages', label: 'account.messages', badge: unreadChatCount },
         { to: '/notifications', label: 'account.notifications', badge: unreadCount },
+        { to: '/settings', label: 'account.settings' },
       ]
     : []
 

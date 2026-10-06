@@ -33,8 +33,10 @@ async function request(path, options = {}) {
 
 export const api = {
   boot: () => request('/api/boot'),
+  config: () => request('/api/config'),
   me: () => request('/api/auth/me'),
-  register: (body) => request('/api/auth/register', { method: 'POST', body }),
+  registerStart: (body) => request('/api/auth/register/start', { method: 'POST', body }),
+  registerComplete: (body) => request('/api/auth/register/complete', { method: 'POST', body }),
   login: (body) => request('/api/auth/login', { method: 'POST', body }),
   loginGoogle: (accessToken) =>
     request('/api/auth/google', { method: 'POST', body: { accessToken } }),
@@ -77,7 +79,26 @@ export const api = {
   contact: (body) => request('/api/contact', { method: 'POST', body }),
 
   getChat: (userId) => request(`/api/chat/${encodeURIComponent(userId)}`),
-  sendChat: (body) => request('/api/chat', { method: 'POST', body }),
+  sendChat: (body, file) => {
+    if (file) {
+      const form = new FormData()
+      if (body?.text) form.append('text', body.text)
+      if (body?.targetUserId) form.append('targetUserId', body.targetUserId)
+      form.append('file', file)
+      const signal = AbortSignal.timeout ? AbortSignal.timeout(120000) : undefined
+      return request('/api/chat', { method: 'POST', body: form, signal })
+    }
+    return request('/api/chat', { method: 'POST', body })
+  },
+  editChatMessage: (messageId, body) =>
+    request(`/api/chat/messages/${encodeURIComponent(messageId)}`, { method: 'PATCH', body }),
+  deleteChatMessage: (messageId) =>
+    request(`/api/chat/messages/${encodeURIComponent(messageId)}`, { method: 'DELETE' }),
+  reactChatMessage: (messageId, emoji) =>
+    request(`/api/chat/messages/${encodeURIComponent(messageId)}/reactions`, {
+      method: 'POST',
+      body: { emoji },
+    }),
   chatUnread: () => request('/api/chat/unread-count'),
 
   adminUsers: () => request('/api/admin/users'),

@@ -23,6 +23,19 @@ const PATHS = [
   },
 ]
 
+function manifestoLines(text, togetherFrom = Infinity) {
+  return text.split('\n').map((line, index) =>
+    index === 0 ? (
+      line
+    ) : (
+      <span key={index} className={index >= togetherFrom ? 'manifesto-together' : undefined}>
+        <br />
+        {line}
+      </span>
+    ),
+  )
+}
+
 export default function Home() {
   const { projects, locale, t, theme, isOwner } = useApp()
   const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
@@ -69,8 +82,8 @@ export default function Home() {
             <div className="manifesto-grid">
               <span className="manifesto-index">{t('home.approach')}</span>
               <h2>
-                {t('home.manifestoA')}
-                <em>{t('home.manifestoB')}</em>
+                {manifestoLines(t('home.manifestoA'))}
+                <em>{manifestoLines(t('home.manifestoB'), 1)}</em>
               </h2>
               <p>{t('home.manifestoCopy')}</p>
             </div>

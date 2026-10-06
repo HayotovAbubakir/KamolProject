@@ -8,7 +8,7 @@ import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
 import { filterProjectsBySearch } from '../lib/projectSearch'
 import { HOUSE_STYLES, styleLabel } from '../lib/styles'
-import { formatUzPhone } from '../lib/phone'
+import PhoneField from '../components/PhoneField'
 
 const uiCopy = {
   uz: {
@@ -680,13 +680,10 @@ export default function Projects() {
                 </div>
                 <label className="field">
                   <span>{copy.phone}</span>
-                  <input
-                    type="tel"
-                    inputMode="numeric"
-                    placeholder="+998 91 201 71 74"
+                  <PhoneField
                     value={orderPhone}
-                    onChange={(event) => setOrderPhone(formatUzPhone(event.target.value))}
                     required
+                    onChange={setOrderPhone}
                   />
                 </label>
                 <label className="field">

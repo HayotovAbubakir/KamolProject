@@ -4,7 +4,8 @@ import { AppContext } from './app-context'
 import { api, fileDownloadUrl, filePreviewUrl } from '../lib/api'
 import { uploadProjectFile } from '../lib/upload'
 import { kindFromFileName, previewType, projectAttachments } from '../lib/projectFiles'
-import { formatUzPhone, normalizeUzPhone } from '../lib/phone'
+import { normalizePhone } from '../lib/phone'
+import { decodeReply, encodeReply } from '../lib/chatReply'
 
 const OWNER_LOGIN = 'owner'
 const PROJECTS_CACHE_KEY = 'kamol-projects'
@@ -57,6 +58,11 @@ function withRole(user) {
   }
 }
 
+function userNeedsPhone(user) {
+  if (!user) return false
+  return !normalizePhone(user.phone || '')
+}
+
 export function AppProvider({ children }) {
   const cachedProjects = readCachedProjects()
   const [ready, setReady] = useState(false)
@@ -78,6 +84,10 @@ export function AppProvider({ children }) {
   const [notifications, setNotifications] = useState([])
   const [toast, setToast] = useState(null)
   const [weakPassword, setWeakPassword] = useState(false)
+  const [phonePromptOpen, setPhonePromptOpen] = useState(false)
+  const [googleClientId, setGoogleClientId] = useState(() =>
+    String(import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim(),
+  )
   const [locale, setLocale] = useState(() => {
     try {
       return localStorage.getItem('kamol-locale') || 'uz'
@@ -231,6 +241,9 @@ export function AppProvider({ children }) {
         const list = data.projects || []
         setProjects(list)
         writeCachedProjects(list)
+        if (data.publicConfig?.googleClientId) {
+          setGoogleClientId(String(data.publicConfig.googleClientId).trim())
+        }
         if (Array.isArray(data.savedIds) || data.cartItems) {
           setUser(withRole(data.user))
           applyWorkspace(data)
@@ -244,8 +257,22 @@ export function AppProvider({ children }) {
         if (alive) {
           showToast('Cloud API ulanmadi. Wrangler/deploy tekshiring.', 'error')
         }
-      } finally {
-        if (alive) setReady(true)
+      }
+      if (alive) {
+        const knownClientId =
+          String(import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim() ||
+          String(data?.publicConfig?.googleClientId || '').trim()
+        if (!knownClientId) {
+          try {
+            const cfg = await api.config()
+            if (alive && cfg?.googleClientId) {
+              setGoogleClientId(String(cfg.googleClientId).trim())
+            }
+          } catch {
+            /* worker may not have /api/config yet */
+          }
+        }
+        setReady(true)
       }
     })()
     return () => {
@@ -258,6 +285,12 @@ export function AppProvider({ children }) {
     const timer = window.setTimeout(() => setToast(null), 3200)
     return () => window.clearTimeout(timer)
   }, [toast])
+
+  useEffect(() => {
+    if (!ready) return
+    if (userNeedsPhone(user)) setPhonePromptOpen(true)
+    else setPhonePromptOpen(false)
+  }, [ready, user])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -311,12 +344,31 @@ export function AppProvider({ children }) {
     }
   }, [])
 
-  const register = useCallback(async ({ firstName, lastName, phone, login, password }) => {
-    const cleanPhone = normalizeUzPhone(phone)
+  const startRegister = useCallback(async ({ firstName, lastName, phone, email, login, password }) => {
+    const cleanPhone = normalizePhone(phone)
     if (!cleanPhone) return { ok: false, error: 'phone' }
     return runBusy(async () => {
       try {
-        const data = await api.register({ firstName, lastName, phone: formatUzPhone(cleanPhone), login, password })
+        await api.registerStart({
+          firstName,
+          lastName,
+          phone: cleanPhone,
+          email,
+          login,
+          password,
+          locale,
+        })
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: err.code || 'validation' }
+      }
+    })
+  }, [locale, runBusy])
+
+  const completeRegister = useCallback(async ({ email, code }) => {
+    return runBusy(async () => {
+      try {
+        const data = await api.registerComplete({ email, code })
         await hydrateUserData(data.user)
         closeAuth()
         showToast(translate(locale, 'toast.registered'))
@@ -353,7 +405,7 @@ export function AppProvider({ children }) {
     return runBusy(async () => {
       try {
         const { signInWithGoogleAccount } = await import('../lib/googleAuth')
-        const result = await signInWithGoogleAccount()
+        const result = await signInWithGoogleAccount(googleClientId)
         if (!result.ok) return result
         if (!result.accessToken) return { ok: false, error: 'google' }
         const data = await api.loginGoogle(result.accessToken)
@@ -365,7 +417,7 @@ export function AppProvider({ children }) {
         return { ok: false, error: err.code || 'google' }
       }
     })
-  }, [closeAuth, hydrateUserData, locale, runBusy, showToast])
+  }, [closeAuth, googleClientId, hydrateUserData, locale, runBusy, showToast])
 
   const logout = useCallback(async () => {
     try {
@@ -396,9 +448,9 @@ export function AppProvider({ children }) {
     if (!user) return { ok: false }
     const next = { ...patch }
     if (patch.phone != null) {
-      const cleanPhone = normalizeUzPhone(patch.phone)
+      const cleanPhone = normalizePhone(patch.phone)
       if (!cleanPhone) return { ok: false, error: 'phone' }
-      next.phone = formatUzPhone(cleanPhone)
+      next.phone = cleanPhone
     }
     return runBusy(async () => {
       try {
@@ -541,10 +593,10 @@ export function AppProvider({ children }) {
 
   const submitContact = useCallback(async (payload) => {
     const rawPhone = String(payload.phone || '').trim()
-    const phone = rawPhone ? normalizeUzPhone(rawPhone) : ''
+    const phone = rawPhone ? normalizePhone(rawPhone) : ''
     if (rawPhone && !phone) return { ok: false, error: 'phone' }
     try {
-      await api.contact({ ...payload, phone: phone ? formatUzPhone(phone) : '' })
+      await api.contact({ ...payload, phone: phone || '' })
       if (user) await refreshNotifications()
       showToast(translate(locale, 'toast.messageSent'))
       return { ok: true }
@@ -555,7 +607,7 @@ export function AppProvider({ children }) {
 
   const submitOrder = useCallback(async (payload) => {
     const area = Number(payload.area)
-    const phone = normalizeUzPhone(payload.phone)
+    const phone = normalizePhone(payload.phone)
     if (!payload.name?.trim() || !phone || !area || area < 1) {
       return { ok: false, error: phone ? 'validation' : 'phone' }
     }
@@ -564,7 +616,7 @@ export function AppProvider({ children }) {
       return { ok: false, error: 'auth' }
     }
     try {
-      const data = await api.submitServiceOrder({ ...payload, phone: formatUzPhone(phone) })
+      const data = await api.submitServiceOrder({ ...payload, phone })
       setCartItems(data.items || [])
       await refreshNotifications()
       return { ok: true }
@@ -813,7 +865,12 @@ export function AppProvider({ children }) {
     if (!userId || !user) return []
     try {
       const data = await api.getChat(userId)
-      const messages = data.messages || []
+      const messages = (data.messages || []).map((message) => {
+        if (message.reply || !message.text) return message
+        const decoded = decodeReply(message.text)
+        if (!decoded.reply) return message
+        return { ...message, text: decoded.text, reply: decoded.reply }
+      })
       setChatThreads((prev) => ({ ...prev, [userId]: messages }))
       setChatTick((n) => n + 1)
       await refreshChatUnread()
@@ -823,13 +880,19 @@ export function AppProvider({ children }) {
     }
   }, [refreshChatUnread, user])
 
-  const sendChat = useCallback(async (text, targetUserId) => {
-    const body = (text || '').trim()
-    if (!body || !user) return { ok: false, error: 'validation' }
+  const sendChat = useCallback(async (payload, targetUserId) => {
+    const text = typeof payload === 'string' ? payload.trim() : String(payload?.text || '').trim()
+    const file = typeof payload === 'object' && payload?.file ? payload.file : null
+    const reply = typeof payload === 'object' ? payload.reply : null
+    const packed = encodeReply(text, reply)
+    if ((!packed && !file) || !user) return { ok: false, error: 'validation' }
     const threadUserId = isOwner ? targetUserId : user.id
     if (!threadUserId) return { ok: false, error: 'validation' }
     try {
-      await api.sendChat({ text: body, targetUserId: isOwner ? targetUserId : undefined })
+      await api.sendChat(
+        { text: packed, targetUserId: isOwner ? targetUserId : undefined },
+        file,
+      )
       await openChatThread(threadUserId)
       if (user) await refreshNotifications()
       return { ok: true }
@@ -837,6 +900,41 @@ export function AppProvider({ children }) {
       return { ok: false, error: err.code || 'validation' }
     }
   }, [isOwner, openChatThread, refreshNotifications, user])
+
+  const editChatMessage = useCallback(async (messageId, text, threadUserId) => {
+    const body = (text || '').trim()
+    if (!body || !threadUserId) return { ok: false, error: 'validation' }
+    try {
+      await api.editChatMessage(messageId, { text: body })
+      await openChatThread(threadUserId)
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: err.code || 'validation' }
+    }
+  }, [openChatThread])
+
+  const deleteChatMessage = useCallback(async (messageId, threadUserId) => {
+    if (!threadUserId) return { ok: false, error: 'validation' }
+    try {
+      await api.deleteChatMessage(messageId)
+      await openChatThread(threadUserId)
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: err.code || 'validation' }
+    }
+  }, [openChatThread])
+
+  const reactChatMessage = useCallback(async (messageId, emoji, threadUserId) => {
+    if (!messageId || !emoji || !threadUserId) return { ok: false, error: 'validation' }
+    try {
+      await api.reactChatMessage(messageId, emoji)
+      await openChatThread(threadUserId)
+      return { ok: true }
+    } catch (err) {
+      showToast(translate(locale, 'chat.reactFailed'), 'error')
+      return { ok: false, error: err.code || 'validation' }
+    }
+  }, [locale, openChatThread, showToast])
 
   const grantProjectToUser = useCallback(async (userId, projectId) => {
     if (!isOwner) return { ok: false, error: 'forbidden' }
@@ -887,13 +985,17 @@ export function AppProvider({ children }) {
     isAuthenticated: Boolean(user),
     isOwner,
     userInitials: initialsFrom(user),
-    register,
+    startRegister,
+    completeRegister,
     login,
     loginWithGoogle,
     logout,
     updateProfile,
     changePassword,
     weakPassword,
+    phonePromptOpen,
+    googleClientId,
+    googleEnabled: Boolean(googleClientId),
     cartItems,
     cartCount: cartItems.reduce((sum, item) => sum + item.quantity, 0),
     cartTotal: cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0),
@@ -909,8 +1011,12 @@ export function AppProvider({ children }) {
     setCartItems,
     savedIds,
     toggleSaved,
-    notifications,
-    unreadCount: notifications.filter((item) => !item.read).length,
+    notifications: notifications.filter(
+      (item) => item.title !== 'Owner xabari' && item.title !== 'Yangi chat',
+    ),
+    unreadCount: notifications.filter(
+      (item) => !item.read && item.title !== 'Owner xabari' && item.title !== 'Yangi chat',
+    ).length,
     markNotificationsRead,
     submitContact,
     submitOrder,
@@ -927,6 +1033,9 @@ export function AppProvider({ children }) {
     revokeProjectFromUser,
     getThread,
     sendChat,
+    editChatMessage,
+    deleteChatMessage,
+    reactChatMessage,
     openChatThread,
     unreadChatCount,
     ownerStats,
@@ -947,13 +1056,16 @@ export function AppProvider({ children }) {
     closeAuth,
     user,
     isOwner,
-    register,
+    startRegister,
+    completeRegister,
     login,
     loginWithGoogle,
     logout,
     updateProfile,
     changePassword,
     weakPassword,
+    phonePromptOpen,
+    googleClientId,
     cartItems,
     addToCart,
     updateQuantity,
@@ -983,6 +1095,9 @@ export function AppProvider({ children }) {
     revokeProjectFromUser,
     getThread,
     sendChat,
+    editChatMessage,
+    deleteChatMessage,
+    reactChatMessage,
     openChatThread,
     unreadChatCount,
     ownerStats,

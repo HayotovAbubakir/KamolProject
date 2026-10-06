@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import Spinner from '../components/Spinner'
@@ -6,6 +6,8 @@ import { useApp } from '../context/useApp'
 import ProjectFields from '../components/ProjectFields'
 import ModalPortal from '../components/ModalPortal'
 import OwnerUsers from '../components/OwnerUsers'
+import ChatThread from '../components/ChatThread'
+import ChatCompose from '../components/ChatCompose'
 
 const OWNER_TABS = ['overview', 'users', 'projects', 'chat']
 
@@ -69,6 +71,9 @@ export default function Owner() {
     revokeProjectFromUser,
     getThread,
     sendChat,
+    editChatMessage,
+    deleteChatMessage,
+    reactChatMessage,
     openChatThread,
     ownerStats,
     unreadChatCount,
@@ -88,7 +93,6 @@ export default function Owner() {
     if (id === 'overview') setSearchParams({})
     else setSearchParams({ tab: id })
   }
-  const threadRef = useRef(null)
   const [deletingId, setDeletingId] = useState('')
   const [form, setForm] = useState({
     name: '',
@@ -119,7 +123,6 @@ export default function Owner() {
   useEffect(() => {
     if (chatUserParam) setActiveUserId(chatUserParam)
   }, [chatUserParam])
-  const [draft, setDraft] = useState('')
   const [pendingDelete, setPendingDelete] = useState(null)
   const [deleteWait, setDeleteWait] = useState(5)
   const users = listUsers()
@@ -128,10 +131,12 @@ export default function Owner() {
       ? activeUserId
       : users[0]?.id || ''
   const thread = resolvedUserId ? getThread(resolvedUserId) : []
+  const [chatReply, setChatReply] = useState(null)
   const activeUser = users.find((item) => item.id === resolvedUserId)
 
   useEffect(() => {
     if (resolvedUserId) openChatThread(resolvedUserId)
+    setChatReply(null)
   }, [resolvedUserId, openChatThread])
 
   useEffect(() => {
@@ -141,12 +146,6 @@ export default function Owner() {
     }, 8000)
     return () => window.clearInterval(timer)
   }, [tab, resolvedUserId, openChatThread])
-
-  useEffect(() => {
-    if (tab !== 'chat') return
-    const el = threadRef.current
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-  }, [tab, thread.length, thread[thread.length - 1]?.id])
 
   useEffect(() => {
     if (!pendingDelete) return undefined
@@ -303,13 +302,6 @@ export default function Owner() {
       if (removed) URL.revokeObjectURL(removed)
       return next
     })
-  }
-
-  const onSend = (event) => {
-    event.preventDefault()
-    if (!resolvedUserId || !draft.trim()) return
-    sendChat(draft, resolvedUserId)
-    setDraft('')
   }
 
   return (
@@ -634,34 +626,28 @@ export default function Owner() {
               {activeUser ? <small>{activeUser.login}</small> : null}
             </div>
 
-            <div className="chat-thread" ref={threadRef}>
-              {!thread.length ? (
-                <p className="chat-empty">{t('owner.chatEmpty')}</p>
-              ) : (
-                thread.map((message) => (
-                  <div
-                    key={message.id}
-                    className={`chat-bubble ${message.fromRole === 'owner' ? 'is-mine' : ''}`}
-                  >
-                    <p>{message.text}</p>
-                    <small>{new Date(message.createdAt).toLocaleString()}</small>
-                  </div>
-                ))
-              )}
-            </div>
+            <ChatThread
+              messages={thread}
+              mineRole="owner"
+              emptyLabel={t('owner.chatEmpty')}
+              onEdit={(id, text) => editChatMessage(id, text, resolvedUserId)}
+              onDelete={(id) => deleteChatMessage(id, resolvedUserId)}
+              onReact={(id, emoji) => reactChatMessage(id, emoji, resolvedUserId)}
+              onReply={setChatReply}
+            />
 
-            <form className="chat-compose" onSubmit={onSend}>
-              <input
-                type="text"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder={t('owner.chatPlaceholder')}
-                disabled={!resolvedUserId}
-              />
-              <button type="submit" className="btn btn-primary" disabled={!resolvedUserId}>
-                {t('owner.send')}
-              </button>
-            </form>
+            <ChatCompose
+              placeholder={t('owner.chatPlaceholder')}
+              disabled={!resolvedUserId}
+              t={t}
+              reply={chatReply}
+              onCancelReply={() => setChatReply(null)}
+              onSend={async (payload) => {
+                const result = await sendChat({ ...payload, reply: chatReply }, resolvedUserId)
+                if (result?.ok) setChatReply(null)
+                return result
+              }}
+            />
           </div>
         </div>
       ) : null}

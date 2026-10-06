@@ -6,6 +6,7 @@
 2. Add **D1**: create database `kamol-db`, binding name `DB`
 3. Add **R2**: create bucket `kamol-files`, binding name `FILES`
 4. Add variable / secret: `OWNER_PASSWORD` (owner login password)
+5. Email codes (registration): `npx wrangler secret put RESEND_API_KEY` and set `MAIL_FROM` in `[vars]` after verifying a domain in Resend
 
 Copy the D1 **database_id** into [`wrangler.toml`](wrangler.toml) (`database_id = "..."`).
 

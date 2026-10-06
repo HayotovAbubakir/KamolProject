@@ -94,11 +94,8 @@ export default function Settings() {
     openAuth,
     user,
     logout,
-    unreadCount,
-    unreadChatCount,
   } = useApp()
 
-  const chatTo = isOwner ? '/owner?tab=chat' : '/messages'
   const displayName = isAuthenticated
     ? `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.login
     : ''
@@ -124,6 +121,12 @@ export default function Settings() {
                 <span>{t('auth.login')}</span>
                 <strong>{user.login}</strong>
               </div>
+              {user.email ? (
+                <div>
+                  <span>{t('settings.email')}</span>
+                  <strong>{user.email}</strong>
+                </div>
+              ) : null}
               <div>
                 <span>{t('settings.name')}</span>
                 <strong>{displayName}</strong>
@@ -189,42 +192,9 @@ export default function Settings() {
 
       {isAuthenticated ? (
         <Reveal>
-          <h2 className="settings-heading">{t('settings.sectionMore')}</h2>
-          <div className="account-form-card settings-card">
-            {isOwner ? (
-              <Link className="settings-link" to="/owner">
-                <span>{t('account.owner')}</span>
-                <small>{t('settings.ownerHint')}</small>
-              </Link>
-            ) : null}
-            <Link className="settings-link" to={chatTo}>
-              <span>{t('account.messages')}</span>
-              <small>
-                {unreadChatCount
-                  ? t('settings.unreadChat').replace('{n}', String(unreadChatCount))
-                  : t('settings.chatHint')}
-              </small>
-            </Link>
-            <Link className="settings-link" to="/notifications">
-              <span>{t('account.notifications')}</span>
-              <small>
-                {unreadCount
-                  ? t('settings.unreadNotif').replace('{n}', String(unreadCount))
-                  : t('settings.notifHint')}
-              </small>
-            </Link>
-            <Link className="settings-link" to="/purchases">
-              <span>{t('account.purchases')}</span>
-              <small>{t('settings.purchasesHint')}</small>
-            </Link>
-            <Link className="settings-link" to="/saved">
-              <span>{t('account.saved')}</span>
-              <small>{t('settings.savedHint')}</small>
-            </Link>
-            <button type="button" className="btn btn-secondary settings-signout" onClick={logout}>
-              {t('account.signOut')}
-            </button>
-          </div>
+          <button type="button" className="btn btn-secondary settings-signout" onClick={logout}>
+            {t('account.signOut')}
+          </button>
         </Reveal>
       ) : (
         <Reveal>

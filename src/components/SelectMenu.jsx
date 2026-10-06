@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { placeMenu } from '../lib/menuPlacement'
 
 export default function SelectMenu({
   value,
@@ -10,6 +11,7 @@ export default function SelectMenu({
   'aria-label': ariaLabel,
 }) {
   const [open, setOpen] = useState(false)
+  const [opensUp, setOpensUp] = useState(false)
   const rootRef = useRef(null)
   const panelRef = useRef(null)
   const listId = useId()
@@ -19,6 +21,7 @@ export default function SelectMenu({
   useEffect(() => {
     if (!open) return undefined
 
+    setOpensUp(placeMenu(rootRef.current))
     const onPointer = (event) => {
       if (!rootRef.current?.contains(event.target)) setOpen(false)
     }
@@ -37,7 +40,7 @@ export default function SelectMenu({
 
   return (
     <div
-      className={`select-menu ${open ? 'is-open' : ''} ${disabled ? 'is-disabled' : ''} ${className}`.trim()}
+      className={`select-menu ${open ? 'is-open' : ''} ${opensUp ? 'is-up' : ''} ${disabled ? 'is-disabled' : ''} ${className}`.trim()}
       ref={rootRef}
     >
       <button
