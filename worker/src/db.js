@@ -96,6 +96,25 @@ async function ensureEmailAuth(env) {
       /* exists */
     }
   }
+  try {
+    await env.DB.prepare('ALTER TABLE users ADD COLUMN email_verified INTEGER DEFAULT 0').run()
+    await env.DB.prepare(
+      `UPDATE users SET email_verified = 1 WHERE provider IS NULL OR provider != 'google'`,
+    ).run()
+  } catch {
+    /* exists */
+  }
+  for (const spec of [
+    'verify_code_hash TEXT',
+    'verify_code_expires TEXT',
+    'verify_code_attempts INTEGER DEFAULT 0',
+  ]) {
+    try {
+      await env.DB.prepare(`ALTER TABLE users ADD COLUMN ${spec}`).run()
+    } catch {
+      /* exists */
+    }
+  }
   await env.DB.prepare(
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email)',
   ).run()

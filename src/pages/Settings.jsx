@@ -148,7 +148,7 @@ export default function Settings() {
         </Reveal>
       ) : null}
 
-      {isAuthenticated && user.provider !== 'google' ? (
+      {isAuthenticated && user.hasPassword ? (
         <Reveal>
           <h2 className="settings-heading">{t('settings.sectionSecurity')}</h2>
           <PasswordForm />

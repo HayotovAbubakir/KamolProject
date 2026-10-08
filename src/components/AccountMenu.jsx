@@ -87,27 +87,20 @@ export default function AccountMenu() {
         type="button"
         className={`account-trigger ${open ? 'is-open' : ''}`}
         aria-label={isAuthenticated ? t('nav.account') : t('nav.signIn')}
-        aria-expanded={isAuthenticated ? open : undefined}
-        onClick={() => {
-          if (!isAuthenticated) {
-            openAuth('login')
-            return
-          }
-          setOpen((value) => !value)
-        }}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
       >
         <span className="account-trigger-main">{face}</span>
-        {isAuthenticated ? (
-          <span className="account-trigger-chevron" aria-hidden="true">
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-              <path d="m3 4.5 3 3 3-3" stroke="currentColor" strokeWidth="1.4" />
-            </svg>
-          </span>
-        ) : null}
+        <span className="account-trigger-chevron" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+            <path d="m3 4.5 3 3 3-3" stroke="currentColor" strokeWidth="1.4" />
+          </svg>
+        </span>
       </button>
 
       {open ? (
         <div className="account-popover">
+          {isAuthenticated ? (
           <Link to="/profile" className="account-head" onClick={() => setOpen(false)}>
             <span className="account-avatar large">
               {user?.picture ? (
@@ -124,7 +117,20 @@ export default function AccountMenu() {
               </small>
             </div>
           </Link>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary btn-block account-guest-signin"
+              onClick={() => {
+                setOpen(false)
+                openAuth('login')
+              }}
+            >
+              {t('nav.signIn')}
+            </button>
+          )}
 
+          {isAuthenticated ? (
           <div className="account-links">
             {isOwner ? (
               <Link to="/owner" onClick={() => setOpen(false)}>
@@ -160,6 +166,7 @@ export default function AccountMenu() {
               {t('account.settings')}
             </Link>
           </div>
+          ) : null}
 
           <div className="account-setting">
             <div>
@@ -193,6 +200,7 @@ export default function AccountMenu() {
             </div>
           </div>
 
+          {isAuthenticated ? (
           <button
             type="button"
             className="account-signout"
@@ -203,6 +211,7 @@ export default function AccountMenu() {
           >
             {t('account.signOut')}
           </button>
+          ) : null}
         </div>
       ) : null}
     </div>

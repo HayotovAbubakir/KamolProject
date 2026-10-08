@@ -38,8 +38,14 @@ export const api = {
   registerStart: (body) => request('/api/auth/register/start', { method: 'POST', body }),
   registerComplete: (body) => request('/api/auth/register/complete', { method: 'POST', body }),
   login: (body) => request('/api/auth/login', { method: 'POST', body }),
-  loginGoogle: (accessToken) =>
-    request('/api/auth/google', { method: 'POST', body: { accessToken } }),
+  loginGoogle: (accessToken, locale) =>
+    request('/api/auth/google', { method: 'POST', body: { accessToken, locale } }),
+  sendEmailCode: (locale, force = false) =>
+    request('/api/auth/email/send', { method: 'POST', body: { locale, force } }),
+  verifyEmailCode: (code) =>
+    request('/api/auth/email/verify', { method: 'POST', body: { code } }),
+  setPassword: (password) =>
+    request('/api/auth/password', { method: 'POST', body: { password } }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   updateProfile: (body) => request('/api/users/me', { method: 'PATCH', body }),
   changePassword: (body) => request('/api/users/me/password', { method: 'POST', body }),

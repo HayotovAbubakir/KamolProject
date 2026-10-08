@@ -20,6 +20,7 @@ import {
   setCart,
   userOwnsPurchase,
 } from './db.js'
+import { handleTelegramWebhook, notifyProjectOrder } from './telegram.js'
 import { stripeForm, verifyStripeWebhook } from './stripe.js'
 import { createLemonCheckout, verifyLemonWebhook } from './lemonsqueezy.js'
 import {
@@ -68,6 +69,36 @@ async function readJson(request) {
   } catch {
     return null
   }
+}
+
+async function issueEmailCode(env, userRow, locale, { force = false } = {}) {
+  const email = normalizeEmail(userRow.email || userRow.login)
+  if (!email) return { ok: false, error: 'invalid_email' }
+  if (!force && userRow.verify_code_expires && userRow.verify_code_hash) {
+    const left = new Date(userRow.verify_code_expires).getTime() - Date.now()
+    if (left > 8 * 60 * 1000) return { ok: true, skipped: true }
+  }
+  const code = randomVerificationCode()
+  const codeHash = await hashVerificationCode(code, email)
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString()
+  await env.DB.prepare(
+    `UPDATE users
+     SET verify_code_hash = ?, verify_code_expires = ?, verify_code_attempts = 0
+     WHERE id = ?`,
+  )
+    .bind(codeHash, expiresAt, userRow.id)
+    .run()
+  const sent = await sendRegisterCodeEmail(env, { to: email, code, locale, kind: 'google' })
+  if (!sent.ok) {
+    await env.DB.prepare(
+      `UPDATE users
+       SET verify_code_hash = NULL, verify_code_expires = NULL, verify_code_attempts = 0
+       WHERE id = ?`,
+    )
+      .bind(userRow.id)
+      .run()
+  }
+  return sent
 }
 
 const DEFAULT_OWNER_PASSWORD = 'owner123'
@@ -132,6 +163,10 @@ async function handleApi(request, env) {
   const path = url.pathname.replace(/\/+$/, '') || '/'
   const method = request.method.toUpperCase()
   const user = await getSessionUser(env, request)
+
+  if (path === '/api/telegram' && method === 'POST') {
+    return handleTelegramWebhook(request, env)
+  }
 
   // ---- Auth ----
   if (path === '/api/auth/me' && method === 'GET') {
@@ -274,8 +309,8 @@ async function handleApi(request, env) {
 
     const id = uid('u')
     await env.DB.prepare(
-      `INSERT INTO users (id, login, email, first_name, last_name, phone, password_hash, provider, role, picture, google_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'local', 'user', '', NULL, ?)`,
+      `INSERT INTO users (id, login, email, first_name, last_name, phone, password_hash, provider, role, picture, google_id, email_verified, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'local', 'user', '', NULL, 1, ?)`,
     )
       .bind(
         id,
@@ -326,7 +361,7 @@ async function handleApi(request, env) {
     )
       .bind(cleanLogin, cleanLogin)
       .first()
-    if (!found || found.provider === 'google') return error(401, 'invalid')
+    if (!found || !String(found.password_hash || '').trim()) return error(401, 'invalid')
     const ok = await verifyPassword(password, found.password_hash)
     if (!ok) return error(401, 'invalid')
     const weakPassword = password === DEFAULT_OWNER_PASSWORD
@@ -381,8 +416,8 @@ async function handleApi(request, env) {
     if (!googleUser) {
       const id = `g-${profile.sub}`
       await env.DB.prepare(
-        `INSERT INTO users (id, login, email, first_name, last_name, phone, password_hash, provider, role, picture, google_id, created_at)
-         VALUES (?, ?, ?, ?, ?, '', '', 'google', 'user', ?, ?, ?)`,
+        `INSERT INTO users (id, login, email, first_name, last_name, phone, password_hash, provider, role, picture, google_id, email_verified, created_at)
+         VALUES (?, ?, ?, ?, ?, '', '', 'google', 'user', ?, ?, 0, ?)`,
       )
         .bind(
           id,
@@ -422,11 +457,77 @@ async function handleApi(request, env) {
     }
 
     const session = await createSession(env, googleUser.id)
+    const needsPassword = !String(googleUser.password_hash || '').trim()
+    const needsEmailCode = Number(googleUser.email_verified) !== 1
+    let emailSent = true
+    let emailError = null
+    if (needsEmailCode && !needsPassword) {
+      const sent = await issueEmailCode(env, googleUser, String(body?.locale || 'uz'), { force: true })
+      emailSent = Boolean(sent.ok)
+      emailError = sent.ok ? null : sent.error || 'email_send_failed'
+    }
     return json(
-      { ok: true, user: (await import('./utils.js')).safeUser(googleUser) },
+      {
+        ok: true,
+        user: (await import('./utils.js')).safeUser(googleUser),
+        needsPassword,
+        needsEmailCode,
+        emailSent,
+        emailError,
+      },
       200,
       { 'Set-Cookie': sessionCookie(session.token, SESSION_DAYS * 86400, secure) },
     )
+  }
+
+  if (path === '/api/auth/email/send' && method === 'POST') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    if (user.provider !== 'google' || user.emailVerified) return json({ ok: true, skipped: true })
+    const body = await readJson(request)
+    const row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first()
+    if (!row) return error(401, 'auth')
+    if (await isRateLimited(env, `email-code:${user.id}`, 5, 900)) return tooManyRequests()
+    const sent = await issueEmailCode(env, row, String(body?.locale || 'uz'), {
+      force: Boolean(body?.force),
+    })
+    if (!sent.ok) return error(sent.error === 'email_not_configured' ? 503 : 502, sent.error)
+    return json({ ok: true, skipped: Boolean(sent.skipped) })
+  }
+
+  if (path === '/api/auth/email/verify' && method === 'POST') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    if (user.provider !== 'google' || user.emailVerified) {
+      return json({ ok: true, user })
+    }
+    const body = await readJson(request)
+    const code = String(body?.code || '').trim()
+    if (!/^\d{6}$/.test(code)) return error(400, 'validation')
+    if (await isRateLimited(env, `email-verify:${user.id}`, 12, 900)) return tooManyRequests()
+    const row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first()
+    if (!row?.verify_code_hash || !row.verify_code_expires) return error(400, 'code_invalid')
+    if (new Date(row.verify_code_expires).getTime() < Date.now()) return error(400, 'code_expired')
+    if (Number(row.verify_code_attempts) >= 6) return error(429, 'code_invalid')
+    const email = normalizeEmail(row.email || row.login)
+    const codeHash = await hashVerificationCode(code, email)
+    if (codeHash !== row.verify_code_hash) {
+      await env.DB.prepare(
+        'UPDATE users SET verify_code_attempts = COALESCE(verify_code_attempts, 0) + 1 WHERE id = ?',
+      )
+        .bind(user.id)
+        .run()
+      return error(400, 'code_invalid')
+    }
+    await env.DB.prepare(
+      `UPDATE users
+       SET email_verified = 1, verify_code_hash = NULL, verify_code_expires = NULL, verify_code_attempts = 0
+       WHERE id = ?`,
+    )
+      .bind(user.id)
+      .run()
+    const fresh = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first()
+    return json({ ok: true, user: (await import('./utils.js')).safeUser(fresh) })
   }
 
   if (path === '/api/auth/logout' && method === 'POST') {
@@ -467,6 +568,26 @@ async function handleApi(request, env) {
     return json({ ok: true, user: (await import('./utils.js')).safeUser(fresh) })
   }
 
+  if (path === '/api/auth/password' && method === 'POST') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    if (await isRateLimited(env, `password:${user.id}`, 10, 900)) return tooManyRequests()
+    const body = await readJson(request)
+    const password = String(body?.password || '')
+    if (password.length < 8 || password.length > 200) return error(400, 'password_short')
+    if (password === DEFAULT_OWNER_PASSWORD) return error(400, 'password_weak')
+    const row = await env.DB.prepare('SELECT password_hash FROM users WHERE id = ?')
+      .bind(user.id)
+      .first()
+    if (!row) return error(401, 'auth')
+    if (String(row.password_hash || '').trim()) return error(400, 'validation')
+    await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+      .bind(await hashPassword(password), user.id)
+      .run()
+    const fresh = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first()
+    return json({ ok: true, user: (await import('./utils.js')).safeUser(fresh) })
+  }
+
   if (path === '/api/users/me/password' && method === 'POST') {
     const denied = requireUser(user)
     if (denied) return denied
@@ -480,7 +601,7 @@ async function handleApi(request, env) {
     const row = await env.DB.prepare('SELECT provider, password_hash FROM users WHERE id = ?')
       .bind(user.id)
       .first()
-    if (!row || row.provider === 'google') return error(400, 'google_account')
+    if (!row || !String(row.password_hash || '').trim()) return error(400, 'google_account')
     if (!(await verifyPassword(currentPassword, row.password_hash))) {
       return error(401, 'invalid_password')
     }
@@ -1388,6 +1509,15 @@ async function handleApi(request, env) {
       title: 'Loyiha buyurtmasi',
       body: `${cartItem.name} savatga qo‘shildi.`,
     })
+    await notifyProjectOrder(env, {
+      orderId,
+      name: String(payload.name || '').trim(),
+      phone: orderPhone,
+      service: String(payload.serviceLabel || service),
+      plan: String(payload.planLabel || plan),
+      area,
+      brief: payload.brief || '',
+    })
     return json({ ok: true, items: nextCart })
   }
 
@@ -1436,9 +1566,12 @@ async function handleApi(request, env) {
   // ---- Contact ----
   if (path === '/api/contact' && method === 'POST') {
     const body = await readJson(request)
-    const name = String(body?.name || '').trim()
-    const email = String(body?.email || '').trim()
-    const rawPhone = String(body?.phone || '').trim()
+    const accountName = user
+      ? `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.login || ''
+      : ''
+    const name = accountName || String(body?.name || '').trim()
+    const email = String(user?.email || body?.email || '').trim()
+    const rawPhone = String(user?.phone || body?.phone || '').trim()
     const phone = rawPhone ? normalizePhone(rawPhone) : ''
     const message = String(body?.message || '').trim()
     if (rawPhone && !phone) return error(400, 'phone')

@@ -5,7 +5,7 @@ import ModalPortal from './ModalPortal'
 import PhoneField from './PhoneField'
 
 export default function ProfileCompleteModal() {
-  const { phonePromptOpen, user, updateProfile, t } = useApp()
+  const { phonePromptOpen, user, updateProfile, t, logout } = useApp()
   const [form, setForm] = useState({ firstName: '', lastName: '', phone: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -104,6 +104,11 @@ export default function ProfileCompleteModal() {
               )}
             </button>
           </form>
+          <p className="auth-switch">
+            <button type="button" onClick={() => logout()} disabled={busy}>
+              {t('auth.leaveAccount')}
+            </button>
+          </p>
         </div>
       </div>
     </ModalPortal>

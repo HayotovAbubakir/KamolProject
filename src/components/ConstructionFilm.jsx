@@ -1,20 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../context/useApp'
-
-const STAGES = [
-  { id: 'empty', className: 'villa-stage-empty' },
-  { id: 'foundation', className: 'villa-stage-foundation' },
-  { id: 'first-floor', className: 'villa-stage-first-floor' },
-  { id: 'frame', className: 'villa-stage-frame' },
-  { id: 'shell', className: 'villa-stage-shell' },
-  { id: 'complete', className: 'villa-stage-complete' },
-]
+import { FILM_STAGES, filmStageSrc } from '../lib/filmStages'
 
 const PHASE_HOLD_MS = 4500
 const HOLD_AFTER_CLICK_MS = 10000
 
 export default function ConstructionFilm() {
-  const { t } = useApp()
+  const { t, theme } = useApp()
   const [activePhase, setActivePhase] = useState(0)
   const activeRef = useRef(0)
   const holdUntil = useRef(0)
@@ -30,7 +22,7 @@ export default function ConstructionFilm() {
   ]
 
   const goToPhase = (index, { hold = false } = {}) => {
-    const next = Math.max(0, Math.min(STAGES.length - 1, index))
+    const next = Math.max(0, Math.min(FILM_STAGES.length - 1, index))
     if (next === activeRef.current) return
     if (hold) holdUntil.current = performance.now() + HOLD_AFTER_CLICK_MS
     activeRef.current = next
@@ -42,7 +34,7 @@ export default function ConstructionFilm() {
       autoTimer.current = window.setTimeout(() => {
         if (performance.now() >= holdUntil.current) {
           const current = activeRef.current
-          goToPhase(current >= STAGES.length - 1 ? 0 : current + 1)
+          goToPhase(current >= FILM_STAGES.length - 1 ? 0 : current + 1)
         }
         tick()
       }, PHASE_HOLD_MS)
@@ -58,10 +50,11 @@ export default function ConstructionFilm() {
       <div className="real-villa-build" aria-hidden="true">
         <div className="villa-ambient" />
         <div className="villa-night-glow" />
-        {STAGES.map((stage, index) => (
+        {FILM_STAGES.map((stage, index) => (
           <div
             key={stage.id}
             className={`villa-stage ${stage.className} ${index === activePhase ? 'is-active' : ''}`}
+            style={{ backgroundImage: `url("${filmStageSrc(stage, theme)}")` }}
           />
         ))}
       </div>
@@ -92,7 +85,7 @@ export default function ConstructionFilm() {
       </div>
 
       <div className="construction-progress" aria-hidden="true">
-        <span style={{ width: `${((activePhase + 1) / STAGES.length) * 100}%` }} />
+        <span style={{ width: `${((activePhase + 1) / FILM_STAGES.length) * 100}%` }} />
       </div>
     </div>
   )

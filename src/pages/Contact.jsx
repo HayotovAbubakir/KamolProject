@@ -7,11 +7,14 @@ import { getPageContent } from '../i18n/translations'
 import PhoneField from '../components/PhoneField'
 
 export default function Contact() {
-  const { locale, submitContact, t, isOwner } = useApp()
+  const { locale, submitContact, t, isOwner, user } = useApp()
   const copy = getPageContent(locale, 'contact')
   const [form, setForm] = useState({ name: '', email: '', phone: '', message: '' })
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
+  const accountName = user
+    ? `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.login
+    : ''
 
   const setField = (key) => (event) => {
     const value = event.target.value
@@ -22,7 +25,16 @@ export default function Contact() {
 
   const onSubmit = async (e) => {
     e.preventDefault()
-    const result = await submitContact(form)
+    const result = await submitContact(
+      user
+        ? {
+            name: accountName,
+            email: user.email || '',
+            phone: user.phone || '',
+            message: form.message,
+          }
+        : form,
+    )
     if (!result.ok) {
       setSuccess(false)
       if (result.error === 'phone') setError(t('auth.errorPhone'))
@@ -53,38 +65,42 @@ export default function Contact() {
             </p>
 
             <form className="contact-form" onSubmit={onSubmit}>
-              <div className="field">
-                <label htmlFor="contact-name">{copy.name}</label>
-                <input
-                  id="contact-name"
-                  name="name"
-                  type="text"
-                  value={form.name}
-                  onChange={setField('name')}
-                  placeholder={copy.namePlaceholder}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="contact-email">{copy.email}</label>
-                <input
-                  id="contact-email"
-                  name="email"
-                  type="email"
-                  value={form.email}
-                  onChange={setField('email')}
-                  placeholder="kamolprojectuz@gmail.com"
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="contact-phone">{copy.phone}</label>
-                <PhoneField
-                  id="contact-phone"
-                  value={form.phone}
-                  onChange={(phone) => setForm((prev) => ({ ...prev, phone }))}
-                />
-              </div>
+              {user ? null : (
+                <>
+                  <div className="field">
+                    <label htmlFor="contact-name">{copy.name}</label>
+                    <input
+                      id="contact-name"
+                      name="name"
+                      type="text"
+                      value={form.name}
+                      onChange={setField('name')}
+                      placeholder={copy.namePlaceholder}
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="contact-email">{copy.email}</label>
+                    <input
+                      id="contact-email"
+                      name="email"
+                      type="email"
+                      value={form.email}
+                      onChange={setField('email')}
+                      placeholder="kamolprojectuz@gmail.com"
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="contact-phone">{copy.phone}</label>
+                    <PhoneField
+                      id="contact-phone"
+                      value={form.phone}
+                      onChange={(phone) => setForm((prev) => ({ ...prev, phone }))}
+                    />
+                  </div>
+                </>
+              )}
               <div className="field">
                 <label htmlFor="contact-message">{copy.message}</label>
                 <textarea

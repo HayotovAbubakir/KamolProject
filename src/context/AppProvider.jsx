@@ -6,6 +6,7 @@ import { uploadProjectFile } from '../lib/upload'
 import { kindFromFileName, previewType, projectAttachments } from '../lib/projectFiles'
 import { normalizePhone } from '../lib/phone'
 import { decodeReply, encodeReply } from '../lib/chatReply'
+import { preloadFilmStages } from '../lib/filmStages'
 
 const OWNER_LOGIN = 'owner'
 const PROJECTS_CACHE_KEY = 'kamol-projects'
@@ -58,9 +59,16 @@ function withRole(user) {
   }
 }
 
-function userNeedsPhone(user) {
-  if (!user) return false
-  return !normalizePhone(user.phone || '')
+function userNeedsEmailCode(user) {
+  if (!user || user.role === 'owner') return false
+  return user.provider === 'google' && (!user.hasPassword || !user.emailVerified)
+}
+
+function userNeedsProfile(user) {
+  if (!user || user.role === 'owner') return false
+  const firstName = String(user.firstName || '').trim()
+  const lastName = String(user.lastName || '').trim()
+  return !firstName || !lastName || !normalizePhone(user.phone || '')
 }
 
 export function AppProvider({ children }) {
@@ -85,6 +93,7 @@ export function AppProvider({ children }) {
   const [toast, setToast] = useState(null)
   const [weakPassword, setWeakPassword] = useState(false)
   const [phonePromptOpen, setPhonePromptOpen] = useState(false)
+  const [emailPromptOpen, setEmailPromptOpen] = useState(false)
   const [googleClientId, setGoogleClientId] = useState(() =>
     String(import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim(),
   )
@@ -227,6 +236,14 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     let alive = true
+    const path = window.location.pathname.replace(/\/+$/, '') || '/'
+    let storedTheme = 'light'
+    try {
+      storedTheme = localStorage.getItem('kamol-theme') === 'dark' ? 'dark' : 'light'
+    } catch {
+      storedTheme = 'light'
+    }
+    const imagesReady = path === '/' ? preloadFilmStages(storedTheme) : Promise.resolve()
     ;(async () => {
       try {
         let data
@@ -272,7 +289,8 @@ export function AppProvider({ children }) {
             /* worker may not have /api/config yet */
           }
         }
-        setReady(true)
+        await imagesReady
+        if (alive) setReady(true)
       }
     })()
     return () => {
@@ -288,8 +306,9 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     if (!ready) return
-    if (userNeedsPhone(user)) setPhonePromptOpen(true)
-    else setPhonePromptOpen(false)
+    const needsCode = userNeedsEmailCode(user)
+    setEmailPromptOpen(needsCode)
+    setPhonePromptOpen(!needsCode && userNeedsProfile(user))
   }, [ready, user])
 
   useEffect(() => {
@@ -408,10 +427,20 @@ export function AppProvider({ children }) {
         const result = await signInWithGoogleAccount(googleClientId)
         if (!result.ok) return result
         if (!result.accessToken) return { ok: false, error: 'google' }
-        const data = await api.loginGoogle(result.accessToken)
+        const data = await api.loginGoogle(result.accessToken, locale)
         await hydrateUserData(data.user)
         closeAuth()
-        showToast(translate(locale, 'toast.googleIn'))
+        if (data.needsPassword) {
+          /* parol oynasi o‘zi ochiladi */
+        } else if (data.needsEmailCode && data.emailSent === false) {
+          const key =
+            data.emailError === 'email_not_configured'
+              ? 'auth.errorEmailNotConfigured'
+              : 'auth.errorEmailSend'
+          showToast(translate(locale, key), 'error')
+        } else {
+          showToast(translate(locale, data.needsEmailCode ? 'auth.codeSent' : 'toast.googleIn'))
+        }
         return { ok: true }
       } catch (err) {
         return { ok: false, error: err.code || 'google' }
@@ -992,8 +1021,28 @@ export function AppProvider({ children }) {
     logout,
     updateProfile,
     changePassword,
+    setAccountPassword: async (password) => {
+      try {
+        const data = await api.setPassword(password)
+        if (data.user) setUser(withRole(data.user))
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: err.code || 'validation' }
+      }
+    },
     weakPassword,
     phonePromptOpen,
+    emailPromptOpen,
+    sendEmailCode: (force = false) => api.sendEmailCode(locale, force),
+    verifyEmailCode: async (code) => {
+      try {
+        const data = await api.verifyEmailCode(code)
+        if (data.user) setUser(withRole(data.user))
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: err.code || 'code_invalid' }
+      }
+    },
     googleClientId,
     googleEnabled: Boolean(googleClientId),
     cartItems,
@@ -1065,6 +1114,7 @@ export function AppProvider({ children }) {
     changePassword,
     weakPassword,
     phonePromptOpen,
+    emailPromptOpen,
     googleClientId,
     cartItems,
     addToCart,

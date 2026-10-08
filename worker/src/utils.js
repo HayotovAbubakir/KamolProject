@@ -199,6 +199,11 @@ export function safeUser(row) {
     region: row.region || '',
     country: row.country || '',
     provider: row.provider || 'local',
+    hasPassword: Boolean(String(row.password_hash || '').trim()),
+    emailVerified:
+      row.email_verified == null
+        ? (row.provider || 'local') !== 'google'
+        : Number(row.email_verified) === 1,
     picture: row.picture || '',
     role: row.login === OWNER_LOGIN || row.role === 'owner' ? 'owner' : 'user',
   }
