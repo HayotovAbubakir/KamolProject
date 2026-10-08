@@ -15,7 +15,7 @@ export const FILM_STAGES = [
     id: 'first-floor',
     className: 'villa-stage-first-floor',
     light: '/kamol-villa-stage-2-first-floor-day.png?v=7',
-    dark: '/kamol-villa-stage-2-first-floor.png?v=8',
+    dark: '/kamol-villa-stage-2-first-floor-night.jpg?v=9',
   },
   {
     id: 'frame',
