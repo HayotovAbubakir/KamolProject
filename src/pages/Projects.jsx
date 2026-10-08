@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import PlanCard from '../components/PlanCard'
+import ProjectVisual from '../components/ProjectVisual'
 import SelectMenu from '../components/SelectMenu'
 import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
@@ -516,10 +517,15 @@ export default function Projects() {
           ))}
         </div>
       ) : catalogProjects.length === 0 ? (
-        <div className="project-empty-state project-soon">
-          <span className="section-kicker">{t('home.slideSoon')}</span>
-          <h2>{t('home.slideSoon')}</h2>
-          <p>{t('home.slideSoonCopy')}</p>
+        <div className="plan-grid">
+          {['teal', 'blue', 'ember'].map((tone) => (
+            <article key={tone} className="plan-card plan-card-soon">
+              <div className="plan-card-media">
+                <ProjectVisual tone={tone} />
+                <span className="project-slide-soon">{t('home.slideSoon')}</span>
+              </div>
+            </article>
+          ))}
         </div>
       ) : (
         <div className="project-empty-state">{copy.empty}</div>

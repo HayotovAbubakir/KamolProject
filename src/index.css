@@ -4389,21 +4389,21 @@ html[data-theme='dark'] .home-paths-visual {
   text-align: left;
 }
 
-.project-soon {
-  gap: 0.45rem;
-  padding-top: 1.4rem;
+.plan-card-soon {
+  cursor: default;
 }
 
-.project-soon h2 {
-  margin: 0;
-  color: var(--ink);
-  font-size: clamp(2rem, 4vw, 3.2rem);
-  line-height: 1.05;
+.plan-card-soon:hover {
+  transform: none;
+  box-shadow: none;
 }
 
-.project-soon p {
-  margin: 0.35rem 0 0;
-  max-width: 36rem;
+.plan-card-soon .plan-card-media {
+  height: 280px;
+}
+
+.plan-card-soon .showcase-canvas {
+  filter: saturate(0.4) contrast(0.95) brightness(0.78);
 }
 
 .project-discovery.is-order-only {
