@@ -245,8 +245,8 @@ export function AppProvider({ children }) {
     }
     const imagesReady = path === '/' ? preloadFilmStages(storedTheme) : Promise.resolve()
     ;(async () => {
+      let data = null
       try {
-        let data
         try {
           data = await api.boot()
         } catch (err) {

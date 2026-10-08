@@ -37,6 +37,9 @@ GOOGLE_CLIENT_ID = "433949733538-qd1dv0i4q07k1r323id67f9eoanh92o3.apps.googleuse
 # LEMON_SQUEEZY_VARIANT_ID = "67890"
 # Fallback only if CBU rate API is unreachable (live rate: O'zMB / cbu.uz at checkout)
 USD_TO_UZS_FALLBACK = "12500"
-# Canonical public URL (set this when the new domain is connected)
-# APP_ORIGIN = "https://your-domain.com"
-APP_ORIGIN = "https://kamolproject.hayotovabubakir.workers.dev"
+# Canonical public URL
+APP_ORIGIN = "https://kamolproject.com"
+# Extra allowed origins (local Vite and the workers.dev host)
+APP_ORIGINS = "http://localhost:5173,https://kamolproject.hayotovabubakir.workers.dev"
+# Verified in Resend (kamolproject.com)
+MAIL_FROM = "Kamol Project <noreply@kamolproject.com>"

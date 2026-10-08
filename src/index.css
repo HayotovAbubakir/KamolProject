@@ -4389,6 +4389,23 @@ html[data-theme='dark'] .home-paths-visual {
   text-align: left;
 }
 
+.project-soon {
+  gap: 0.45rem;
+  padding-top: 1.4rem;
+}
+
+.project-soon h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: clamp(2rem, 4vw, 3.2rem);
+  line-height: 1.05;
+}
+
+.project-soon p {
+  margin: 0.35rem 0 0;
+  max-width: 36rem;
+}
+
 .project-discovery.is-order-only {
   grid-template-columns: 1fr;
 }

@@ -10,6 +10,11 @@ import { filterProjectsBySearch } from '../lib/projectSearch'
 import { HOUSE_STYLES, styleLabel } from '../lib/styles'
 import PhoneField from '../components/PhoneField'
 
+const PLAN_RATES = {
+  interior: { basic: 12, optimal: 16, premium: 20 },
+  exterior: { basic: 6, optimal: 8, premium: 10 },
+}
+
 const uiCopy = {
   uz: {
     search: 'Nomi, uslub, m² yoki xona soni…',
@@ -258,19 +263,22 @@ export default function Projects() {
       ? copy.interiorFeatures
       : copy.exteriorFeatures
 
+    const rates = PLAN_RATES[service] || PLAN_RATES.exterior
+
     return [
-      { id: 'basic', name: copy.basic, price: 5, features: features[0] },
-      { id: 'optimal', name: copy.optimal, price: 8, features: features[1], popular: true },
-      { id: 'premium', name: copy.premium, price: 10, features: features[2] },
+      { id: 'basic', name: copy.basic, price: rates.basic, features: features[0] },
+      { id: 'optimal', name: copy.optimal, price: rates.optimal, features: features[1], popular: true },
+      { id: 'premium', name: copy.premium, price: rates.premium, features: features[2] },
     ]
   }, [copy, service])
 
+  const orderRates = PLAN_RATES[orderService] || PLAN_RATES.exterior
   const orderPlans = orderService === 'technical'
     ? [{ id: 'technical', name: copy.technicalPlan, price: 0 }]
     : [
-        { id: 'basic', name: copy.basic, price: 5 },
-        { id: 'optimal', name: copy.optimal, price: 8 },
-        { id: 'premium', name: copy.premium, price: 10 },
+        { id: 'basic', name: copy.basic, price: orderRates.basic },
+        { id: 'optimal', name: copy.optimal, price: orderRates.optimal },
+        { id: 'premium', name: copy.premium, price: orderRates.premium },
       ]
   const selectedOrderPlan = orderPlans.find((plan) => plan.id === orderPlan) || orderPlans[0]
   const estimatedPrice = Math.max(0, Number(area) || 0) * selectedOrderPlan.price
@@ -446,9 +454,11 @@ export default function Projects() {
               </label>
             </div>
 
-            <p className="project-result-count">
-              <strong>{filteredProjects.length}</strong> {copy.found}
-            </p>
+            {catalogProjects.length ? (
+              <p className="project-result-count">
+                <strong>{filteredProjects.length}</strong> {copy.found}
+              </p>
+            ) : null}
           </>
         )}
       </Reveal>
@@ -504,6 +514,12 @@ export default function Projects() {
               />
             </Reveal>
           ))}
+        </div>
+      ) : catalogProjects.length === 0 ? (
+        <div className="project-empty-state project-soon">
+          <span className="section-kicker">{t('home.slideSoon')}</span>
+          <h2>{t('home.slideSoon')}</h2>
+          <p>{t('home.slideSoonCopy')}</p>
         </div>
       ) : (
         <div className="project-empty-state">{copy.empty}</div>

@@ -55,8 +55,8 @@ export async function hashVerificationCode(code, email) {
 }
 
 export const SERVICE_RATES = {
-  interior: { basic: 5, optimal: 8, premium: 10 },
-  exterior: { basic: 5, optimal: 8, premium: 10 },
+  interior: { basic: 12, optimal: 16, premium: 20 },
+  exterior: { basic: 6, optimal: 8, premium: 10 },
   technical: { technical: 1, basic: 1, optimal: 1, premium: 1 },
 }
 
