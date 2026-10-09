@@ -9979,31 +9979,29 @@ html[data-theme='dark'] .account-language > div {
 /* Device scale: phone → tablet → laptop → desktop → TV */
 @media (max-width: 1100px) {
   .construction-phases {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.28rem;
     width: auto;
     left: var(--page-gutter);
     right: var(--page-gutter);
     bottom: calc(0.9rem + max(var(--dock-h), env(safe-area-inset-bottom, 0px)));
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .construction-phases::-webkit-scrollbar {
-    display: none;
+    overflow: visible;
   }
 
   .construction-phase {
-    flex: 0 0 auto;
-    min-width: 4.6rem;
+    min-width: 0;
   }
 
   .construction-phase span {
-    font-size: 0.6rem;
+    font-size: 0.58rem;
   }
 
   .construction-phase strong {
-    font-size: 0.66rem;
+    font-size: clamp(0.5rem, 2.15vw, 0.7rem);
+    line-height: 1.2;
+    letter-spacing: -0.03em;
+    overflow-wrap: normal;
   }
 }
 
