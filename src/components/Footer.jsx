@@ -43,7 +43,7 @@ export function ComplaintLinks() {
       <p>
         <InstagramLink href="https://www.instagram.com/_abuchao8_/" label="@_abuchao8_" />
       </p>
-      <p>
+      <p className="footer-wide">
         <a href={`mailto:${COMPLAINT_EMAIL}`}>{COMPLAINT_EMAIL}</a>
       </p>
     </>
@@ -63,7 +63,7 @@ export default function Footer() {
           </Link>
         </div>
 
-        <div className="footer-col">
+        <div className="footer-col footer-nav">
           <h4>{t('footer.navigate')}</h4>
           <Link to="/">{t('nav.home')}</Link>
           <Link to="/projects">{t('nav.projects')}</Link>
@@ -79,9 +79,9 @@ export default function Footer() {
           <Link to="/cart">{t('nav.cart')}</Link>
         </div>
 
-        <div className="footer-col">
+        <div className="footer-col footer-contact">
           <h4>{t('footer.contact')}</h4>
-          <p>
+          <p className="footer-wide">
             <a href="mailto:kamolprojectuz@gmail.com">kamolprojectuz@gmail.com</a>
           </p>
           <p>
@@ -96,12 +96,12 @@ export default function Footer() {
           <p>
             <InstagramLink />
           </p>
-          <p>{t('footer.hours')}</p>
+          <p className="footer-wide">{t('footer.hours')}</p>
           <h4>{t('footer.complaints')}</h4>
           <ComplaintLinks />
         </div>
 
-        <div className="footer-col">
+        <div className="footer-col footer-place">
           <h4>{t('footer.location')}</h4>
           <p>{t('footer.place')}</p>
           <p>{t('footer.city')}</p>
