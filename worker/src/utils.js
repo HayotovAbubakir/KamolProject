@@ -190,7 +190,7 @@ export function safeUser(row) {
   const email = row.email || (String(row.login || '').includes('@') ? row.login : '')
   return {
     id: row.id,
-    publicId: row.public_id ? Number(row.public_id) : null,
+    publicId: row.public_id ? String(row.public_id) : null,
     login: row.login,
     email,
     firstName: row.first_name || '',

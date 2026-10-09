@@ -38,6 +38,46 @@ export default function Layout() {
   }, [pending, ready])
 
   useEffect(() => {
+    const clear = (form) => {
+      form?.querySelectorAll('.field-error.is-live').forEach((node) => node.remove())
+      form?.querySelectorAll('[aria-invalid="true"]').forEach((node) => node.removeAttribute('aria-invalid'))
+    }
+    const onInvalid = (event) => {
+      const field = event.target
+      if (
+        !(field instanceof HTMLInputElement)
+        && !(field instanceof HTMLTextAreaElement)
+        && !(field instanceof HTMLSelectElement)
+      ) return
+      event.preventDefault()
+      const form = field.form
+      clear(form)
+      field.setAttribute('aria-invalid', 'true')
+      const note = document.createElement('p')
+      note.className = 'field-error is-live'
+      note.textContent = t('form.required')
+      const slot = field.closest('.field') || field.parentElement
+      slot?.append(note)
+    }
+    const onInput = (event) => {
+      const field = event.target
+      if (
+        !(field instanceof HTMLInputElement)
+        && !(field instanceof HTMLTextAreaElement)
+        && !(field instanceof HTMLSelectElement)
+      ) return
+      field.removeAttribute('aria-invalid')
+      field.closest('.field')?.querySelector(':scope > .field-error.is-live')?.remove()
+    }
+    document.addEventListener('invalid', onInvalid, true)
+    document.addEventListener('input', onInput, true)
+    return () => {
+      document.removeEventListener('invalid', onInvalid, true)
+      document.removeEventListener('input', onInput, true)
+    }
+  }, [t])
+
+  useEffect(() => {
     const bar = document.querySelector('.scroll-progress span')
     if (!bar) return undefined
 

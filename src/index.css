@@ -3691,6 +3691,40 @@ html[data-theme='dark'] .construction-grade {
 }
 
 /* Interactive service pathways (replaces old process list) */
+.home-manifesto,
+.home-paths {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  --projects-ghost: rgba(15, 143, 134, 0.16);
+}
+
+.home-manifesto::after,
+.home-paths::after {
+  content: '01' / '';
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  top: -0.12em;
+  right: -0.04em;
+  font-family: var(--font-display);
+  font-size: clamp(12rem, 30vw, 26rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.08em;
+  color: transparent;
+  -webkit-text-stroke: 1.5px var(--projects-ghost);
+}
+
+.home-paths::after {
+  content: '03' / '';
+}
+
+.home-manifesto > .container,
+.home-paths > .container {
+  position: relative;
+}
+
 .home-paths {
   padding: clamp(4.5rem, 9vw, 7rem) 0;
   background:
@@ -5804,6 +5838,12 @@ html[data-theme='dark'] .home-manifesto {
     #0d100e;
 }
 
+html[data-theme='dark'] .home-manifesto,
+html[data-theme='dark'] .home-paths,
+html[data-theme='dark'] .editorial-projects {
+  --projects-ghost: rgba(117, 202, 190, 0.26);
+}
+
 html[data-theme='dark'] .editorial-projects {
   --projects-ghost: rgba(117, 202, 190, 0.26);
   background:
@@ -6365,7 +6405,7 @@ html[data-theme='dark'] .construction-grade {
 
   .editorial-hero-copy {
     width: min(calc(100% - 2 * var(--page-gutter)), var(--container));
-    padding-bottom: 6.2rem;
+    padding-bottom: calc(5.6rem + var(--dock-h));
   }
 
   .editorial-hero-copy h1 {
@@ -6643,6 +6683,11 @@ html[data-theme='dark'] .construction-grade {
     min-height: 190px;
     padding-right: 0.5rem;
   }
+
+  .project-slider-controls {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 @media (max-width: 520px) {
@@ -6788,13 +6833,15 @@ html[data-theme='dark'] .construction-grade {
 }
 
 .form-error,
+.field-error,
 .form-success {
   margin: 0.35rem 0 0;
   font-size: 0.84rem;
   font-weight: 650;
 }
 
-.form-error {
+.form-error,
+.field-error {
   color: #b42318;
 }
 
@@ -6802,7 +6849,8 @@ html[data-theme='dark'] .construction-grade {
   color: #067647;
 }
 
-[data-theme='dark'] .form-error {
+[data-theme='dark'] .form-error,
+[data-theme='dark'] .field-error {
   color: #fda29b;
 }
 

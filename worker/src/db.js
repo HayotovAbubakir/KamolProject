@@ -135,7 +135,20 @@ async function ensureEmailAuth(env) {
   ).run()
 }
 
-const PUBLIC_ID_START = 100000
+const PUBLIC_ID_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+const PUBLIC_ID_DIGITS = '23456789'
+const PUBLIC_ID_ALPHABET = PUBLIC_ID_LETTERS + PUBLIC_ID_DIGITS
+const PUBLIC_ID_GLOB = '[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]'.repeat(6)
+
+function randomPublicId() {
+  const bytes = new Uint8Array(6)
+  crypto.getRandomValues(bytes)
+  const chars = Array.from(bytes, (b) => PUBLIC_ID_ALPHABET[b % PUBLIC_ID_ALPHABET.length])
+  const hasLetter = chars.some((char) => PUBLIC_ID_LETTERS.includes(char))
+  const hasDigit = chars.some((char) => PUBLIC_ID_DIGITS.includes(char))
+  if (!hasLetter || !hasDigit) return randomPublicId()
+  return chars.join('')
+}
 
 async function ensurePublicIds(env) {
   try {
@@ -147,26 +160,36 @@ async function ensurePublicIds(env) {
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_public_id ON users(public_id)',
   ).run()
   const { results } = await env.DB.prepare(
-    'SELECT id FROM users WHERE public_id IS NULL ORDER BY created_at ASC',
-  ).all()
+    `SELECT id FROM users
+     WHERE public_id IS NULL
+        OR CAST(public_id AS TEXT) NOT GLOB ?`,
+  )
+    .bind(PUBLIC_ID_GLOB)
+    .all()
   for (const row of results || []) {
     await assignPublicId(env, row.id)
   }
 }
 
 export async function assignPublicId(env, userId) {
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const max = await env.DB.prepare('SELECT MAX(public_id) AS m FROM users').first()
-    const next = Math.max(PUBLIC_ID_START, Number(max?.m || 0)) + 1
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const next = randomPublicId()
     try {
-      await env.DB.prepare(
-        'UPDATE users SET public_id = ? WHERE id = ? AND public_id IS NULL',
+      const result = await env.DB.prepare(
+        `UPDATE users SET public_id = ?
+         WHERE id = ?
+           AND (public_id IS NULL OR CAST(public_id AS TEXT) NOT GLOB ?)`,
       )
-        .bind(next, userId)
+        .bind(next, userId, PUBLIC_ID_GLOB)
         .run()
-      return next
+      if (Number(result?.meta?.changes || 0) > 0) return next
+      const row = await env.DB.prepare('SELECT public_id FROM users WHERE id = ?')
+        .bind(userId)
+        .first()
+      const current = row?.public_id == null ? '' : String(row.public_id)
+      if (new RegExp(`^[${PUBLIC_ID_ALPHABET}]{6}$`).test(current)) return current
     } catch {
-      /* unique collision, retry with a fresh max */
+      /* unique collision, try another code */
     }
   }
   return null
@@ -191,7 +214,7 @@ export async function listAdminUsers(env) {
   }
   return (users || []).map((u) => ({
     id: u.id,
-    publicId: u.public_id ? Number(u.public_id) : null,
+    publicId: u.public_id ? String(u.public_id) : null,
     login: u.login,
     firstName: u.first_name,
     lastName: u.last_name,
