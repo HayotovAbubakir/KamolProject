@@ -138,7 +138,7 @@ async function ensureEmailAuth(env) {
 const PUBLIC_ID_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
 const PUBLIC_ID_DIGITS = '23456789'
 const PUBLIC_ID_ALPHABET = PUBLIC_ID_LETTERS + PUBLIC_ID_DIGITS
-const PUBLIC_ID_GLOB = '[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]'.repeat(6)
+const PUBLIC_ID_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/
 
 function randomPublicId() {
   const bytes = new Uint8Array(6)
@@ -150,6 +150,10 @@ function randomPublicId() {
   return chars.join('')
 }
 
+function isPublicCode(value) {
+  return PUBLIC_ID_RE.test(value == null ? '' : String(value))
+}
+
 async function ensurePublicIds(env) {
   try {
     await env.DB.prepare('ALTER TABLE users ADD COLUMN public_id INTEGER').run()
@@ -159,14 +163,9 @@ async function ensurePublicIds(env) {
   await env.DB.prepare(
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_public_id ON users(public_id)',
   ).run()
-  const { results } = await env.DB.prepare(
-    `SELECT id FROM users
-     WHERE public_id IS NULL
-        OR CAST(public_id AS TEXT) NOT GLOB ?`,
-  )
-    .bind(PUBLIC_ID_GLOB)
-    .all()
+  const { results } = await env.DB.prepare('SELECT id, public_id FROM users').all()
   for (const row of results || []) {
+    if (isPublicCode(row.public_id)) continue
     await assignPublicId(env, row.id)
   }
 }
@@ -178,16 +177,19 @@ export async function assignPublicId(env, userId) {
       const result = await env.DB.prepare(
         `UPDATE users SET public_id = ?
          WHERE id = ?
-           AND (public_id IS NULL OR CAST(public_id AS TEXT) NOT GLOB ?)`,
+           AND (
+             public_id IS NULL
+             OR typeof(public_id) = 'integer'
+             OR length(CAST(public_id AS TEXT)) != 6
+           )`,
       )
-        .bind(next, userId, PUBLIC_ID_GLOB)
+        .bind(next, userId)
         .run()
       if (Number(result?.meta?.changes || 0) > 0) return next
       const row = await env.DB.prepare('SELECT public_id FROM users WHERE id = ?')
         .bind(userId)
         .first()
-      const current = row?.public_id == null ? '' : String(row.public_id)
-      if (new RegExp(`^[${PUBLIC_ID_ALPHABET}]{6}$`).test(current)) return current
+      if (isPublicCode(row?.public_id)) return String(row.public_id)
     } catch {
       /* unique collision, try another code */
     }
