@@ -1186,6 +1186,10 @@ html[data-theme='dark'] .nav-cart:hover {
   margin-bottom: 1.1rem;
 }
 
+.footer-col h4:not(:first-child) {
+  margin-top: 1.6rem;
+}
+
 .footer-col a,
 .footer-col p {
   display: block;

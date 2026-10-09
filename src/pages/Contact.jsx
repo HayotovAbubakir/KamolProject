@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import Reveal from '../components/Reveal'
-import { InstagramLink, MAPS_EMBED_URL, MAPS_URL, TelegramLink } from '../components/Footer'
+import { ComplaintLinks, InstagramLink, MAPS_EMBED_URL, MAPS_URL, TelegramLink } from '../components/Footer'
 import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
 import PhoneField from '../components/PhoneField'
@@ -144,6 +144,12 @@ export default function Contact() {
             </div>
           </Reveal>
           <Reveal variant="right" delay={2}>
+            <div className="contact-side-card">
+              <h3>{t('footer.complaints')}</h3>
+              <ComplaintLinks />
+            </div>
+          </Reveal>
+          <Reveal variant="right" delay={3}>
             <div className="contact-side-card">
               <h3>{copy.location}</h3>
               <p>{t('footer.place')}</p>

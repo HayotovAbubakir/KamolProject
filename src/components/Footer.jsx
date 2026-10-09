@@ -8,27 +8,45 @@ export const MAPS_EMBED_URL =
 export const INSTAGRAM_URL = 'https://www.instagram.com/kamolproject/'
 export const TELEGRAM_URL = 'https://t.me/AbdullohZiyo_1030'
 
-export function TelegramLink() {
+export function TelegramLink({ href = TELEGRAM_URL, label = '@AbdullohZiyo_1030' }) {
   return (
-    <a className="social-link" href={TELEGRAM_URL} target="_blank" rel="noreferrer">
+    <a className="social-link" href={href} target="_blank" rel="noreferrer">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
         <path d="M21 4 3 11.2l6.3 2.3L19 7l-7.6 7.9.1 5.1 3.2-3.6 4.1 3.1z" />
       </svg>
-      @AbdullohZiyo_1030
+      {label}
     </a>
   )
 }
 
-export function InstagramLink() {
+export function InstagramLink({ href = INSTAGRAM_URL, label = '@kamolproject' }) {
   return (
-    <a className="social-link" href={INSTAGRAM_URL} target="_blank" rel="noreferrer">
+    <a className="social-link" href={href} target="_blank" rel="noreferrer">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
         <rect x="3" y="3" width="18" height="18" rx="5" />
         <circle cx="12" cy="12" r="4.2" />
         <circle cx="17.4" cy="6.6" r="1" fill="currentColor" stroke="none" />
       </svg>
-      @kamolproject
+      {label}
     </a>
+  )
+}
+
+export const COMPLAINT_EMAIL = 'hayotovabubakir@gmail.com'
+
+export function ComplaintLinks() {
+  return (
+    <>
+      <p>
+        <TelegramLink href="https://t.me/abucha_o8" label="@abucha_o8" />
+      </p>
+      <p>
+        <InstagramLink href="https://www.instagram.com/_abuchao8_/" label="@_abuchao8_" />
+      </p>
+      <p>
+        <a href={`mailto:${COMPLAINT_EMAIL}`}>{COMPLAINT_EMAIL}</a>
+      </p>
+    </>
   )
 }
 
@@ -79,6 +97,8 @@ export default function Footer() {
             <InstagramLink />
           </p>
           <p>{t('footer.hours')}</p>
+          <h4>{t('footer.complaints')}</h4>
+          <ComplaintLinks />
         </div>
 
         <div className="footer-col">
