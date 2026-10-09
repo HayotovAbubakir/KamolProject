@@ -135,10 +135,12 @@ export default function Settings() {
                 <span>{t('auth.phone')}</span>
                 <strong>{user.phone || '—'}</strong>
               </div>
-              <div>
-                <span>{t('settings.role')}</span>
-                <strong>{isOwner ? t('account.owner') : t('settings.roleUser')}</strong>
-              </div>
+              {isOwner ? (
+                <div>
+                  <span>{t('settings.role')}</span>
+                  <strong>{t('account.owner')}</strong>
+                </div>
+              ) : null}
             </div>
             <Link className="settings-link" to="/profile">
               <span>{t('profile.title')}</span>

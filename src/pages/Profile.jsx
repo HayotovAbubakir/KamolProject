@@ -97,7 +97,6 @@ export default function Profile() {
   const displayName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.login
   const email = accountEmail(user)
   const loginIsEmail = String(user.login || '').includes('@')
-  const roleLabel = isOwner ? t('account.owner') : t('settings.roleUser')
 
   return (
     <div className="container page-hero account-page profile-page">
@@ -139,7 +138,7 @@ export default function Profile() {
                 {t('cart.yourId')} #{user.publicId}
               </button>
             ) : null}
-            <span>{roleLabel}</span>
+            {isOwner ? <span>{t('account.owner')}</span> : null}
           </div>
         </aside>
 
