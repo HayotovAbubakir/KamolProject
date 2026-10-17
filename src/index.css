@@ -6622,6 +6622,11 @@ html[data-theme='dark'] .construction-grade {
   max-width: 25rem;
   margin: 0.9rem 0 1.4rem;
   color: var(--muted);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
 }
 
 .project-slider-controls {
