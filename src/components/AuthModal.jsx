@@ -4,6 +4,7 @@ import Spinner from './Spinner'
 import ModalPortal from './ModalPortal'
 import PhoneField from './PhoneField'
 import { normalizeUzPhone } from '../lib/phone'
+import { phoneAuthErrorMessage } from '../lib/firebasePhoneAuth'
 
 function GoogleIcon() {
   return (
@@ -117,12 +118,9 @@ export default function AuthModal() {
   }
 
   const mapRegisterError = (code) => {
+    const phoneError = phoneAuthErrorMessage(code, t)
+    if (phoneError) return phoneError
     if (code === 'phone') return t('auth.errorPhone')
-    if (code === 'phone_code_invalid') return t('auth.errorPhoneCode')
-    if (code === 'phone_code_expired') return t('auth.errorCodeExpired')
-    if (code === 'phone_auth_setup_required') return t('auth.errorPhoneSetupRequired')
-    if (code === 'phone_auth_not_configured') return t('auth.errorPhoneAuthNotConfigured')
-    if (code === 'phone_auth_failed') return t('auth.errorPhoneAuth')
     if (code === 'phone_exists') return t('auth.errorPhoneExists')
     if (code === 'phone_verification_required') return t('auth.errorPhoneVerificationRequired')
     if (code === 'invalid_email') return t('auth.errorEmailInvalid')
@@ -139,13 +137,7 @@ export default function AuthModal() {
 
   const mapPhoneLoginError = (code) => {
     if (code === 'phone') return t('auth.errorPhoneLoginFormat')
-    if (code === 'phone_code_invalid') return t('auth.errorPhoneCode')
-    if (code === 'phone_code_expired') return t('auth.errorCodeExpired')
-    if (code === 'rate_limited') return t('auth.errorPhoneLimit')
-    if (code === 'phone_auth_setup_required') return t('auth.errorPhoneSetupRequired')
     if (code === 'invalid_phone_account') return t('auth.errorPhoneAccountNotFound')
-    if (code === 'phone_auth_not_configured') return t('auth.errorPhoneAuthNotConfigured')
-    if (code === 'phone_auth_failed') return t('auth.errorPhoneAuth')
     return mapRegisterError(code)
   }
 

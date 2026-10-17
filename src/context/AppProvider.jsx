@@ -166,6 +166,7 @@ export function AppProvider({ children }) {
   }, [])
 
   const refreshNotifications = useCallback(async ({ playSound = false } = {}) => {
+    if (!user?.id || !user.phoneVerified) return
     try {
       const data = await api.getNotifications()
       const nextNotifications = data.notifications || []
@@ -185,16 +186,20 @@ export function AppProvider({ children }) {
       notificationsInitializedRef.current = false
       setNotifications([])
     }
-  }, [])
+  }, [user])
 
   const refreshChatUnread = useCallback(async () => {
+    if (!user?.id || !user.phoneVerified) {
+      setUnreadChatCount(0)
+      return
+    }
     try {
       const data = await api.chatUnread()
       setUnreadChatCount(Number(data.count || 0))
     } catch {
       setUnreadChatCount(0)
     }
-  }, [])
+  }, [user])
 
   const refreshOwnerData = useCallback(async () => {
     try {
@@ -844,24 +849,24 @@ export function AppProvider({ children }) {
   }, [openAuth, refreshNotifications, user])
 
   useEffect(() => {
-    if (!user?.id) return undefined
+    if (!user?.id || !user.phoneVerified) return undefined
     const initialRefresh = window.setTimeout(refreshChatUnread, 0)
     const timer = window.setInterval(refreshChatUnread, 8000)
     return () => {
       window.clearTimeout(initialRefresh)
       window.clearInterval(timer)
     }
-  }, [refreshChatUnread, user?.id])
+  }, [refreshChatUnread, user?.id, user?.phoneVerified])
 
   useEffect(() => {
-    if (!ready || !user?.id) return undefined
+    if (!ready || !user?.id || !user.phoneVerified) return undefined
     const initialRefresh = window.setTimeout(() => refreshNotifications(), 0)
     const timer = window.setInterval(() => refreshNotifications({ playSound: true }), 8000)
     return () => {
       window.clearTimeout(initialRefresh)
       window.clearInterval(timer)
     }
-  }, [ready, refreshNotifications, user?.id])
+  }, [ready, refreshNotifications, user?.id, user?.phoneVerified])
 
   const runProjectUploadTask = useCallback(async (task, onProgress) => {
     if (activeProjectUploadsRef.current.has(task.requestId)) return { ok: false, error: 'in_progress' }

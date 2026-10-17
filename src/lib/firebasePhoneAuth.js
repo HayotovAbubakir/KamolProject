@@ -12,7 +12,47 @@ function firebaseErrorCode(error) {
     return 'rate_limited'
   }
   if (error?.code === 'auth/invalid-phone-number') return 'phone'
+  if (
+    error?.code === 'auth/app-not-authorized' ||
+    error?.code === 'auth/unauthorized-domain'
+  ) {
+    return 'phone_auth_domain_not_authorized'
+  }
+  if (
+    error?.code === 'auth/captcha-check-failed' ||
+    error?.code === 'auth/invalid-app-credential' ||
+    error?.code === 'auth/missing-app-credential' ||
+    error?.code === 'auth/missing-recaptcha-token' ||
+    error?.code === 'auth/invalid-recaptcha-token' ||
+    error?.code === 'auth/invalid-recaptcha-action' ||
+    error?.code === 'auth/argument-error'
+  ) {
+    return 'phone_auth_captcha_failed'
+  }
+  if (error?.code === 'auth/network-request-failed' || error?.code === 'auth/timeout') {
+    return 'phone_auth_network_error'
+  }
+  if (error?.code === 'auth/invalid-api-key' || error?.code === 'auth/invalid-app-id') {
+    return 'phone_auth_config_invalid'
+  }
   return 'phone_auth_failed'
+}
+
+export function phoneAuthErrorMessage(code, t) {
+  const keys = {
+    phone_code_invalid: 'auth.errorPhoneCode',
+    phone_code_expired: 'auth.errorCodeExpired',
+    phone_auth_setup_required: 'auth.errorPhoneSetupRequired',
+    phone_auth_not_configured: 'auth.errorPhoneAuthNotConfigured',
+    phone_auth_domain_not_authorized: 'auth.errorPhoneDomainNotAuthorized',
+    phone_auth_captcha_failed: 'auth.errorPhoneCaptcha',
+    phone_auth_network_error: 'auth.errorPhoneNetwork',
+    phone_auth_config_invalid: 'auth.errorPhoneConfigInvalid',
+    phone_auth_failed: 'auth.errorPhoneAuth',
+    rate_limited: 'auth.errorPhoneLimit',
+  }
+  const key = keys[code]
+  return key ? t(key) : null
 }
 
 function normalizeFirebaseError(error) {
@@ -44,11 +84,20 @@ async function getFirebaseAuth(config) {
 }
 
 function clearPhoneChallenge() {
-  if (phoneVerifier) phoneVerifier.clear()
+  const verifier = phoneVerifier
   phoneVerifier = null
   phoneConfirmation = null
   pendingPhone = ''
   verifiedPhoneIdToken = ''
+  if (verifier) {
+    try {
+      verifier.clear()
+    } catch (error) {
+      console.error('[Firebase phone auth] reCAPTCHA cleanup failed', {
+        code: error?.code || 'unknown',
+      })
+    }
+  }
 }
 
 export async function sendFirebasePhoneCode(
@@ -56,19 +105,26 @@ export async function sendFirebasePhoneCode(
   phone,
   containerId = 'firebase-recaptcha-container',
 ) {
-  clearPhoneChallenge()
   try {
+    clearPhoneChallenge()
     const [{ RecaptchaVerifier, signInWithPhoneNumber }, auth] = await Promise.all([
       import('@firebase/auth'),
       getFirebaseAuth(config),
     ])
     const container = document.getElementById(containerId)
-    if (!container) throw new Error('Phone verification widget is not available')
+    if (!container) {
+      throw Object.assign(new Error('Phone verification widget is not available'), {
+        code: 'auth/argument-error',
+      })
+    }
     phoneVerifier = new RecaptchaVerifier(auth, container, { size: 'invisible' })
     phoneConfirmation = await signInWithPhoneNumber(auth, phone, phoneVerifier)
     pendingPhone = phone
     return { ok: true }
   } catch (error) {
+    console.error('[Firebase phone auth] Sending verification code failed', {
+      code: error?.code || 'unknown',
+    })
     clearPhoneChallenge()
     return { ok: false, error: normalizeFirebaseError(error) }
   }
@@ -95,6 +151,9 @@ export async function confirmFirebasePhoneCode(code) {
     verifiedPhoneIdToken = phoneIdToken
     return { ok: true, phoneIdToken }
   } catch (error) {
+    console.error('[Firebase phone auth] Confirming verification code failed', {
+      code: error?.code || 'unknown',
+    })
     return { ok: false, error: normalizeFirebaseError(error) }
   }
 }

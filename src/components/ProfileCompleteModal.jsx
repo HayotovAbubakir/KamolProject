@@ -4,6 +4,7 @@ import Spinner from './Spinner'
 import ModalPortal from './ModalPortal'
 import PhoneField from './PhoneField'
 import { normalizePhone } from '../lib/phone'
+import { phoneAuthErrorMessage } from '../lib/firebasePhoneAuth'
 
 export default function ProfileCompleteModal() {
   const {
@@ -59,15 +60,7 @@ export default function ProfileCompleteModal() {
       const sent = await startPhoneVerification(normalizedPhone, 'profile-complete-recaptcha')
       setBusy(false)
       if (!sent.ok) {
-        setError(
-          sent.error === 'phone_auth_setup_required'
-            ? t('auth.errorPhoneSetupRequired')
-            : sent.error === 'phone_auth_not_configured'
-              ? t('auth.errorPhoneAuthNotConfigured')
-              : sent.error === 'rate_limited'
-                ? t('auth.errorPhoneLimit')
-                : t('auth.errorPhoneAuth'),
-        )
+        setError(phoneAuthErrorMessage(sent.error, t) || t('auth.errorPhoneAuth'))
         return
       }
       setPhoneCodeSent(true)
@@ -79,13 +72,7 @@ export default function ProfileCompleteModal() {
       const verification = await confirmPhoneVerification(phoneCode)
       if (!verification.ok) {
         setBusy(false)
-        setError(
-          verification.error === 'phone_code_invalid'
-            ? t('auth.errorPhoneCode')
-            : verification.error === 'phone_code_expired'
-              ? t('auth.errorCodeExpired')
-              : t('auth.errorPhoneAuth'),
-        )
+        setError(phoneAuthErrorMessage(verification.error, t) || t('auth.errorPhoneAuth'))
         return
       }
       phoneIdToken = verification.phoneIdToken
@@ -191,7 +178,9 @@ export default function ProfileCompleteModal() {
                       'profile-complete-recaptcha',
                     )
                     setBusy(false)
-                    if (!result.ok) setError(t('auth.errorPhoneAuth'))
+                    if (!result.ok) {
+                      setError(phoneAuthErrorMessage(result.error, t) || t('auth.errorPhoneAuth'))
+                    }
                   }}
                   disabled={busy}
                 >

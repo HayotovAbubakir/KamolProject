@@ -6,6 +6,7 @@ import PhoneField from '../components/PhoneField'
 import SuggestField from '../components/SuggestField'
 import { listCountryOptions } from '../lib/countries'
 import { normalizePhone } from '../lib/phone'
+import { phoneAuthErrorMessage } from '../lib/firebasePhoneAuth'
 
 const UZ_REGIONS = [
   'Andijon',
@@ -124,15 +125,7 @@ export default function Profile() {
       const result = await startPhoneVerification(normalizedPhone, 'profile-recaptcha')
       if (!result.ok) {
         setBusy(false)
-        setError(
-          result.error === 'phone_auth_setup_required'
-            ? t('auth.errorPhoneSetupRequired')
-            : result.error === 'phone_auth_not_configured'
-              ? t('auth.errorPhoneAuthNotConfigured')
-              : result.error === 'rate_limited'
-                ? t('auth.errorPhoneLimit')
-                : t('auth.errorPhoneAuth'),
-        )
+        setError(phoneAuthErrorMessage(result.error, t) || t('auth.errorPhoneAuth'))
         return
       }
       setPhoneCodeSent(true)
@@ -145,13 +138,7 @@ export default function Profile() {
       const verification = await confirmPhoneVerification(phoneCode)
       if (!verification.ok) {
         setBusy(false)
-        setError(
-          verification.error === 'phone_code_invalid'
-            ? t('auth.errorPhoneCode')
-            : verification.error === 'phone_code_expired'
-              ? t('auth.errorCodeExpired')
-              : t('auth.errorPhoneAuth'),
-        )
+        setError(phoneAuthErrorMessage(verification.error, t) || t('auth.errorPhoneAuth'))
         return
       }
       phoneIdToken = verification.phoneIdToken
@@ -290,7 +277,9 @@ export default function Profile() {
                   setError('')
                   const result = await startPhoneVerification(normalizedPhone, 'profile-recaptcha')
                   setBusy(false)
-                  if (!result.ok) setError(t('auth.errorPhoneAuth'))
+                  if (!result.ok) {
+                    setError(phoneAuthErrorMessage(result.error, t) || t('auth.errorPhoneAuth'))
+                  }
                 }}
                 disabled={busy}
               >
