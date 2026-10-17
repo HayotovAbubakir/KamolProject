@@ -55,6 +55,12 @@ export default function ProjectSlider({ projects, locale, viewLabel, emptyTitle,
 
   const handlePointerDown = (event) => {
     if (event.button !== undefined && event.button !== 0) return
+    if (
+      event.target instanceof Element
+      && event.target.closest('a, button, input, select, textarea, [role="button"]')
+    ) {
+      return
+    }
     dragStart.current = event.clientX
     didDrag.current = false
     setDragOffset(0)
@@ -148,7 +154,7 @@ export default function ProjectSlider({ projects, locale, viewLabel, emptyTitle,
                 </Link>
               ) : (
                 <Link
-                  to="/projects"
+                  to={`/projects/${encodeURIComponent(project.id)}`}
                   className="text-arrow-link"
                   tabIndex={index === activeIndex ? 0 : -1}
                 >
