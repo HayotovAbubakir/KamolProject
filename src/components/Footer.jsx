@@ -32,24 +32,6 @@ export function InstagramLink({ href = INSTAGRAM_URL, label = '@kamolproject' })
   )
 }
 
-export const COMPLAINT_EMAIL = 'hayotovabubakir@gmail.com'
-
-export function ComplaintLinks() {
-  return (
-    <>
-      <p>
-        <TelegramLink href="https://t.me/abucha_o8" label="@abucha_o8" />
-      </p>
-      <p>
-        <InstagramLink href="https://www.instagram.com/_abuchao8_/" label="@_abuchao8_" />
-      </p>
-      <p className="footer-wide">
-        <a href={`mailto:${COMPLAINT_EMAIL}`}>{COMPLAINT_EMAIL}</a>
-      </p>
-    </>
-  )
-}
-
 export default function Footer() {
   const year = new Date().getFullYear()
   const { t, isOwner } = useApp()
@@ -97,8 +79,6 @@ export default function Footer() {
             <InstagramLink />
           </p>
           <p className="footer-wide">{t('footer.hours')}</p>
-          <h4>{t('footer.complaints')}</h4>
-          <ComplaintLinks />
         </div>
 
         <div className="footer-col footer-place">
