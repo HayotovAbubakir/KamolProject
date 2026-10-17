@@ -9039,6 +9039,7 @@ body.chat-drag-select * {
   display: block;
   height: auto;
   object-fit: contain;
+  transform: scale(1.5);
 }
 
 .plan-card-badge,
