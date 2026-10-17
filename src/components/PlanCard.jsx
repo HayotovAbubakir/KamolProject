@@ -36,7 +36,7 @@ export default function PlanCard({
         }
       }}
     >
-      <Link to={href} className="plan-card-media">
+      <Link to={href} className={`plan-card-media${hasImage ? ' has-image' : ''}`}>
         {hasImage ? (
           <img src={project.coverImage} alt={project.name} loading="lazy" draggable="false" />
         ) : (

@@ -9026,6 +9026,16 @@ body.chat-drag-select * {
   object-fit: cover;
 }
 
+.plan-card-media.has-image {
+  height: auto;
+}
+
+.plan-card-media.has-image img {
+  display: block;
+  height: auto;
+  object-fit: contain;
+}
+
 .plan-card-badge,
 .plan-card-style {
   position: absolute;
