@@ -40,33 +40,3 @@ export const FILM_STAGES = [
 export function filmStageSrc(stage, theme) {
   return theme === 'dark' ? stage.dark : stage.light
 }
-
-function preloadImage(src) {
-  return new Promise((resolve) => {
-    const img = new Image()
-    let settled = false
-    const finish = () => {
-      if (settled) return
-      settled = true
-      resolve()
-    }
-    img.onload = () => {
-      if (typeof img.decode === 'function') img.decode().then(finish, finish)
-      else finish()
-    }
-    img.onerror = finish
-    img.src = src
-    if (img.complete) {
-      if (img.naturalWidth && typeof img.decode === 'function') img.decode().then(finish, finish)
-      else finish()
-    }
-  })
-}
-
-export function preloadFilmStages(theme = 'light') {
-  const ready = Promise.all(FILM_STAGES.map((stage) => preloadImage(filmStageSrc(stage, theme))))
-  const timeout = new Promise((resolve) => {
-    window.setTimeout(resolve, 20000)
-  })
-  return Promise.race([ready, timeout])
-}

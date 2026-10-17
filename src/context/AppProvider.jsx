@@ -6,7 +6,6 @@ import { uploadProjectFile } from '../lib/upload'
 import { kindFromFileName, previewType, projectAttachments } from '../lib/projectFiles'
 import { normalizePhone } from '../lib/phone'
 import { decodeReply, encodeReply } from '../lib/chatReply'
-import { preloadFilmStages } from '../lib/filmStages'
 
 const OWNER_LOGIN = 'owner'
 const PROJECTS_CACHE_KEY = 'kamol-projects'
@@ -236,14 +235,6 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     let alive = true
-    const path = window.location.pathname.replace(/\/+$/, '') || '/'
-    let storedTheme = 'light'
-    try {
-      storedTheme = localStorage.getItem('kamol-theme') === 'dark' ? 'dark' : 'light'
-    } catch {
-      storedTheme = 'light'
-    }
-    const imagesReady = path === '/' ? preloadFilmStages(storedTheme) : Promise.resolve()
     ;(async () => {
       let data = null
       try {
@@ -289,7 +280,6 @@ export function AppProvider({ children }) {
             /* worker may not have /api/config yet */
           }
         }
-        await imagesReady
         if (alive) setReady(true)
       }
     })()

@@ -8,6 +8,7 @@ const HOLD_AFTER_CLICK_MS = 10000
 export default function ConstructionFilm() {
   const { t, theme } = useApp()
   const [activePhase, setActivePhase] = useState(0)
+  const [loadedStages, setLoadedStages] = useState(() => new Set([0, 1]))
   const activeRef = useRef(0)
   const holdUntil = useRef(0)
   const autoTimer = useRef(0)
@@ -25,6 +26,14 @@ export default function ConstructionFilm() {
     const next = Math.max(0, Math.min(FILM_STAGES.length - 1, index))
     if (next === activeRef.current) return
     if (hold) holdUntil.current = performance.now() + HOLD_AFTER_CLICK_MS
+    setLoadedStages((current) => {
+      const nextIndex = (next + 1) % FILM_STAGES.length
+      if (current.has(next) && current.has(nextIndex)) return current
+      const loaded = new Set(current)
+      loaded.add(next)
+      loaded.add(nextIndex)
+      return loaded
+    })
     activeRef.current = next
     setActivePhase(next)
   }
@@ -54,7 +63,11 @@ export default function ConstructionFilm() {
           <div
             key={stage.id}
             className={`villa-stage ${stage.className} ${index === activePhase ? 'is-active' : ''}`}
-            style={{ backgroundImage: `url("${filmStageSrc(stage, theme)}")` }}
+            style={{
+              backgroundImage: loadedStages.has(index)
+                ? `url("${filmStageSrc(stage, theme)}")`
+                : 'none',
+            }}
           />
         ))}
       </div>
