@@ -3,12 +3,25 @@ import test from 'node:test'
 import { Buffer } from 'node:buffer'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { verifyFirebasePhoneToken } from '../src/firebase.js'
+import { safeUser } from '../src/utils.js'
 
 const originalFetch = globalThis.fetch
 const env = { FIREBASE_PROJECT_ID: 'kamol-test' }
 const pendingCreatedAt = new Date(Date.now() - 60 * 1000).toISOString()
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const publicJwk = { ...publicKey.export({ format: 'jwk' }), kid: 'test-key', alg: 'RS256' }
+
+test('phone verification status is only true after a timestamp is stored', () => {
+  assert.equal(safeUser({ id: 'legacy-user', login: 'legacy-user' }).phoneVerified, false)
+  assert.equal(
+    safeUser({
+      id: 'verified-user',
+      login: 'verified-user',
+      phone_verified_at: new Date().toISOString(),
+    }).phoneVerified,
+    true,
+  )
+})
 
 function tokenFor(overrides = {}, kid = 'test-key') {
   const now = Math.floor(Date.now() / 1000)

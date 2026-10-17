@@ -49,6 +49,7 @@ export default function AuthModal() {
     startRegister,
     completeRegister,
     startPhoneLogin,
+    startPhoneVerification,
     loginWithPhone,
     firebaseConfig,
     loginWithGoogle,
@@ -117,6 +118,13 @@ export default function AuthModal() {
 
   const mapRegisterError = (code) => {
     if (code === 'phone') return t('auth.errorPhone')
+    if (code === 'phone_code_invalid') return t('auth.errorPhoneCode')
+    if (code === 'phone_code_expired') return t('auth.errorCodeExpired')
+    if (code === 'phone_auth_setup_required') return t('auth.errorPhoneSetupRequired')
+    if (code === 'phone_auth_not_configured') return t('auth.errorPhoneAuthNotConfigured')
+    if (code === 'phone_auth_failed') return t('auth.errorPhoneAuth')
+    if (code === 'phone_exists') return t('auth.errorPhoneExists')
+    if (code === 'phone_verification_required') return t('auth.errorPhoneVerificationRequired')
     if (code === 'invalid_email') return t('auth.errorEmailInvalid')
     if (code === 'invalid_login') return t('auth.errorLoginFormat')
     if (code === 'login_exists') return t('auth.errorLoginExists')
@@ -201,7 +209,11 @@ export default function AuthModal() {
     }
 
     if (registerStep === 'verify') {
-      const result = await completeRegister({ email: pendingEmail, code: form.code })
+      const result = await completeRegister({
+        email: pendingEmail,
+        code: form.code,
+        phoneCode: form.phoneCode,
+      })
       setBusy(false)
       if (!result.ok) setError(mapRegisterError(result.error))
       return
@@ -214,14 +226,23 @@ export default function AuthModal() {
       return
     }
     setPendingEmail(String(form.email || '').trim().toLowerCase())
+    setPendingPhone(form.phone)
     setRegisterStep('verify')
-    setForm((prev) => ({ ...prev, code: '' }))
+    setForm((prev) => ({ ...prev, code: '', phoneCode: '' }))
   }
 
   const resendCode = async () => {
     setBusy(true)
     setError('')
     const result = await startRegister(form)
+    setBusy(false)
+    if (!result.ok) setError(mapRegisterError(result.error))
+  }
+
+  const resendRegisterPhoneCode = async () => {
+    setBusy(true)
+    setError('')
+    const result = await startPhoneVerification(pendingPhone, 'auth-phone-recaptcha')
     setBusy(false)
     if (!result.ok) setError(mapRegisterError(result.error))
   }
@@ -268,7 +289,7 @@ export default function AuthModal() {
           {isLogin
             ? t('auth.loginSubtitle')
             : registerStep === 'verify'
-              ? t('auth.verifySubtitle').replace('{email}', pendingEmail)
+              ? `${t('auth.verifySubtitle').replace('{email}', pendingEmail)} ${t('auth.phoneNeedsVerification')}`
               : t('auth.registerSubtitle')}
         </p>
 
@@ -341,6 +362,22 @@ export default function AuthModal() {
                   required
                 />
               </div>
+              <div className="field">
+                <label htmlFor="auth-register-phone-code">{t('auth.verifyPhoneCode')}</label>
+                <input
+                  id="auth-register-phone-code"
+                  name="phoneCode"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  value={form.phoneCode}
+                  onChange={setField('phoneCode')}
+                  placeholder="123456"
+                  required
+                />
+              </div>
               <button
                 type="button"
                 className="auth-resend-link"
@@ -348,6 +385,14 @@ export default function AuthModal() {
                 disabled={busy}
               >
                 {t('auth.resendCode')}
+              </button>
+              <button
+                type="button"
+                className="auth-resend-link"
+                onClick={resendRegisterPhoneCode}
+                disabled={busy}
+              >
+                {t('auth.resendPhoneCode')}
               </button>
               <button
                 type="button"
@@ -552,10 +597,8 @@ export default function AuthModal() {
                 ? t('auth.confirmRegister')
                 : t('auth.sendCode')}
           </button>
-          {firebaseConfig && isLogin && loginMethod === 'phone' ? (
-            <div id="firebase-recaptcha-container" />
-          ) : null}
         </form>
+        {firebaseConfig ? <div id="auth-phone-recaptcha" /> : null}
 
         <p className="auth-switch">
           {isLogin ? t('auth.new') : t('auth.already')}

@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
   first_name TEXT,
   last_name TEXT,
   phone TEXT,
+  phone_verified_at TEXT,
   password_hash TEXT,
   provider TEXT NOT NULL DEFAULT 'local',
   role TEXT NOT NULL DEFAULT 'user',

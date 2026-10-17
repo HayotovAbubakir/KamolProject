@@ -51,14 +51,18 @@ function clearPhoneChallenge() {
   verifiedPhoneIdToken = ''
 }
 
-export async function sendFirebasePhoneCode(config, phone) {
+export async function sendFirebasePhoneCode(
+  config,
+  phone,
+  containerId = 'firebase-recaptcha-container',
+) {
   clearPhoneChallenge()
   try {
     const [{ RecaptchaVerifier, signInWithPhoneNumber }, auth] = await Promise.all([
       import('@firebase/auth'),
       getFirebaseAuth(config),
     ])
-    const container = document.getElementById('firebase-recaptcha-container')
+    const container = document.getElementById(containerId)
     if (!container) throw new Error('Phone verification widget is not available')
     phoneVerifier = new RecaptchaVerifier(auth, container, { size: 'invisible' })
     phoneConfirmation = await signInWithPhoneNumber(auth, phone, phoneVerifier)

@@ -196,6 +196,7 @@ export function safeUser(row) {
     firstName: row.first_name || '',
     lastName: row.last_name || '',
     phone: row.phone || '',
+    phoneVerified: Boolean(row.phone_verified_at),
     region: row.region || '',
     country: row.country || '',
     provider: row.provider || 'local',

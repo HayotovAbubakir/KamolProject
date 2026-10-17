@@ -5,6 +5,7 @@ import { useApp } from '../context/useApp'
 import PhoneField from '../components/PhoneField'
 import SuggestField from '../components/SuggestField'
 import { listCountryOptions } from '../lib/countries'
+import { normalizePhone } from '../lib/phone'
 
 const UZ_REGIONS = [
   'Andijon',
@@ -46,6 +47,9 @@ export default function Profile() {
     isOwner,
     openAuth,
     updateProfile,
+    startPhoneVerification,
+    confirmPhoneVerification,
+    firebaseConfig,
     userInitials,
     showToast,
     locale,
@@ -62,6 +66,9 @@ export default function Profile() {
     country: user?.country || '',
   }))
   const [error, setError] = useState('')
+  const [phoneCode, setPhoneCode] = useState('')
+  const [phoneCodeSent, setPhoneCodeSent] = useState(false)
+  const [busy, setBusy] = useState(false)
   const countries = useMemo(() => listCountryOptions(locale), [locale])
 
   useEffect(() => {
@@ -73,6 +80,8 @@ export default function Profile() {
       region: user.region || '',
       country: user.country || '',
     })
+    setPhoneCode('')
+    setPhoneCodeSent(false)
   }, [user])
 
   if (!isAuthenticated) {
@@ -97,6 +106,75 @@ export default function Profile() {
   const displayName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.login
   const email = accountEmail(user)
   const loginIsEmail = String(user.login || '').includes('@')
+  const normalizedPhone = normalizePhone(form.phone)
+  const needsPhoneVerification =
+    !user.phoneVerified || normalizedPhone !== normalizePhone(user.phone || '')
+
+  const saveProfile = async (event) => {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    if (!normalizedPhone) {
+      setBusy(false)
+      setError(t('auth.errorPhone'))
+      return
+    }
+
+    if (needsPhoneVerification && !phoneCodeSent) {
+      const result = await startPhoneVerification(normalizedPhone, 'profile-recaptcha')
+      if (!result.ok) {
+        setBusy(false)
+        setError(
+          result.error === 'phone_auth_setup_required'
+            ? t('auth.errorPhoneSetupRequired')
+            : result.error === 'phone_auth_not_configured'
+              ? t('auth.errorPhoneAuthNotConfigured')
+              : result.error === 'rate_limited'
+                ? t('auth.errorPhoneLimit')
+                : t('auth.errorPhoneAuth'),
+        )
+        return
+      }
+      setPhoneCodeSent(true)
+      setBusy(false)
+      return
+    }
+
+    let phoneIdToken
+    if (needsPhoneVerification) {
+      const verification = await confirmPhoneVerification(phoneCode)
+      if (!verification.ok) {
+        setBusy(false)
+        setError(
+          verification.error === 'phone_code_invalid'
+            ? t('auth.errorPhoneCode')
+            : verification.error === 'phone_code_expired'
+              ? t('auth.errorCodeExpired')
+              : t('auth.errorPhoneAuth'),
+        )
+        return
+      }
+      phoneIdToken = verification.phoneIdToken
+    }
+
+    const result = await updateProfile({ ...form, phone: normalizedPhone, phoneIdToken })
+    if (!result?.ok) {
+      setBusy(false)
+      setError(
+        result?.error === 'phone'
+          ? t('auth.errorPhone')
+          : result?.error === 'phone_exists'
+            ? t('auth.errorPhoneExists')
+            : result?.error === 'phone_verification_required'
+              ? t('auth.errorPhoneVerificationRequired')
+              : t('auth.errorValidation'),
+      )
+      return
+    }
+    setPhoneCode('')
+    setPhoneCodeSent(false)
+    setBusy(false)
+  }
 
   return (
     <div className="container page-hero account-page profile-page">
@@ -144,15 +222,7 @@ export default function Profile() {
 
         <form
           className="profile-main account-form-card"
-          onSubmit={async (e) => {
-            e.preventDefault()
-            const result = await updateProfile(form)
-            if (!result?.ok) {
-              setError(result?.error === 'phone' ? t('auth.errorPhone') : t('auth.errorValidation'))
-              return
-            }
-            setError('')
-          }}
+          onSubmit={saveProfile}
         >
           <h2>{t('profile.sectionDetails')}</h2>
           <div className="field-row">
@@ -182,7 +252,12 @@ export default function Profile() {
                 id="profile-phone"
                 value={form.phone}
                 required
-                onChange={(phone) => setForm((prev) => ({ ...prev, phone }))}
+                onChange={(phone) => {
+                  setForm((prev) => ({ ...prev, phone }))
+                  setPhoneCode('')
+                  setPhoneCodeSent(false)
+                  setError('')
+                }}
               />
             </label>
             <label className="field">
@@ -190,6 +265,39 @@ export default function Profile() {
               <input value={email || '—'} readOnly tabIndex={-1} />
             </label>
           </div>
+          {phoneCodeSent ? (
+            <div className="field">
+              <label htmlFor="profile-phone-code">{t('auth.verifyPhoneCode')}</label>
+              <input
+                id="profile-phone-code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="\d{6}"
+                maxLength={6}
+                value={phoneCode}
+                onChange={(event) =>
+                  setPhoneCode(event.target.value.replace(/\D/g, '').slice(0, 6))
+                }
+                placeholder="123456"
+                required
+              />
+              <button
+                type="button"
+                className="auth-resend-link"
+                onClick={async () => {
+                  setBusy(true)
+                  setError('')
+                  const result = await startPhoneVerification(normalizedPhone, 'profile-recaptcha')
+                  setBusy(false)
+                  if (!result.ok) setError(t('auth.errorPhoneAuth'))
+                }}
+                disabled={busy}
+              >
+                {t('auth.resendPhoneCode')}
+              </button>
+            </div>
+          ) : null}
           <div className="field-row">
             <label className="field">
               <span>{t('profile.country')}</span>
@@ -226,10 +334,17 @@ export default function Profile() {
           </div>
           {error ? <p className="form-error">{error}</p> : null}
           <div className="inline-actions profile-form-actions">
-            <button type="submit" className="btn btn-primary">{t('profile.save')}</button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {phoneCodeSent
+                ? t('auth.phoneVerify')
+                : needsPhoneVerification
+                  ? t('auth.phoneSendCode')
+                  : t('profile.save')}
+            </button>
             <Link to="/settings" className="btn btn-secondary">{t('settings.title')}</Link>
           </div>
         </form>
+        {firebaseConfig ? <div id="profile-recaptcha" /> : null}
       </div>
     </div>
   )

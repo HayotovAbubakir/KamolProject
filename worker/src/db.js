@@ -258,7 +258,7 @@ async function ensureChatReactions(env) {
 }
 
 async function ensureEmailAuth(env) {
-  const userColumns = ['email TEXT', 'region TEXT', 'country TEXT']
+  const userColumns = ['email TEXT', 'region TEXT', 'country TEXT', 'phone_verified_at TEXT']
   for (const spec of userColumns) {
     try {
       await env.DB.prepare(`ALTER TABLE users ADD COLUMN ${spec}`).run()

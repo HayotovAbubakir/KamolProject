@@ -317,8 +317,11 @@ function tooManyRequests() {
   return error(429, 'rate_limited')
 }
 
-function requireUser(user) {
+function requireUser(user, allowUnverifiedPhone = false) {
   if (!user) return error(401, 'auth')
+  if (!allowUnverifiedPhone && !user.phoneVerified) {
+    return error(403, 'phone_verification_required')
+  }
   return null
 }
 
@@ -397,7 +400,7 @@ async function handleApi(request, env) {
       user,
       projects,
       social,
-      ...workspace,
+      ...(user?.phoneVerified ? workspace : {}),
       publicConfig: {
         googleClientId: String(env.GOOGLE_CLIENT_ID || '').trim(),
         firebase: firebasePublicConfig(env),
@@ -435,6 +438,9 @@ async function handleApi(request, env) {
     if (!cleanLogin) return error(400, 'invalid_login')
     if (!firstName || !lastName || !phone || password.length < 8) {
       return error(400, phone ? 'validation' : 'phone')
+    }
+    if (await env.DB.prepare('SELECT id FROM users WHERE phone = ? LIMIT 1').bind(phone).first()) {
+      return error(409, 'phone_exists')
     }
 
     const loginTaken = await env.DB.prepare('SELECT id FROM users WHERE login = ?')
@@ -508,6 +514,21 @@ async function handleApi(request, env) {
       return error(429, 'code_invalid')
     }
 
+    const phoneIdToken = String(body.phoneIdToken || '').trim()
+    if (!phoneIdToken || phoneIdToken.length > 5000) return error(400, 'phone_code_invalid')
+    const phoneVerification = await verifyFirebasePhoneToken(
+      env,
+      phoneIdToken,
+      pending.phone,
+      pending.created_at,
+    )
+    if (!phoneVerification.ok) {
+      return error(
+        phoneVerification.error === 'phone_auth_not_configured' ? 503 : 401,
+        phoneVerification.error,
+      )
+    }
+
     const codeHash = await hashVerificationCode(code, email)
     if (codeHash !== pending.code_hash) {
       await env.DB.prepare(
@@ -525,11 +546,18 @@ async function handleApi(request, env) {
       await env.DB.prepare('DELETE FROM registration_pending WHERE id = ?').bind(pending.id).run()
       return error(409, 'login_exists')
     }
+    const phoneTaken = await env.DB.prepare('SELECT id FROM users WHERE phone = ? LIMIT 1')
+      .bind(pending.phone)
+      .first()
+    if (phoneTaken) {
+      await env.DB.prepare('DELETE FROM registration_pending WHERE id = ?').bind(pending.id).run()
+      return error(409, 'phone_exists')
+    }
 
     const id = uid('u')
     await env.DB.prepare(
-      `INSERT INTO users (id, login, email, first_name, last_name, phone, password_hash, provider, role, picture, google_id, email_verified, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'local', 'user', '', NULL, 1, ?)`,
+      `INSERT INTO users (id, login, email, first_name, last_name, phone, phone_verified_at, password_hash, provider, role, picture, google_id, email_verified, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'local', 'user', '', NULL, 1, ?)`,
     )
       .bind(
         id,
@@ -538,6 +566,7 @@ async function handleApi(request, env) {
         pending.first_name,
         pending.last_name,
         pending.phone,
+        nowIso(),
         pending.password_hash,
         nowIso(),
       )
@@ -635,9 +664,15 @@ async function handleApi(request, env) {
     if (matches?.length !== 1) return error(401, 'invalid_phone_account')
 
     const found = matches[0]
+    await env.DB.prepare('UPDATE users SET phone_verified_at = ? WHERE id = ?')
+      .bind(nowIso(), found.id)
+      .run()
+    const verifiedUser = await env.DB.prepare('SELECT * FROM users WHERE id = ?')
+      .bind(found.id)
+      .first()
     const session = await createSession(env, found.id)
     return json(
-      { ok: true, user: (await import('./utils.js')).safeUser(found) },
+      { ok: true, user: (await import('./utils.js')).safeUser(verifiedUser) },
       200,
       { 'Set-Cookie': sessionCookie(session.token, SESSION_DAYS * 86400, secure) },
     )
@@ -744,7 +779,7 @@ async function handleApi(request, env) {
   }
 
   if (path === '/api/auth/email/send' && method === 'POST') {
-    const denied = requireUser(user)
+    const denied = requireUser(user, true)
     if (denied) return denied
     if (user.provider !== 'google' || user.emailVerified) return json({ ok: true, skipped: true })
     const body = await readJson(request)
@@ -759,7 +794,7 @@ async function handleApi(request, env) {
   }
 
   if (path === '/api/auth/email/verify' && method === 'POST') {
-    const denied = requireUser(user)
+    const denied = requireUser(user, true)
     if (denied) return denied
     if (user.provider !== 'google' || user.emailVerified) {
       return json({ ok: true, user })
@@ -799,13 +834,47 @@ async function handleApi(request, env) {
   }
 
   if (path === '/api/users/me' && method === 'PATCH') {
-    const denied = requireUser(user)
+    const denied = requireUser(user, true)
     if (denied) return denied
     const body = await readJson(request)
     let phone = null
+    let phoneVerifiedAt = null
     if (body?.phone != null) {
       phone = normalizePhone(body.phone)
       if (!phone) return error(400, 'phone')
+      const currentPhone = normalizePhone(user.phone || '')
+      if (phone !== currentPhone || !user.phoneVerified) {
+        const phoneIdToken = String(body.phoneIdToken || '').trim()
+        if (!phoneIdToken || phoneIdToken.length > 5000) {
+          return error(400, 'phone_verification_required')
+        }
+        if (!firebasePublicConfig(env)) return error(503, 'phone_auth_not_configured')
+        if (
+          await isRateLimited(env, `phone-profile-ip:${clientIp(request)}`, 20, 900)
+          || await isRateLimited(env, `phone-profile:${user.id}`, 8, 900)
+        ) {
+          return tooManyRequests()
+        }
+        const verification = await verifyFirebasePhoneToken(
+          env,
+          phoneIdToken,
+          phone,
+          new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+        )
+        if (!verification.ok) {
+          return error(
+            verification.error === 'phone_auth_not_configured' ? 503 : 401,
+            verification.error,
+          )
+        }
+        const duplicate = await env.DB.prepare(
+          'SELECT id FROM users WHERE phone = ? AND id != ? LIMIT 1',
+        )
+          .bind(phone, user.id)
+          .first()
+        if (duplicate) return error(409, 'phone_exists')
+        phoneVerifiedAt = nowIso()
+      }
     }
     const region = body?.region != null ? String(body.region).trim().slice(0, 80) : null
     const country = body?.country != null ? String(body.country).trim().slice(0, 80) : null
@@ -814,6 +883,7 @@ async function handleApi(request, env) {
         first_name = COALESCE(?, first_name),
         last_name = COALESCE(?, last_name),
         phone = COALESCE(?, phone),
+        phone_verified_at = COALESCE(?, phone_verified_at),
         region = COALESCE(?, region),
         country = COALESCE(?, country)
        WHERE id = ?`,
@@ -822,6 +892,7 @@ async function handleApi(request, env) {
         body?.firstName != null ? String(body.firstName).trim() : null,
         body?.lastName != null ? String(body.lastName).trim() : null,
         phone,
+        phoneVerifiedAt,
         region,
         country,
         user.id,
@@ -832,7 +903,7 @@ async function handleApi(request, env) {
   }
 
   if (path === '/api/auth/password' && method === 'POST') {
-    const denied = requireUser(user)
+    const denied = requireUser(user, true)
     if (denied) return denied
     if (await isRateLimited(env, `password:${user.id}`, 10, 900)) return tooManyRequests()
     const body = await readJson(request)

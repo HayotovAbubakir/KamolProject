@@ -85,10 +85,10 @@ function userNeedsEmailCode(user) {
 }
 
 function userNeedsProfile(user) {
-  if (!user || user.role === 'owner') return false
+  if (!user) return false
   const firstName = String(user.firstName || '').trim()
   const lastName = String(user.lastName || '').trim()
-  return !firstName || !lastName || !normalizePhone(user.phone || '')
+  return !firstName || !lastName || !normalizePhone(user.phone || '') || !user.phoneVerified
 }
 
 export function AppProvider({ children }) {
@@ -416,6 +416,7 @@ export function AppProvider({ children }) {
   const startRegister = useCallback(async ({ firstName, lastName, phone, email, login, password }) => {
     const cleanPhone = normalizePhone(phone)
     if (!cleanPhone) return { ok: false, error: 'phone' }
+    if (!firebaseConfig) return { ok: false, error: 'phone_auth_not_configured' }
     return runBusy(async () => {
       try {
         await api.registerStart({
@@ -427,17 +428,23 @@ export function AppProvider({ children }) {
           password,
           locale,
         })
-        return { ok: true }
+        return sendFirebasePhoneCode(firebaseConfig, cleanPhone, 'auth-phone-recaptcha')
       } catch (err) {
         return { ok: false, error: err.code || 'validation' }
       }
     })
-  }, [locale, runBusy])
+  }, [firebaseConfig, locale, runBusy])
 
-  const completeRegister = useCallback(async ({ email, code }) => {
+  const completeRegister = useCallback(async ({ email, code, phoneCode }) => {
     return runBusy(async () => {
       try {
-        const data = await api.registerComplete({ email, code })
+        const verification = await confirmFirebasePhoneCode(phoneCode)
+        if (!verification.ok) return verification
+        const data = await api.registerComplete({
+          email,
+          code,
+          phoneIdToken: verification.phoneIdToken,
+        })
         await hydrateUserData(data.user)
         closeAuth()
         showToast(translate(locale, 'toast.registered'))
@@ -474,8 +481,21 @@ export function AppProvider({ children }) {
     const normalizedPhone = normalizeUzPhone(phone)
     if (!normalizedPhone) return { ok: false, error: 'phone' }
     if (!firebaseConfig) return { ok: false, error: 'phone_auth_not_configured' }
-    return runBusy(() => sendFirebasePhoneCode(firebaseConfig, normalizedPhone))
+    return runBusy(() =>
+      sendFirebasePhoneCode(firebaseConfig, normalizedPhone, 'auth-phone-recaptcha'),
+    )
   }, [firebaseConfig, runBusy])
+
+  const startPhoneVerification = useCallback(async (phone, containerId) => {
+    const normalizedPhone = normalizePhone(phone)
+    if (!normalizedPhone) return { ok: false, error: 'phone' }
+    if (!firebaseConfig) return { ok: false, error: 'phone_auth_not_configured' }
+    return runBusy(() => sendFirebasePhoneCode(firebaseConfig, normalizedPhone, containerId))
+  }, [firebaseConfig, runBusy])
+
+  const confirmPhoneVerification = useCallback(async (code) => {
+    return runBusy(() => confirmFirebasePhoneCode(code))
+  }, [runBusy])
 
   const loginWithPhone = useCallback(async ({ phone, phoneCode }) => {
     const normalizedPhone = normalizeUzPhone(phone)
@@ -554,10 +574,15 @@ export function AppProvider({ children }) {
   const updateProfile = useCallback(async (patch) => {
     if (!user) return { ok: false }
     const next = { ...patch }
+    let phoneChanged = false
     if (patch.phone != null) {
       const cleanPhone = normalizePhone(patch.phone)
       if (!cleanPhone) return { ok: false, error: 'phone' }
       next.phone = cleanPhone
+      phoneChanged = cleanPhone !== normalizePhone(user.phone || '')
+    }
+    if ((phoneChanged || !user.phoneVerified) && !patch.phoneIdToken) {
+      return { ok: false, error: 'phone_verification_required' }
     }
     return runBusy(async () => {
       try {
@@ -1402,6 +1427,8 @@ export function AppProvider({ children }) {
     completeRegister,
     login,
     startPhoneLogin,
+    startPhoneVerification,
+    confirmPhoneVerification,
     loginWithPhone,
     loginWithGoogle,
     logout,
@@ -1500,6 +1527,8 @@ export function AppProvider({ children }) {
     completeRegister,
     login,
     startPhoneLogin,
+    startPhoneVerification,
+    confirmPhoneVerification,
     loginWithPhone,
     loginWithGoogle,
     logout,
