@@ -7,6 +7,7 @@ let verifiedPhoneIdToken = ''
 function firebaseErrorCode(error) {
   if (error?.code === 'auth/invalid-verification-code') return 'phone_code_invalid'
   if (error?.code === 'auth/code-expired') return 'phone_code_expired'
+  if (error?.code === 'auth/operation-not-allowed') return 'phone_auth_setup_required'
   if (error?.code === 'auth/too-many-requests' || error?.code === 'auth/quota-exceeded') {
     return 'rate_limited'
   }

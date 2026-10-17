@@ -134,6 +134,7 @@ export default function AuthModal() {
     if (code === 'phone_code_invalid') return t('auth.errorPhoneCode')
     if (code === 'phone_code_expired') return t('auth.errorCodeExpired')
     if (code === 'rate_limited') return t('auth.errorPhoneLimit')
+    if (code === 'phone_auth_setup_required') return t('auth.errorPhoneSetupRequired')
     if (code === 'invalid_phone_account') return t('auth.errorPhoneAccountNotFound')
     if (code === 'phone_auth_not_configured') return t('auth.errorPhoneAuthNotConfigured')
     if (code === 'phone_auth_failed') return t('auth.errorPhoneAuth')
