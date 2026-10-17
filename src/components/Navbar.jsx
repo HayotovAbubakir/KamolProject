@@ -30,7 +30,7 @@ function CartIcon() {
 }
 
 export default function Navbar() {
-  const { cartCount, t, isOwner } = useApp()
+  const { cartCount, unreadCount, t, isOwner, isAuthenticated } = useApp()
   const location = useLocation()
   const [scrolled, setScrolled] = useState(false)
   const [navVisible, setNavVisible] = useState(true)
@@ -96,6 +96,25 @@ export default function Navbar() {
         </nav>
 
         <div className="nav-actions">
+          {isAuthenticated ? (
+            <NavLink
+              to="/notifications"
+              className="nav-cart"
+              aria-label={`${t('account.notifications')}${unreadCount ? `, ${unreadCount}` : ''}`}
+              title={t('account.notifications')}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              {unreadCount > 0 ? <span className="nav-cart-count">{unreadCount}</span> : null}
+            </NavLink>
+          ) : null}
           <NavLink
             to="/cart"
             className="nav-cart"

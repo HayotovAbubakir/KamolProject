@@ -3,7 +3,10 @@ import { Navigate } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import ChatThread from '../components/ChatThread'
 import ChatCompose from '../components/ChatCompose'
+import ChatFullscreenButton from '../components/ChatFullscreenButton'
+import ChatFullscreenLayer from '../components/ChatFullscreenLayer'
 import { useApp } from '../context/useApp'
+import { useChatFullscreen } from '../hooks/useChatFullscreen'
 
 export default function Messages() {
   const {
@@ -32,6 +35,7 @@ export default function Messages() {
 
   const thread = user?.id && !isOwner ? getThread(user.id) : []
   const [reply, setReply] = useState(null)
+  const [chatFullscreen, setChatFullscreen] = useChatFullscreen()
 
   if (!isAuthenticated) {
     return (
@@ -55,10 +59,17 @@ export default function Messages() {
         <h1>{t('chat.title')}</h1>
       </Reveal>
 
-      <div className="chat-panel chat-panel-solo">
+      <ChatFullscreenLayer active={chatFullscreen} className="chat-panel chat-panel-solo">
         <div className="chat-panel-head">
-          <strong>{t('chat.withOwner')}</strong>
-          <small>owner</small>
+          <div>
+            <strong>{t('chat.withOwner')}</strong>
+            <small>owner</small>
+          </div>
+          <ChatFullscreenButton
+            isFullscreen={chatFullscreen}
+            onClick={() => setChatFullscreen((value) => !value)}
+            t={t}
+          />
         </div>
         <ChatThread
           messages={thread}
@@ -80,7 +91,7 @@ export default function Messages() {
             return result
           }}
         />
-      </div>
+      </ChatFullscreenLayer>
     </div>
   )
 }

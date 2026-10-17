@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import ProjectVisual from './ProjectVisual'
+import { useApp } from '../context/useApp'
 
 const PLACEHOLDER_TONES = ['teal', 'blue', 'ember']
 
@@ -19,6 +20,7 @@ function buildPlaceholders(labels) {
 }
 
 export default function ProjectSlider({ projects, locale, viewLabel, emptyTitle, emptyCopy }) {
+  const { toggleProjectLike } = useApp()
   const slides = useMemo(() => {
     if (projects?.length) return projects
     return buildPlaceholders({
@@ -33,16 +35,13 @@ export default function ProjectSlider({ projects, locale, viewLabel, emptyTitle,
   const dragStart = useRef(0)
   const didDrag = useRef(false)
   const count = slides.length
-
-  useEffect(() => {
-    setActiveIndex(0)
-  }, [count])
+  const selectedIndex = Math.min(activeIndex, count - 1)
 
   useEffect(() => {
     if (isDragging || count < 2) return undefined
 
     const timer = window.setTimeout(() => {
-      setActiveIndex((current) => (current + 1) % count)
+      setActiveIndex((current) => (Math.min(current, count - 1) + 1) % count)
     }, 4000)
 
     return () => window.clearTimeout(timer)
@@ -71,8 +70,8 @@ export default function ProjectSlider({ projects, locale, viewLabel, emptyTitle,
   const handlePointerMove = (event) => {
     if (!isDragging) return
     const rawDistance = event.clientX - dragStart.current
-    const atStart = activeIndex === 0 && rawDistance > 0
-    const atEnd = activeIndex === count - 1 && rawDistance < 0
+    const atStart = selectedIndex === 0 && rawDistance > 0
+    const atEnd = selectedIndex === count - 1 && rawDistance < 0
     const distance = atStart || atEnd ? rawDistance * 0.18 : rawDistance
     if (Math.abs(distance) > 5) didDrag.current = true
     setDragOffset(distance)
@@ -82,11 +81,11 @@ export default function ProjectSlider({ projects, locale, viewLabel, emptyTitle,
     if (!isDragging) return
     const threshold = Math.min(90, event.currentTarget.clientWidth * 0.12)
 
-    if (dragOffset < -threshold && activeIndex < count - 1) {
-      setActiveIndex(activeIndex + 1)
+    if (dragOffset < -threshold && selectedIndex < count - 1) {
+      setActiveIndex(selectedIndex + 1)
     }
-    if (dragOffset > threshold && activeIndex > 0) {
-      setActiveIndex(activeIndex - 1)
+    if (dragOffset > threshold && selectedIndex > 0) {
+      setActiveIndex(selectedIndex - 1)
     }
 
     setDragOffset(0)
@@ -116,16 +115,16 @@ export default function ProjectSlider({ projects, locale, viewLabel, emptyTitle,
       <div
         className="project-slider-track"
         style={{
-          transform: `translateX(calc(-${activeIndex * 100}% + ${dragOffset}px))`,
+          transform: `translateX(calc(-${selectedIndex * 100}% + ${dragOffset}px))`,
         }}
       >
         {slides.map((project, index) => (
           <article
             key={project.id}
-            className={`project-slide ${index === activeIndex ? 'is-active' : ''}${
+            className={`project-slide ${index === selectedIndex ? 'is-active' : ''}${
               project.placeholder ? ' is-placeholder' : ''
             }`}
-            aria-hidden={index !== activeIndex}
+            aria-hidden={index !== selectedIndex}
           >
             <div className="project-slide-media">
               {project.coverImage && !project.placeholder ? (
@@ -143,24 +142,25 @@ export default function ProjectSlider({ projects, locale, viewLabel, emptyTitle,
             <div className="project-slide-copy">
               <span>{project.placeholder ? 'Soon · 2026' : 'Residence · 2026'}</span>
               <h3>{project.name}</h3>
+              {!project.placeholder ? (
+                <button
+                  type="button"
+                  className={`project-like-button${project.likedByUser ? ' is-liked' : ''}`}
+                  onClick={() => toggleProjectLike(project.id)}
+                  aria-pressed={Boolean(project.likedByUser)}
+                >
+                  <span aria-hidden="true">{project.likedByUser ? '♥' : '♡'}</span>
+                  <span>{Number(project.likesCount || 50).toLocaleString()}</span>
+                </button>
+              ) : null}
               <p>{project.description?.[locale] || project.description?.uz || ''}</p>
-              {project.placeholder ? (
-                <Link
-                  to="/projects"
-                  className="text-arrow-link"
-                  tabIndex={index === activeIndex ? 0 : -1}
-                >
-                  {viewLabel} <span>↗</span>
-                </Link>
-              ) : (
-                <Link
-                  to={`/projects/${encodeURIComponent(project.id)}`}
-                  className="text-arrow-link"
-                  tabIndex={index === activeIndex ? 0 : -1}
-                >
-                  {viewLabel} <span>↗</span>
-                </Link>
-              )}
+              <Link
+                to={project.placeholder ? '/projects' : `/projects/${encodeURIComponent(project.id)}`}
+                className="text-arrow-link"
+                tabIndex={index === selectedIndex ? 0 : -1}
+              >
+                {viewLabel} <span>↗</span>
+              </Link>
             </div>
           </article>
         ))}
@@ -172,10 +172,10 @@ export default function ProjectSlider({ projects, locale, viewLabel, emptyTitle,
             <button
               key={project.id}
               type="button"
-              className={index === activeIndex ? 'is-active' : ''}
+              className={index === selectedIndex ? 'is-active' : ''}
               onClick={() => goTo(index)}
               aria-label={`${index + 1}: ${project.name}`}
-              aria-current={index === activeIndex ? 'true' : undefined}
+              aria-current={index === selectedIndex ? 'true' : undefined}
             >
               <span />
             </button>
@@ -183,13 +183,13 @@ export default function ProjectSlider({ projects, locale, viewLabel, emptyTitle,
         </div>
 
         <div className="project-slider-arrows">
-          <button type="button" onClick={() => goTo(activeIndex - 1)} aria-label="Previous project">
+          <button type="button" onClick={() => goTo(selectedIndex - 1)} aria-label="Previous project">
             ←
           </button>
           <span>
-            {String(activeIndex + 1).padStart(2, '0')} / {String(count).padStart(2, '0')}
+            {String(selectedIndex + 1).padStart(2, '0')} / {String(count).padStart(2, '0')}
           </span>
-          <button type="button" onClick={() => goTo(activeIndex + 1)} aria-label="Next project">
+          <button type="button" onClick={() => goTo(selectedIndex + 1)} aria-label="Next project">
             →
           </button>
         </div>

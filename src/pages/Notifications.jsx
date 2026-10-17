@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import Reveal from '../components/Reveal'
 import { useApp } from '../context/useApp'
 
@@ -9,6 +10,12 @@ export default function Notifications() {
     isAuthenticated,
     openAuth,
   } = useApp()
+
+  useEffect(() => {
+    if (!isAuthenticated || !notifications.some((item) => !item.read)) return undefined
+    const timer = window.setTimeout(markNotificationsRead, 0)
+    return () => window.clearTimeout(timer)
+  }, [isAuthenticated, markNotificationsRead, notifications])
 
   if (!isAuthenticated) {
     return (
@@ -29,11 +36,6 @@ export default function Notifications() {
       <Reveal>
         <div className="projects-title-row">
           <h1>{t('notif.title')}</h1>
-          {notifications.length ? (
-            <button type="button" className="btn btn-secondary" onClick={markNotificationsRead}>
-              {t('notif.markRead')}
-            </button>
-          ) : null}
         </div>
       </Reveal>
 

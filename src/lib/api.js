@@ -38,6 +38,7 @@ export const api = {
   registerStart: (body) => request('/api/auth/register/start', { method: 'POST', body }),
   registerComplete: (body) => request('/api/auth/register/complete', { method: 'POST', body }),
   login: (body) => request('/api/auth/login', { method: 'POST', body }),
+  loginPhone: (body) => request('/api/auth/login/phone', { method: 'POST', body }),
   loginGoogle: (accessToken, locale) =>
     request('/api/auth/google', { method: 'POST', body: { accessToken, locale } }),
   sendEmailCode: (locale, force = false) =>
@@ -52,7 +53,24 @@ export const api = {
 
   projects: () => request('/api/projects'),
   project: (id) => request(`/api/projects/${encodeURIComponent(id)}`),
-  createProject: (body) => request('/api/projects', { method: 'POST', body }),
+  social: () => request('/api/social'),
+  socialInteractions: (mediaId) =>
+    request(`/api/social/media/${encodeURIComponent(mediaId)}/interactions`),
+  likeSocialMedia: (mediaId) =>
+    request(`/api/social/media/${encodeURIComponent(mediaId)}/like`, { method: 'POST' }),
+  commentSocialMedia: (mediaId, text) =>
+    request(`/api/social/media/${encodeURIComponent(mediaId)}/comments`, {
+      method: 'POST',
+      body: { text },
+    }),
+  likeProject: (id) => request(`/api/projects/${encodeURIComponent(id)}/like`, { method: 'POST' }),
+  deleteSocialMedia: (id) =>
+    request(`/api/social/media/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  createProject: (body, requestId) =>
+    request('/api/projects', {
+      method: 'POST',
+      body: { ...body, requestId },
+    }),
   deleteProject: (id) => request(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   updateProject: (id, body) =>
     request(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
@@ -61,6 +79,16 @@ export const api = {
       `/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`,
       { method: 'DELETE' },
     ),
+  updateProjectFileVisibility: (projectId, fileId, showBeforePurchase) =>
+    request(
+      `/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/visibility`,
+      { method: 'PATCH', body: { showBeforePurchase } },
+    ),
+  reorderProjectGallery: (projectId, fileIds) =>
+    request(`/api/projects/${encodeURIComponent(projectId)}/gallery-order`, {
+      method: 'PATCH',
+      body: { fileIds },
+    }),
 
   getSaved: () => request('/api/saved'),
   saveProject: (id) => request(`/api/saved/${encodeURIComponent(id)}`, { method: 'POST' }),

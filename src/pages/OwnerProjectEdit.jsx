@@ -4,8 +4,11 @@ import Reveal from '../components/Reveal'
 import Spinner from '../components/Spinner'
 import ModalPortal from '../components/ModalPortal'
 import ProjectFields from '../components/ProjectFields'
+import FileVisibilityButton from '../components/FileVisibilityButton'
+import GalleryOrderList from '../components/GalleryOrderList'
 import { useApp } from '../context/useApp'
 import { projectAttachments, fileChipLabel } from '../lib/projectFiles'
+import { resizeFloorDetails } from '../lib/floorDetails'
 
 const BACK_HREF = '/owner?tab=projects'
 
@@ -27,25 +30,15 @@ function formFromProject(project) {
     bedrooms: asText(project.bedrooms, '0'),
     bathrooms: asText(project.bathrooms, '0'),
     stories: asText(project.stories, '1'),
+    floorDetails: resizeFloorDetails(
+      project.floorDetails,
+      project.stories,
+      { bedrooms: project.bedrooms, bathrooms: project.bathrooms },
+    ),
     widthM: asText(project.widthM, '0'),
     depthM: asText(project.depthM, '0'),
     garageCars: asText(project.garageCars, '0'),
   }
-}
-
-function useConfirmCountdown(active) {
-  const [wait, setWait] = useState(3)
-  useEffect(() => {
-    if (!active) return undefined
-    const timer = window.setInterval(() => {
-      setWait((current) => Math.max(0, current - 1))
-    }, 1000)
-    return () => {
-      window.clearInterval(timer)
-      setWait(3)
-    }
-  }, [active])
-  return wait
 }
 
 function PickButton({ label, accept, multiple = false, onFiles, disabled }) {
@@ -73,6 +66,8 @@ function EditView({ project }) {
     updateProject,
     addProjectFiles,
     removeProjectFile,
+    updateProjectFileVisibility,
+    reorderProjectGallery,
     removeProject,
     downloadProjectFile,
   } = useApp()
@@ -83,7 +78,6 @@ function EditView({ project }) {
   const [uploading, setUploading] = useState('')
   const [pending, setPending] = useState(null)
   const [removing, setRemoving] = useState(false)
-  const wait = useConfirmCountdown(Boolean(pending))
   const attachments = projectAttachments(project)
   const gallery = project.gallery || []
 
@@ -103,7 +97,10 @@ function EditView({ project }) {
   const onSave = async (event) => {
     event.preventDefault()
     setSaving(true)
-    const result = await updateProject(project.id, form)
+    const result = await updateProject(project.id, {
+      ...form,
+      floorDetails: resizeFloorDetails(form.floorDetails, form.stories),
+    })
     setSaving(false)
     setFormError(result.ok ? '' : t('owner.projectError'))
   }
@@ -206,10 +203,26 @@ function EditView({ project }) {
               />
             </header>
             {gallery.length ? (
-              <div className="gallery-previews">
-                {gallery.map((item) => (
-                  <div key={item.id} className="gallery-preview-item">
+              <GalleryOrderList
+                items={gallery}
+                label={t('owner.dragToReorder')}
+                onReorder={(reordered) =>
+                  reorderProjectGallery(project.id, reordered.map((entry) => entry.id))
+                }
+                renderItem={(item) => (
+                  <div className="gallery-preview-item">
                     <img src={item.url} alt="" />
+                    <FileVisibilityButton
+                      visible={Boolean(item.showBeforePurchase)}
+                      t={t}
+                      onClick={() =>
+                        updateProjectFileVisibility(
+                          project.id,
+                          item.id,
+                          !item.showBeforePurchase,
+                        )
+                      }
+                    />
                     <button
                       type="button"
                       className="gallery-preview-remove"
@@ -219,8 +232,8 @@ function EditView({ project }) {
                       ×
                     </button>
                   </div>
-                ))}
-              </div>
+                )}
+              />
             ) : (
               <p className="owner-catalog-empty">{t('owner.noFile')}</p>
             )}
@@ -231,12 +244,6 @@ function EditView({ project }) {
               <h2>
                 {t('owner.projectFiles')} <small>{attachments.length}</small>
               </h2>
-              <PickButton
-                label={uploading === 'file' ? t('owner.uploading') : t('owner.addFiles')}
-                multiple
-                disabled={Boolean(uploading)}
-                onFiles={upload('')}
-              />
             </header>
             {attachments.length ? (
               <ul className="upload-file-list">
@@ -249,6 +256,17 @@ function EditView({ project }) {
                     >
                       {fileChipLabel(file)}
                     </button>
+                    <FileVisibilityButton
+                      visible={Boolean(file.showBeforePurchase)}
+                      t={t}
+                      onClick={() =>
+                        updateProjectFileVisibility(
+                          project.id,
+                          file.id,
+                          !file.showBeforePurchase,
+                        )
+                      }
+                    />
                     <button
                       type="button"
                       className="upload-file-delete"
@@ -265,6 +283,12 @@ function EditView({ project }) {
             ) : (
               <p className="owner-catalog-empty">{t('owner.noFilesYet')}</p>
             )}
+            <PickButton
+              label={uploading === 'file' ? t('owner.uploading') : t('owner.addFiles')}
+              multiple
+              disabled={Boolean(uploading)}
+              onFiles={upload('file')}
+            />
           </section>
         </div>
       </div>
@@ -311,7 +335,7 @@ function EditView({ project }) {
                 <button
                   type="button"
                   className="btn btn-danger"
-                  disabled={wait > 0 || removing}
+                  disabled={removing}
                   onClick={confirm}
                 >
                   {removing ? (
@@ -319,8 +343,6 @@ function EditView({ project }) {
                       <Spinner />
                       {t('owner.deleting')}
                     </>
-                  ) : wait > 0 ? (
-                    `${t('owner.deleteYes')} (${wait})`
                   ) : (
                     t('owner.deleteYes')
                   )}

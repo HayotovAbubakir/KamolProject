@@ -1,11 +1,22 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { translate } from '../i18n/translations'
 import { AppContext } from './app-context'
 import { api, fileDownloadUrl, filePreviewUrl } from '../lib/api'
-import { uploadProjectFile } from '../lib/upload'
+import { uploadProjectFile, UPLOAD_CHUNK_SIZE } from '../lib/upload'
+import {
+  listProjectUploads,
+  removeProjectUpload,
+  saveProjectUpload,
+} from '../lib/projectUploadQueue'
 import { kindFromFileName, previewType, projectAttachments } from '../lib/projectFiles'
-import { normalizePhone } from '../lib/phone'
+import { normalizePhone, normalizeUzPhone } from '../lib/phone'
 import { decodeReply, encodeReply } from '../lib/chatReply'
+import {
+  confirmFirebasePhoneCode,
+  resetFirebasePhoneCode,
+  sendFirebasePhoneCode,
+} from '../lib/firebasePhoneAuth'
+import { playNotificationSound } from '../lib/notificationSound'
 
 const OWNER_LOGIN = 'owner'
 const PROJECTS_CACHE_KEY = 'kamol-projects'
@@ -38,15 +49,25 @@ function initialsFrom(user) {
 function buildUploadJobs(payload) {
   const jobs = []
   if (payload.imageFile) jobs.push({ kind: 'image', file: payload.imageFile })
-  for (const file of payload.galleryFiles || []) jobs.push({ kind: 'gallery', file })
-  for (const file of payload.pdfFiles || []) jobs.push({ kind: 'pdf', file })
-  if (payload.pdfFile) jobs.push({ kind: 'pdf', file: payload.pdfFile })
-  for (const file of payload.zipFiles || []) jobs.push({ kind: 'zip', file })
-  if (payload.zipFile) jobs.push({ kind: 'zip', file: payload.zipFile })
-  for (const file of payload.extraFiles || []) {
-    const kind = kindFromFileName(file.name, file.type)
-    jobs.push({ kind: kind === 'gallery' ? 'file' : kind, file })
+  for (const [index, file] of (payload.galleryFiles || []).entries()) {
+    jobs.push({
+      kind: 'gallery',
+      file,
+      showBeforePurchase: payload.galleryVisibility?.[index] ?? true,
+    })
   }
+  for (const file of payload.pdfFiles || []) jobs.push({ kind: 'file', file })
+  if (payload.pdfFile) jobs.push({ kind: 'pdf', file: payload.pdfFile })
+  for (const file of payload.zipFiles || []) jobs.push({ kind: 'file', file })
+  if (payload.zipFile) jobs.push({ kind: 'zip', file: payload.zipFile })
+  for (const entry of payload.attachmentFiles || []) {
+    jobs.push({
+      kind: 'file',
+      file: entry.file,
+      showBeforePurchase: Boolean(entry.showBeforePurchase),
+    })
+  }
+  for (const file of payload.extraFiles || []) jobs.push({ kind: 'file', file })
   return jobs
 }
 
@@ -54,7 +75,7 @@ function withRole(user) {
   if (!user) return null
   return {
     ...user,
-    role: user.login === OWNER_LOGIN || user.role === 'owner' ? 'owner' : 'user',
+    role: user.login === OWNER_LOGIN && user.role === 'owner' ? 'owner' : 'user',
   }
 }
 
@@ -78,6 +99,13 @@ export function AppProvider({ children }) {
   const [authMode, setAuthMode] = useState('login')
   const [user, setUser] = useState(null)
   const [projects, setProjects] = useState(cachedProjects)
+  const [projectUploadProgress, setProjectUploadProgress] = useState(null)
+  const activeProjectUploadsRef = useRef(new Set())
+  const projectsRef = useRef(cachedProjects)
+  const [socialContent, setSocialContent] = useState({
+    brand: { stories: [], highlights: [] },
+    projects: {},
+  })
   const [chatTick, setChatTick] = useState(0)
   const [chatThreads, setChatThreads] = useState({})
   const [unreadChatCount, setUnreadChatCount] = useState(0)
@@ -89,6 +117,8 @@ export function AppProvider({ children }) {
   const [purchases, setPurchases] = useState([])
   const [purchasedIds, setPurchasedIds] = useState([])
   const [notifications, setNotifications] = useState([])
+  const notificationsRef = useRef([])
+  const notificationsInitializedRef = useRef(false)
   const [toast, setToast] = useState(null)
   const [weakPassword, setWeakPassword] = useState(false)
   const [phonePromptOpen, setPhonePromptOpen] = useState(false)
@@ -96,6 +126,7 @@ export function AppProvider({ children }) {
   const [googleClientId, setGoogleClientId] = useState(() =>
     String(import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim(),
   )
+  const [firebaseConfig, setFirebaseConfig] = useState(null)
   const [locale, setLocale] = useState(() => {
     try {
       return localStorage.getItem('kamol-locale') || 'uz'
@@ -110,6 +141,10 @@ export function AppProvider({ children }) {
       return 'light'
     }
   })
+
+  useEffect(() => {
+    projectsRef.current = projects
+  }, [projects])
 
   const showToast = useCallback((message, type = 'success', options = {}) => {
     setToast({
@@ -130,11 +165,24 @@ export function AppProvider({ children }) {
     }
   }, [])
 
-  const refreshNotifications = useCallback(async () => {
+  const refreshNotifications = useCallback(async ({ playSound = false } = {}) => {
     try {
       const data = await api.getNotifications()
-      setNotifications(data.notifications || [])
+      const nextNotifications = data.notifications || []
+      const previousIds = new Set(notificationsRef.current.map((item) => item.id))
+      if (
+        playSound &&
+        notificationsInitializedRef.current &&
+        nextNotifications.some((item) => !previousIds.has(item.id))
+      ) {
+        playNotificationSound()
+      }
+      notificationsRef.current = nextNotifications
+      notificationsInitializedRef.current = true
+      setNotifications(nextNotifications)
     } catch {
+      notificationsRef.current = []
+      notificationsInitializedRef.current = false
       setNotifications([])
     }
   }, [])
@@ -175,12 +223,15 @@ export function AppProvider({ children }) {
   const applyWorkspace = useCallback((data) => {
     setSavedIds(data.savedIds || [])
     setCartItems(data.cartItems || [])
+    notificationsRef.current = data.notifications || []
+    notificationsInitializedRef.current = true
     setNotifications(data.notifications || [])
     setPurchases(data.purchases || [])
     setPurchasedIds(data.purchaseIds || data.ids || [])
     setUnreadChatCount(Number(data.unreadChatCount || 0))
     setAdminUsers(data.adminUsers || [])
     setOwnerStats(data.ownerStats || null)
+    if (data.social) setSocialContent(data.social)
   }, [])
 
   const hydrateUserData = useCallback(
@@ -189,6 +240,8 @@ export function AppProvider({ children }) {
       setUser(safe)
       if (!safe) {
         setSavedIds([])
+        notificationsRef.current = []
+        notificationsInitializedRef.current = false
         setNotifications([])
         setCartItems([])
         setPurchases([])
@@ -205,6 +258,7 @@ export function AppProvider({ children }) {
           setProjects(data.projects)
           writeCachedProjects(data.projects)
         }
+        if (data.social) setSocialContent(data.social)
         setUser(withRole(data.user || safe))
         applyWorkspace(data)
       } catch {
@@ -248,10 +302,12 @@ export function AppProvider({ children }) {
         if (!alive) return
         const list = data.projects || []
         setProjects(list)
+        if (data.social) setSocialContent(data.social)
         writeCachedProjects(list)
         if (data.publicConfig?.googleClientId) {
           setGoogleClientId(String(data.publicConfig.googleClientId).trim())
         }
+        if (data.publicConfig?.firebase) setFirebaseConfig(data.publicConfig.firebase)
         if (Array.isArray(data.savedIds) || data.cartItems) {
           setUser(withRole(data.user))
           applyWorkspace(data)
@@ -276,6 +332,7 @@ export function AppProvider({ children }) {
             if (alive && cfg?.googleClientId) {
               setGoogleClientId(String(cfg.googleClientId).trim())
             }
+            if (alive && cfg?.firebase) setFirebaseConfig(cfg.firebase)
           } catch {
             /* worker may not have /api/config yet */
           }
@@ -346,6 +403,9 @@ export function AppProvider({ children }) {
 
   const closeAuth = useCallback(() => {
     setAuthOpen(false)
+    void resetFirebasePhoneCode().catch((cause) => {
+      console.error('Firebase phone session cleanup failed', cause)
+    })
     try {
       sessionStorage.setItem('kamol-auth-seen', '1')
     } catch {
@@ -406,6 +466,34 @@ export function AppProvider({ children }) {
         return { ok: true }
       } catch (err) {
         return { ok: false, error: err.code || 'invalid' }
+      }
+    })
+  }, [closeAuth, hydrateUserData, locale, runBusy, showToast])
+
+  const startPhoneLogin = useCallback(async (phone) => {
+    const normalizedPhone = normalizeUzPhone(phone)
+    if (!normalizedPhone) return { ok: false, error: 'phone' }
+    if (!firebaseConfig) return { ok: false, error: 'phone_auth_not_configured' }
+    return runBusy(() => sendFirebasePhoneCode(firebaseConfig, normalizedPhone))
+  }, [firebaseConfig, runBusy])
+
+  const loginWithPhone = useCallback(async ({ phone, phoneCode }) => {
+    const normalizedPhone = normalizeUzPhone(phone)
+    if (!normalizedPhone) return { ok: false, error: 'phone' }
+    return runBusy(async () => {
+      try {
+        const verification = await confirmFirebasePhoneCode(phoneCode)
+        if (!verification.ok) return verification
+        const data = await api.loginPhone({
+          phone: normalizedPhone,
+          phoneIdToken: verification.phoneIdToken,
+        })
+        await hydrateUserData(data.user)
+        closeAuth()
+        showToast(translate(locale, 'toast.loggedIn'))
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: err.code || 'invalid_phone_account' }
       }
     })
   }, [closeAuth, hydrateUserData, locale, runBusy, showToast])
@@ -580,6 +668,8 @@ export function AppProvider({ children }) {
     [purchasedIds],
   )
 
+  const isOwner = user?.login === OWNER_LOGIN && user.role === 'owner'
+
   const toggleSaved = useCallback(async (projectId) => {
     if (!user) {
       openAuth('login')
@@ -601,14 +691,98 @@ export function AppProvider({ children }) {
     }
   }, [locale, openAuth, savedIds, showToast, user])
 
+  const toggleProjectLike = useCallback(async (projectId) => {
+    if (!user) {
+      openAuth('login')
+      return { ok: false, error: 'auth' }
+    }
+    try {
+      const data = await api.likeProject(projectId)
+      setProjects((items) => items.map((project) =>
+        project.id === projectId
+          ? { ...project, likedByUser: Boolean(data.liked), likesCount: Number(data.likesCount) }
+          : project,
+      ))
+      return { ok: true, liked: Boolean(data.liked), likesCount: Number(data.likesCount) }
+    } catch (err) {
+      showToast(translate(locale, 'social.likeFailed'), 'error')
+      return { ok: false, error: err.code || 'request_failed' }
+    }
+  }, [locale, openAuth, showToast, user])
+
+  const refreshSocialContent = useCallback(async () => {
+    try {
+      const data = await api.social()
+      if (data.social) setSocialContent(data.social)
+      return data.social || null
+    } catch {
+      showToast(translate(locale, 'social.loadFailed'), 'error')
+      return null
+    }
+  }, [locale, showToast])
+
+  const getSocialInteractions = useCallback(async (mediaId) => {
+    try {
+      const data = await api.socialInteractions(mediaId)
+      return data.interactions || null
+    } catch {
+      showToast(translate(locale, 'social.interactionsLoadFailed'), 'error')
+      return null
+    }
+  }, [locale, showToast])
+
+  const toggleSocialLike = useCallback(async (mediaId) => {
+    if (!user) {
+      openAuth('login')
+      return { ok: false, error: 'auth' }
+    }
+    try {
+      const data = await api.likeSocialMedia(mediaId)
+      await refreshSocialContent()
+      return { ok: true, liked: Boolean(data.liked), interactions: data.interactions }
+    } catch (err) {
+      showToast(translate(locale, 'social.likeFailed'), 'error')
+      return { ok: false, error: err.code || 'request_failed' }
+    }
+  }, [locale, openAuth, refreshSocialContent, showToast, user])
+
+  const commentSocialMedia = useCallback(async (mediaId, text) => {
+    if (!user) {
+      openAuth('login')
+      return { ok: false, error: 'auth' }
+    }
+    try {
+      const data = await api.commentSocialMedia(mediaId, text)
+      await refreshSocialContent()
+      return { ok: true, interactions: data.interactions }
+    } catch (err) {
+      showToast(translate(locale, 'social.commentFailed'), 'error')
+      return { ok: false, error: err.code || 'request_failed' }
+    }
+  }, [locale, openAuth, refreshSocialContent, showToast, user])
+
+  const deleteSocialMedia = useCallback(async (mediaId) => {
+    if (!isOwner) return { ok: false, error: 'forbidden' }
+    try {
+      const data = await api.deleteSocialMedia(mediaId)
+      if (data.social) setSocialContent(data.social)
+      return { ok: true }
+    } catch (err) {
+      showToast(translate(locale, 'social.deleteFailed'), 'error')
+      return { ok: false, error: err.code || 'request_failed' }
+    }
+  }, [isOwner, locale, showToast])
+
   const markNotificationsRead = useCallback(async () => {
-    setNotifications((list) => list.map((item) => ({ ...item, read: true })))
     try {
       await api.readNotifications()
     } catch {
-      /* ignore */
+      showToast(translate(locale, 'notif.readError'), 'error')
+      return
     }
-  }, [])
+    notificationsRef.current = notificationsRef.current.map((item) => ({ ...item, read: true }))
+    setNotifications(notificationsRef.current)
+  }, [locale, showToast])
 
   const submitContact = useCallback(async (payload) => {
     const rawPhone = String(payload.phone || '').trim()
@@ -644,7 +818,188 @@ export function AppProvider({ children }) {
     }
   }, [openAuth, refreshNotifications, user])
 
-  const isOwner = user?.role === 'owner'
+  useEffect(() => {
+    if (!user?.id) return undefined
+    const initialRefresh = window.setTimeout(refreshChatUnread, 0)
+    const timer = window.setInterval(refreshChatUnread, 8000)
+    return () => {
+      window.clearTimeout(initialRefresh)
+      window.clearInterval(timer)
+    }
+  }, [refreshChatUnread, user?.id])
+
+  useEffect(() => {
+    if (!ready || !user?.id) return undefined
+    const initialRefresh = window.setTimeout(() => refreshNotifications(), 0)
+    const timer = window.setInterval(() => refreshNotifications({ playSound: true }), 8000)
+    return () => {
+      window.clearTimeout(initialRefresh)
+      window.clearInterval(timer)
+    }
+  }, [ready, refreshNotifications, user?.id])
+
+  const runProjectUploadTask = useCallback(async (task, onProgress) => {
+    if (activeProjectUploadsRef.current.has(task.requestId)) return { ok: false, error: 'in_progress' }
+    activeProjectUploadsRef.current.add(task.requestId)
+    const publishProgress = (update) => {
+      setProjectUploadProgress({ requestId: task.requestId, ...update })
+      onProgress?.(update)
+    }
+    try {
+      return await runBusy(async () => {
+        try {
+          task.status = 'uploading'
+          await saveProjectUpload(task)
+          publishProgress({
+            status: 'uploading',
+            percent: Number(task.percent || 0),
+            current: Math.min(task.nextJob + 1, task.jobs.length),
+            total: task.jobs.length,
+            name: task.jobs[task.nextJob]?.file.name || task.fields.name,
+            filePercent: Number(task.filePercent || 0),
+          })
+
+          if (!task.projectId) {
+            const created = await api.createProject(task.fields, task.requestId)
+            task.projectId = created.project.id
+            task.project = created.project
+            await saveProjectUpload(task)
+            setProjects((list) => [
+              created.project,
+              ...list.filter((item) => item.id !== created.project.id),
+            ])
+          }
+
+          let project = task.project
+            || projectsRef.current.find((item) => item.id === task.projectId)
+            || null
+          const totalBytes = task.jobs.reduce((sum, job) => sum + Math.max(1, job.file.size), 0)
+          let completedBytes = task.jobs
+            .slice(0, task.nextJob)
+            .reduce((sum, job) => sum + Math.max(1, job.file.size), 0)
+          for (let index = task.nextJob; index < task.jobs.length; index += 1) {
+            const job = task.jobs[index]
+            const savedPartBytes = (job.completedParts || []).reduce((sum, part) => {
+              const start = (Number(part.partNumber) - 1) * UPLOAD_CHUNK_SIZE
+              return sum + Math.min(UPLOAD_CHUNK_SIZE, Math.max(0, job.file.size - start))
+            }, 0)
+            publishProgress({
+              status: 'uploading',
+              percent: Math.min(
+                99,
+                Math.round(((completedBytes + savedPartBytes) / totalBytes) * 1000) / 10,
+              ),
+              filePercent: Math.round(
+                (savedPartBytes / Math.max(1, job.file.size)) * 1000,
+              ) / 10,
+              current: index + 1,
+              total: task.jobs.length,
+              name: job.file.name,
+            })
+            const uploaded = await uploadProjectFile({
+              projectId: task.projectId,
+              kind: job.kind,
+              file: job.file,
+              showBeforePurchase: job.showBeforePurchase,
+              uploadId: job.uploadId,
+              completedParts: job.completedParts,
+              onState: async ({ uploadId, completedParts }) => {
+                job.uploadId = uploadId
+                job.completedParts = completedParts
+                await saveProjectUpload(task)
+              },
+              onProgress: (fileProgress) => {
+                const fileBytes = Math.max(1, job.file.size) * fileProgress
+                const percent = Math.min(
+                  99,
+                  Math.round(((completedBytes + fileBytes) / totalBytes) * 1000) / 10,
+                )
+                task.percent = percent
+                task.filePercent = Math.round(fileProgress * 1000) / 10
+                publishProgress({
+                  status: 'uploading',
+                  percent,
+                  filePercent: task.filePercent,
+                  current: index + 1,
+                  total: task.jobs.length,
+                  name: job.file.name,
+                })
+              },
+            })
+            completedBytes += Math.max(1, job.file.size)
+            task.nextJob = index + 1
+            task.percent = Math.min(99, Math.round((completedBytes / totalBytes) * 1000) / 10)
+            task.filePercent = 100
+            if (uploaded?.project) project = uploaded.project
+            task.project = project
+            await saveProjectUpload(task)
+            if (project) {
+              setProjects((list) => [
+                project,
+                ...list.filter((item) => item.id !== project.id),
+              ])
+            }
+          }
+
+          if (project) {
+            setProjects((list) => [project, ...list.filter((item) => item.id !== project.id)])
+          }
+          await removeProjectUpload(task.requestId)
+          publishProgress({
+            status: 'complete',
+            percent: 100,
+            current: task.jobs.length,
+            total: task.jobs.length,
+            name: task.fields.name,
+          })
+          await refreshOwnerData()
+          showToast(translate(locale, 'toast.projectAdded'))
+          return { ok: true, project }
+        } catch (err) {
+          task.status = 'paused'
+          task.error = err.code || err.message || 'files'
+          try {
+            await saveProjectUpload(task)
+          } catch {
+            task.error = 'upload_storage_failed'
+          }
+          publishProgress({
+            status: 'paused',
+            percent: Number(task.percent || 0),
+            current: Math.min(task.nextJob + 1, task.jobs.length),
+            total: task.jobs.length,
+            name: task.jobs[task.nextJob]?.file?.name || task.fields.name,
+            filePercent: Number(task.filePercent || 0),
+            error: task.error,
+          })
+          return { ok: false, error: task.error, resumable: true }
+        }
+      })
+    } finally {
+      activeProjectUploadsRef.current.delete(task.requestId)
+    }
+  }, [locale, refreshOwnerData, runBusy, showToast])
+
+  const resumeProjectUploads = useCallback(async () => {
+    if (!isOwner || !ready) return
+    let tasks
+    try {
+      tasks = await listProjectUploads()
+    } catch {
+      showToast(translate(locale, 'owner.uploadStorageError'), 'error')
+      return
+    }
+    for (const task of tasks) {
+      if (!activeProjectUploadsRef.current.has(task.requestId)) {
+        await runProjectUploadTask(task)
+      }
+    }
+  }, [isOwner, locale, ready, runProjectUploadTask, showToast])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void resumeProjectUploads(), 0)
+    return () => window.clearTimeout(timer)
+  }, [resumeProjectUploads])
 
   const addProject = useCallback(async (payload) => {
     if (!isOwner) return { ok: false, error: 'forbidden' }
@@ -662,39 +1017,41 @@ export function AppProvider({ children }) {
       widthM: payload.widthM,
       depthM: payload.depthM,
       garageCars: payload.garageCars,
+      floorDetails: payload.floorDetails,
     }
-
-    return runBusy(async () => {
+    const jobs = buildUploadJobs(payload).map((job) => ({
+      ...job,
+      uploadId: `up_${crypto.randomUUID()}`,
+      completedParts: [],
+    }))
+    const task = {
+      requestId: crypto.randomUUID(),
+      fields,
+      jobs,
+      projectId: '',
+      project: null,
+      nextJob: 0,
+      percent: 0,
+      status: 'queued',
+      createdAt: new Date().toISOString(),
+    }
     try {
-      const data = await api.createProject(fields)
-      let project = data.project
-      const jobs = buildUploadJobs(payload)
-
-      for (let index = 0; index < jobs.length; index += 1) {
-        payload.onProgress?.({
-          current: index + 1,
-          total: jobs.length,
-          name: jobs[index].file.name,
-        })
-        const uploaded = await uploadProjectFile({
-          projectId: project.id,
-          kind: jobs[index].kind,
-          file: jobs[index].file,
-        })
-        if (uploaded?.project) project = uploaded.project
-      }
-
-      setProjects((list) => [project, ...list.filter((item) => item.id !== project.id)])
-      if (isOwner) await refreshOwnerData()
-      showToast(translate(locale, 'toast.projectAdded'))
-      return { ok: true, project }
+      await saveProjectUpload(task)
     } catch (err) {
-      return { ok: false, error: err.code || 'files' }
+      return { ok: false, error: err.message || 'upload_storage_unavailable' }
     }
+    setProjectUploadProgress({
+      requestId: task.requestId,
+      status: 'queued',
+      percent: 0,
+      current: 0,
+      total: jobs.length,
+      name: fields.name,
     })
-  }, [isOwner, locale, refreshOwnerData, runBusy, showToast])
+    return runProjectUploadTask(task, payload.onProgress)
+  }, [isOwner, runProjectUploadTask])
 
-  const addProjectFiles = useCallback(async (projectId, files, forcedKind = '') => {
+  const addProjectFiles = useCallback(async (projectId, files, forcedKind = '', showBeforePurchase) => {
     if (!isOwner || !projectId || !files?.length) return { ok: false, error: 'forbidden' }
     return runBusy(async () => {
       try {
@@ -705,6 +1062,7 @@ export function AppProvider({ children }) {
             projectId,
             kind: forcedKind || (guessed === 'gallery' ? 'file' : guessed),
             file,
+            showBeforePurchase,
           })
           if (uploaded?.project) project = uploaded.project
         }
@@ -737,6 +1095,7 @@ export function AppProvider({ children }) {
           widthM: payload.widthM,
           depthM: payload.depthM,
           garageCars: payload.garageCars,
+          floorDetails: payload.floorDetails,
         })
         let project = data.project
         const jobs = buildUploadJobs(payload)
@@ -750,6 +1109,7 @@ export function AppProvider({ children }) {
             projectId,
             kind: jobs[index].kind,
             file: jobs[index].file,
+            showBeforePurchase: jobs[index].showBeforePurchase,
           })
           if (uploaded?.project) project = uploaded.project
         }
@@ -782,6 +1142,34 @@ export function AppProvider({ children }) {
     })
   }, [isOwner, locale, runBusy, showToast])
 
+  const updateProjectFileVisibility = useCallback(async (projectId, fileId, showBeforePurchase) => {
+    if (!isOwner) return { ok: false, error: 'forbidden' }
+    try {
+      const data = await api.updateProjectFileVisibility(projectId, fileId, showBeforePurchase)
+      if (data.project) {
+        setProjects((list) => list.map((item) => (item.id === projectId ? data.project : item)))
+      }
+      return { ok: true, project: data.project }
+    } catch (err) {
+      showToast(translate(locale, 'owner.errFiles'), 'error')
+      return { ok: false, error: err.code || 'request_failed' }
+    }
+  }, [isOwner, locale, showToast])
+
+  const reorderProjectGallery = useCallback(async (projectId, fileIds) => {
+    if (!isOwner) return { ok: false, error: 'forbidden' }
+    try {
+      const data = await api.reorderProjectGallery(projectId, fileIds)
+      if (data.project) {
+        setProjects((list) => list.map((item) => (item.id === projectId ? data.project : item)))
+      }
+      return { ok: true, project: data.project }
+    } catch (err) {
+      showToast(translate(locale, 'owner.errFiles'), 'error')
+      return { ok: false, error: err.code || 'request_failed' }
+    }
+  }, [isOwner, locale, showToast])
+
   const removeProject = useCallback(async (projectId) => {
     if (!isOwner) return { ok: false, error: 'forbidden' }
     return runBusy(async () => {
@@ -813,12 +1201,14 @@ export function AppProvider({ children }) {
       showToast(translate(locale, 'projects.noFile'), 'error')
       return false
     }
-    if (!user) {
+    const purchased = purchasedIds.includes(project.id) || isOwner
+    const mayPreview = file?.showBeforePurchase && previewType(file)
+    if (!user && !mayPreview) {
       openAuth('login')
       showToast(translate(locale, 'toast.needAuth'), 'error')
       return false
     }
-    if (!purchasedIds.includes(project.id) && !isOwner) {
+    if (!purchased && !mayPreview) {
       showToast(translate(locale, 'toast.purchaseRequired'), 'error')
       return false
     }
@@ -830,6 +1220,7 @@ export function AppProvider({ children }) {
           name: fileName,
           url: filePreviewUrl(fileId),
           downloadUrl: fileDownloadUrl(fileId),
+          canDownload: purchased,
         })
         return true
       }
@@ -995,6 +1386,9 @@ export function AppProvider({ children }) {
 
   const value = useMemo(() => ({
     projects,
+    socialContent,
+    projectUploadProgress,
+    resumeProjectUploads,
     authOpen,
     authMode,
     openAuth,
@@ -1007,6 +1401,8 @@ export function AppProvider({ children }) {
     startRegister,
     completeRegister,
     login,
+    startPhoneLogin,
+    loginWithPhone,
     loginWithGoogle,
     logout,
     updateProfile,
@@ -1035,6 +1431,7 @@ export function AppProvider({ children }) {
     },
     googleClientId,
     googleEnabled: Boolean(googleClientId),
+    firebaseConfig,
     cartItems,
     cartCount: cartItems.reduce((sum, item) => sum + item.quantity, 0),
     cartTotal: cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0),
@@ -1050,18 +1447,22 @@ export function AppProvider({ children }) {
     setCartItems,
     savedIds,
     toggleSaved,
-    notifications: notifications.filter(
-      (item) => item.title !== 'Owner xabari' && item.title !== 'Yangi chat',
-    ),
-    unreadCount: notifications.filter(
-      (item) => !item.read && item.title !== 'Owner xabari' && item.title !== 'Yangi chat',
-    ).length,
+    toggleProjectLike,
+    refreshSocialContent,
+    getSocialInteractions,
+    toggleSocialLike,
+    commentSocialMedia,
+    deleteSocialMedia,
+    notifications,
+    unreadCount: notifications.filter((item) => !item.read).length,
     markNotificationsRead,
     submitContact,
     submitOrder,
     addProject,
     addProjectFiles,
     removeProjectFile,
+    updateProjectFileVisibility,
+    reorderProjectGallery,
     removeProject,
     downloadProjectFile,
     filePreview,
@@ -1098,6 +1499,8 @@ export function AppProvider({ children }) {
     startRegister,
     completeRegister,
     login,
+    startPhoneLogin,
+    loginWithPhone,
     loginWithGoogle,
     logout,
     updateProfile,
@@ -1106,6 +1509,7 @@ export function AppProvider({ children }) {
     phonePromptOpen,
     emailPromptOpen,
     googleClientId,
+    firebaseConfig,
     cartItems,
     addToCart,
     updateQuantity,
@@ -1114,10 +1518,19 @@ export function AppProvider({ children }) {
     checkout,
     purchases,
     purchasedIds,
+    socialContent,
+    projectUploadProgress,
+    resumeProjectUploads,
     hasPurchased,
     refreshPurchases,
     savedIds,
     toggleSaved,
+    toggleProjectLike,
+    refreshSocialContent,
+    getSocialInteractions,
+    toggleSocialLike,
+    commentSocialMedia,
+    deleteSocialMedia,
     notifications,
     markNotificationsRead,
     submitContact,
@@ -1125,6 +1538,8 @@ export function AppProvider({ children }) {
     addProject,
     addProjectFiles,
     removeProjectFile,
+    updateProjectFileVisibility,
+    reorderProjectGallery,
     removeProject,
     downloadProjectFile,
     filePreview,

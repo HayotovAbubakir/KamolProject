@@ -3,6 +3,7 @@ import { useApp } from '../context/useApp'
 import Spinner from './Spinner'
 import ModalPortal from './ModalPortal'
 import PhoneField from './PhoneField'
+import { normalizeUzPhone } from '../lib/phone'
 
 function GoogleIcon() {
   return (
@@ -35,6 +36,7 @@ const emptyForm = {
   login: '',
   password: '',
   code: '',
+  phoneCode: '',
 }
 
 export default function AuthModal() {
@@ -46,6 +48,9 @@ export default function AuthModal() {
     login,
     startRegister,
     completeRegister,
+    startPhoneLogin,
+    loginWithPhone,
+    firebaseConfig,
     loginWithGoogle,
     googleEnabled,
     t,
@@ -55,7 +60,10 @@ export default function AuthModal() {
   const [busy, setBusy] = useState(false)
   const [autofillGuard, setAutofillGuard] = useState(true)
   const [registerStep, setRegisterStep] = useState('details')
+  const [loginMethod, setLoginMethod] = useState('password')
+  const [phoneLoginStep, setPhoneLoginStep] = useState('phone')
   const [pendingEmail, setPendingEmail] = useState('')
+  const [pendingPhone, setPendingPhone] = useState('')
 
   useEffect(() => {
     if (!authOpen) return undefined
@@ -63,7 +71,10 @@ export default function AuthModal() {
     setError('')
     setAutofillGuard(true)
     setRegisterStep('details')
+    setLoginMethod('password')
+    setPhoneLoginStep('phone')
     setPendingEmail('')
+    setPendingPhone('')
     document.body.classList.add('modal-open')
     const onKey = (e) => {
       if (e.key === 'Escape') closeAuth()
@@ -98,6 +109,9 @@ export default function AuthModal() {
     resetFields()
     setRegisterStep('details')
     setPendingEmail('')
+    setPendingPhone('')
+    setLoginMethod('password')
+    setPhoneLoginStep('phone')
     switchAuthMode(mode)
   }
 
@@ -115,9 +129,35 @@ export default function AuthModal() {
     return t('auth.errorValidation')
   }
 
+  const mapPhoneLoginError = (code) => {
+    if (code === 'phone') return t('auth.errorPhoneLoginFormat')
+    if (code === 'phone_code_invalid') return t('auth.errorPhoneCode')
+    if (code === 'phone_code_expired') return t('auth.errorCodeExpired')
+    if (code === 'rate_limited') return t('auth.errorPhoneLimit')
+    if (code === 'invalid_phone_account') return t('auth.errorPhoneAccountNotFound')
+    if (code === 'phone_auth_not_configured') return t('auth.errorPhoneAuthNotConfigured')
+    if (code === 'phone_auth_failed') return t('auth.errorPhoneAuth')
+    return mapRegisterError(code)
+  }
+
   const onClose = () => {
     resetFields()
     closeAuth()
+  }
+
+  const resendPhoneLoginCode = async () => {
+    setBusy(true)
+    setError('')
+    const result = await startPhoneLogin(pendingPhone)
+    setBusy(false)
+    if (!result.ok) setError(mapPhoneLoginError(result.error))
+  }
+
+  const editPhoneLoginNumber = () => {
+    setPhoneLoginStep('phone')
+    setPendingPhone('')
+    setForm((prev) => ({ ...prev, phone: '', phoneCode: '' }))
+    setError('')
   }
 
   const onSubmit = async (e) => {
@@ -125,6 +165,30 @@ export default function AuthModal() {
     setBusy(true)
     setError('')
     if (isLogin) {
+      if (loginMethod === 'phone') {
+        if (phoneLoginStep === 'phone') {
+          const result = await startPhoneLogin(form.phone)
+          setBusy(false)
+          if (!result.ok) {
+            setError(mapPhoneLoginError(result.error))
+            return
+          }
+          const normalizedPhone = normalizeUzPhone(form.phone)
+          setPendingPhone(normalizedPhone)
+          setPhoneLoginStep('verify')
+          setForm((prev) => ({ ...prev, phone: normalizedPhone, phoneCode: '' }))
+          return
+        }
+
+        const result = await loginWithPhone({
+          phone: pendingPhone,
+          phoneCode: form.phoneCode,
+        })
+        setBusy(false)
+        if (!result.ok) setError(mapPhoneLoginError(result.error))
+        return
+      }
+
       const result = await login({ login: form.login, password: form.password })
       setBusy(false)
       if (!result.ok) {
@@ -221,6 +285,24 @@ export default function AuthModal() {
 
             <div className="auth-divider">{t('auth.or')}</div>
           </>
+        ) : null}
+
+        {isLogin ? (
+          <div className="auth-login-methods">
+            <button
+              type="button"
+              className="auth-resend-link"
+              onClick={() => {
+                setLoginMethod(loginMethod === 'password' ? 'phone' : 'password')
+                setPhoneLoginStep('phone')
+                setForm((prev) => ({ ...prev, phone: '', phoneCode: '' }))
+                setError('')
+              }}
+              disabled={busy}
+            >
+              {loginMethod === 'password' ? t('auth.phoneLogin') : t('auth.passwordLogin')}
+            </button>
+          </div>
         ) : null}
 
         <form className="auth-form" onSubmit={onSubmit} autoComplete={isLogin ? 'off' : 'on'}>
@@ -348,7 +430,73 @@ export default function AuthModal() {
             </>
           ) : null}
 
-          {isLogin ? (
+          {isLogin && loginMethod === 'phone' ? (
+            phoneLoginStep === 'phone' ? (
+              <div className="field">
+                <label htmlFor="auth-phone-login">{t('auth.phone')}</label>
+                <div className="phone-field">
+                  <span className="phone-field-code">
+                    <span className="phone-field-flag" aria-hidden="true">🇺🇿</span>
+                    <span>+998</span>
+                  </span>
+                  <input
+                    id="auth-phone-login"
+                    name="phone"
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    value={form.phone.replace(/\D/g, '').replace(/^998/, '').slice(0, 9)}
+                    onChange={(event) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        phone: event.target.value.replace(/\D/g, '').replace(/^998/, '').slice(0, 9),
+                      }))
+                    }
+                    placeholder="90 123 45 67"
+                    maxLength={9}
+                  />
+                </div>
+              </div>
+            ) : (
+              <>
+                <p className="modal-subtitle">{pendingPhone}</p>
+                <div className="field">
+                  <label htmlFor="auth-phone-login-code">{t('auth.verifyPhoneCode')}</label>
+                  <input
+                    id="auth-phone-login-code"
+                    name="phoneCode"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="\d{6}"
+                    maxLength={6}
+                    value={form.phoneCode}
+                    onChange={setField('phoneCode')}
+                    placeholder="123456"
+                    required
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="auth-resend-link"
+                  onClick={resendPhoneLoginCode}
+                  disabled={busy}
+                >
+                  {t('auth.resendCode')}
+                </button>
+                <button
+                  type="button"
+                  className="auth-resend-link"
+                  onClick={editPhoneLoginNumber}
+                  disabled={busy}
+                >
+                  {t('auth.backToDetails')}
+                </button>
+              </>
+            )
+          ) : null}
+
+          {isLogin && loginMethod === 'password' ? (
             <div className="field">
               <label htmlFor="auth-login">{t('auth.login')}</label>
               <input
@@ -366,7 +514,7 @@ export default function AuthModal() {
             </div>
           ) : null}
 
-          {isLogin || registerStep === 'details' ? (
+          {(isLogin && loginMethod === 'password') || (!isLogin && registerStep === 'details') ? (
             <div className="field">
               <label htmlFor="auth-password">{t('auth.password')}</label>
               <input
@@ -394,11 +542,18 @@ export default function AuthModal() {
                 {t('ui.loading')}
               </>
             ) : isLogin
-              ? t('auth.loginButton')
+              ? loginMethod === 'phone'
+                ? phoneLoginStep === 'verify'
+                  ? t('auth.phoneVerify')
+                  : t('auth.phoneSendCode')
+                : t('auth.loginButton')
               : registerStep === 'verify'
                 ? t('auth.confirmRegister')
                 : t('auth.sendCode')}
           </button>
+          {firebaseConfig && isLogin && loginMethod === 'phone' ? (
+            <div id="firebase-recaptcha-container" />
+          ) : null}
         </form>
 
         <p className="auth-switch">

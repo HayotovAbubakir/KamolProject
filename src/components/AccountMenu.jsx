@@ -39,7 +39,6 @@ export default function AccountMenu() {
     userInitials,
     logout,
     savedIds,
-    unreadCount,
     unreadChatCount,
     isOwner,
   } = useApp()
@@ -155,11 +154,6 @@ export default function AccountMenu() {
             <Link to="/purchases" onClick={() => setOpen(false)}>
               <MenuIcon type="purchases" />
               {t('account.purchases')}
-            </Link>
-            <Link to="/notifications" onClick={() => setOpen(false)}>
-              <MenuIcon type="bell" />
-              {t('account.notifications')}
-              {unreadCount ? <em>{unreadCount}</em> : null}
             </Link>
             <Link to="/settings" onClick={() => setOpen(false)}>
               <MenuIcon type="settings" />

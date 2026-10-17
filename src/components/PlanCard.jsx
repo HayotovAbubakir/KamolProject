@@ -1,7 +1,8 @@
 import { Link, useNavigate } from 'react-router-dom'
 import ProjectVisual from './ProjectVisual'
-import { projectAttachments, fileChipLabel } from '../lib/projectFiles'
+import { isPreviewable, projectAttachments, fileChipLabel } from '../lib/projectFiles'
 import { styleLabel } from '../lib/styles'
+import { useApp } from '../context/useApp'
 
 export default function PlanCard({
   project,
@@ -18,6 +19,7 @@ export default function PlanCard({
   const hasImage = Boolean(project.coverImage)
   const href = `/projects/${encodeURIComponent(project.id)}`
   const navigate = useNavigate()
+  const { toggleProjectLike } = useApp()
 
   const openProject = (event) => {
     if (event.target.closest('a, button')) return
@@ -56,6 +58,16 @@ export default function PlanCard({
           </h3>
           <strong>${Number(project.price || 0).toLocaleString()}</strong>
         </div>
+        <button
+          type="button"
+          className={`project-like-button${project.likedByUser ? ' is-liked' : ''}`}
+          onClick={() => toggleProjectLike(project.id)}
+          aria-pressed={Boolean(project.likedByUser)}
+          aria-label={project.likedByUser ? t('social.unlike') : t('social.like')}
+        >
+          <span aria-hidden="true">{project.likedByUser ? '♥' : '♡'}</span>
+          <span>{Number(project.likesCount || 50).toLocaleString()}</span>
+        </button>
         <p>{description}</p>
 
         <div className="plan-specs" aria-label="Project specs">
@@ -108,8 +120,9 @@ export default function PlanCard({
         </div>
 
         <div className="plan-card-files">
-          {purchased
-            ? projectAttachments(project).map((file) => (
+          {projectAttachments(project)
+            .filter((file) => purchased || (file.showBeforePurchase && isPreviewable(file)))
+            .map((file) => (
                 <button
                   key={file.id}
                   type="button"
@@ -118,8 +131,7 @@ export default function PlanCard({
                 >
                   {fileChipLabel(file)}
                 </button>
-              ))
-            : null}
+              ))}
         </div>
 
         <div className="inline-actions plan-card-actions">

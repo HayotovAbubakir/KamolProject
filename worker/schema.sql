@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS projects (
   width_m REAL DEFAULT 0,
   depth_m REAL DEFAULT 0,
   garage_cars INTEGER DEFAULT 0,
+  floor_details TEXT,
+  request_id TEXT,
   cover_image_key TEXT,
   is_custom INTEGER NOT NULL DEFAULT 1,
   owner_id TEXT REFERENCES users(id),
@@ -77,8 +79,67 @@ CREATE TABLE IF NOT EXISTS project_files (
   file_name TEXT,
   mime TEXT,
   size INTEGER,
+  show_before_purchase INTEGER,
+  sort_order INTEGER,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS project_social (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  initial_likes INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS project_likes (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS social_highlights (
+  id TEXT PRIMARY KEY,
+  scope TEXT NOT NULL CHECK (scope IN ('brand', 'project')),
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  cover_media_id TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS social_media (
+  id TEXT PRIMARY KEY,
+  scope TEXT NOT NULL CHECK (scope IN ('brand', 'project')),
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  highlight_id TEXT REFERENCES social_highlights(id) ON DELETE CASCADE,
+  content_type TEXT NOT NULL CHECK (content_type IN ('story', 'highlight')),
+  r2_key TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  caption TEXT,
+  show_on_home INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  expires_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_social_media_scope ON social_media(scope, project_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_social_highlights_scope ON social_highlights(scope, project_id, created_at);
+
+CREATE TABLE IF NOT EXISTS social_media_likes (
+  media_id TEXT NOT NULL REFERENCES social_media(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (media_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS social_comments (
+  id TEXT PRIMARY KEY,
+  media_id TEXT NOT NULL REFERENCES social_media(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_social_comments_media ON social_comments(media_id, created_at);
 
 CREATE TABLE IF NOT EXISTS saved_projects (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -186,6 +247,14 @@ CREATE TABLE IF NOT EXISTS file_uploads (
   file_name TEXT,
   mime TEXT,
   size INTEGER,
+  show_before_purchase INTEGER,
+  social_scope TEXT,
+  social_project_id TEXT,
+  social_type TEXT,
+  social_title TEXT,
+  social_caption TEXT,
+  social_show_on_home INTEGER NOT NULL DEFAULT 0,
+  social_is_cover INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 

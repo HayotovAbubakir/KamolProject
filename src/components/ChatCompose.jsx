@@ -271,9 +271,13 @@ export default function ChatCompose({
     if (!canSend) return
     const text = draft.trim()
     const file = pendingFile
-    setDraft('')
-    clearFile()
-    await onSend({ text, file })
+    const result = await onSend({ text, file })
+    if (result?.ok === false) {
+      showToast(t('chat.sendFailed'), 'error')
+    } else {
+      setDraft('')
+      clearFile()
+    }
     inputRef.current?.focus()
   }
 

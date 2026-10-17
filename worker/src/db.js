@@ -23,6 +23,7 @@ export async function ensureSchema(env) {
       file_name TEXT,
       mime TEXT,
       size INTEGER,
+      show_before_purchase INTEGER,
       created_at TEXT NOT NULL
     )`,
   ).run()
@@ -53,8 +54,177 @@ export async function ensureSchema(env) {
   await ensurePublicIds(env)
   await ensureEmailAuth(env)
   await ensureChatMessageMeta(env)
+  await ensureUploadVisibility(env)
+  await ensureProjectFileMeta(env)
+  await ensureProjectFloorDetails(env)
+  await ensureProjectRequestId(env)
+  await ensureSocialSchema(env)
   await ensureChatReactions(env)
   schemaReady = true
+}
+
+async function ensureSocialSchema(env) {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS project_social (
+      project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+      initial_likes INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+  ).run()
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS project_likes (
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (project_id, user_id)
+    )`,
+  ).run()
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS social_highlights (
+      id TEXT PRIMARY KEY,
+      scope TEXT NOT NULL CHECK (scope IN ('brand', 'project')),
+      project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      cover_media_id TEXT,
+      created_at TEXT NOT NULL
+    )`,
+  ).run()
+  try {
+    await env.DB.prepare('ALTER TABLE social_highlights ADD COLUMN cover_media_id TEXT').run()
+  } catch (err) {
+    if (!String(err?.message || err).toLowerCase().includes('duplicate column name')) throw err
+  }
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS social_media (
+      id TEXT PRIMARY KEY,
+      scope TEXT NOT NULL CHECK (scope IN ('brand', 'project')),
+      project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+      highlight_id TEXT REFERENCES social_highlights(id) ON DELETE CASCADE,
+      content_type TEXT NOT NULL CHECK (content_type IN ('story', 'highlight')),
+      r2_key TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      mime TEXT NOT NULL,
+      caption TEXT,
+      show_on_home INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      expires_at TEXT
+    )`,
+  ).run()
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS social_media_likes (
+      media_id TEXT NOT NULL REFERENCES social_media(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (media_id, user_id)
+    )`,
+  ).run()
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS social_comments (
+      id TEXT PRIMARY KEY,
+      media_id TEXT NOT NULL REFERENCES social_media(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      text TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+  ).run()
+  await env.DB.prepare(
+    'CREATE INDEX IF NOT EXISTS idx_social_comments_media ON social_comments(media_id, created_at)',
+  ).run()
+  for (const spec of ['show_on_home INTEGER NOT NULL DEFAULT 0']) {
+    try {
+      await env.DB.prepare(`ALTER TABLE social_media ADD COLUMN ${spec}`).run()
+    } catch (err) {
+      if (!String(err?.message || err).toLowerCase().includes('duplicate column name')) throw err
+    }
+  }
+  await env.DB.prepare(
+    'CREATE INDEX IF NOT EXISTS idx_social_media_scope ON social_media(scope, project_id, created_at)',
+  ).run()
+  await env.DB.prepare(
+    'CREATE INDEX IF NOT EXISTS idx_social_highlights_scope ON social_highlights(scope, project_id, created_at)',
+  ).run()
+  for (const column of [
+    'social_scope TEXT',
+    'social_project_id TEXT',
+    'social_type TEXT',
+    'social_title TEXT',
+    'social_caption TEXT',
+    'social_show_on_home INTEGER NOT NULL DEFAULT 0',
+    'social_is_cover INTEGER NOT NULL DEFAULT 0',
+  ]) {
+    try {
+      await env.DB.prepare(`ALTER TABLE file_uploads ADD COLUMN ${column}`).run()
+    } catch (err) {
+      if (!String(err?.message || err).toLowerCase().includes('duplicate column name')) throw err
+    }
+  }
+  const { results } = await env.DB.prepare(
+    `SELECT p.id FROM projects p
+     LEFT JOIN project_social s ON s.project_id = p.id
+     WHERE s.project_id IS NULL`,
+  ).all()
+  for (const project of results || []) {
+    await seedProjectLikes(env, project.id)
+  }
+}
+
+async function seedProjectLikes(env, projectId) {
+  const initialLikes = Math.floor(Math.random() * 1651) + 50
+  await env.DB.prepare(
+    'INSERT OR IGNORE INTO project_social (project_id, initial_likes, created_at) VALUES (?, ?, ?)',
+  )
+    .bind(projectId, initialLikes, nowIso())
+    .run()
+}
+
+async function ensureProjectFloorDetails(env) {
+  try {
+    await env.DB.prepare('ALTER TABLE projects ADD COLUMN floor_details TEXT').run()
+  } catch (err) {
+    if (!String(err?.message || err).toLowerCase().includes('duplicate column name')) throw err
+  }
+}
+
+async function ensureProjectRequestId(env) {
+  try {
+    await env.DB.prepare('ALTER TABLE projects ADD COLUMN request_id TEXT').run()
+  } catch (err) {
+    if (!String(err?.message || err).toLowerCase().includes('duplicate column name')) throw err
+  }
+  await env.DB.prepare(
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_request_id ON projects(request_id)',
+  ).run()
+}
+
+async function ensureUploadVisibility(env) {
+  try {
+    await env.DB.prepare('ALTER TABLE file_uploads ADD COLUMN show_before_purchase INTEGER').run()
+  } catch (err) {
+    if (!String(err?.message || err).toLowerCase().includes('duplicate column name')) throw err
+  }
+}
+
+async function ensureProjectFileMeta(env) {
+  for (const column of ['show_before_purchase INTEGER', 'sort_order INTEGER']) {
+    try {
+      await env.DB.prepare(`ALTER TABLE project_files ADD COLUMN ${column}`).run()
+    } catch (err) {
+      if (!String(err?.message || err).toLowerCase().includes('duplicate column name')) throw err
+    }
+  }
+  await env.DB.prepare(
+    `UPDATE project_files
+     SET sort_order = (
+       SELECT COUNT(*) - 1 FROM project_files AS previous
+       WHERE previous.project_id = project_files.project_id
+         AND previous.kind = 'gallery'
+         AND (
+           previous.created_at < project_files.created_at
+           OR (previous.created_at = project_files.created_at AND previous.id <= project_files.id)
+         )
+     )
+     WHERE kind = 'gallery' AND sort_order IS NULL`,
+  ).run()
 }
 
 async function ensureChatMessageMeta(env) {
@@ -363,10 +533,10 @@ async function ensureOwner(env) {
 
 export async function insertProjectRow(env, project) {
   await env.DB.prepare(
-    `INSERT OR REPLACE INTO projects (
+    `INSERT INTO projects (
       id, name, category, accent, tone, style, price, area_sqm, bedrooms, bathrooms, stories,
-      width_m, depth_m, garage_cars, cover_image_key, is_custom, owner_id, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      width_m, depth_m, garage_cars, floor_details, request_id, cover_image_key, is_custom, owner_id, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       project.id,
@@ -383,12 +553,15 @@ export async function insertProjectRow(env, project) {
       project.widthM ?? 0,
       project.depthM ?? 0,
       project.garageCars ?? 0,
+      JSON.stringify(project.floorDetails || []),
+      project.requestId || null,
       project.coverImageKey || '',
       project.isCustom === 0 || project.isCustom === false ? 0 : 1,
       project.ownerId || null,
       project.createdAt || nowIso(),
     )
     .run()
+  await seedProjectLikes(env, project.id)
 
   const tagline = project.tagline || {}
   const description = project.description || {}
@@ -466,15 +639,6 @@ export async function destroySession(env, request) {
   }
 }
 
-export async function dropChatNotifications(env, userId) {
-  if (!userId) return
-  await env.DB.prepare(
-    `DELETE FROM notifications WHERE user_id = ? AND title IN ('Owner xabari', 'Yangi chat')`,
-  )
-    .bind(userId)
-    .run()
-}
-
 export async function pushNotification(env, userId, { title, body }) {
   await env.DB.prepare(
     `INSERT INTO notifications (id, user_id, title, body, read, created_at)
@@ -526,11 +690,17 @@ function assembleProject(row, translationRows, fileRows) {
       cadastreFileId = f.id
       cadastreName = f.file_name || ''
     }
+    const showBeforePurchase =
+      f.show_before_purchase == null
+        ? f.kind === 'gallery' || f.kind === 'image'
+        : Boolean(f.show_before_purchase)
     if (f.kind === 'gallery') {
       gallery.push({
         id: f.id,
         name: f.file_name || '',
         url: `/api/files/${encodeURIComponent(f.id)}?inline=1`,
+        showBeforePurchase,
+        sortOrder: Number(f.sort_order || 0),
       })
     }
     if (DOWNLOAD_KINDS.has(f.kind)) {
@@ -540,6 +710,8 @@ function assembleProject(row, translationRows, fileRows) {
         name: f.file_name || f.kind,
         mime: f.mime || '',
         size: Number(f.size || 0),
+        showBeforePurchase,
+        sortOrder: Number(f.sort_order || 0),
       })
     }
   }
@@ -560,6 +732,14 @@ function assembleProject(row, translationRows, fileRows) {
     widthM: row.width_m,
     depthM: row.depth_m,
     garageCars: row.garage_cars,
+    floorDetails: (() => {
+      try {
+        const value = JSON.parse(row.floor_details || '[]')
+        return Array.isArray(value) ? value : []
+      } catch {
+        return []
+      }
+    })(),
     style: row.style,
     coverImage: coverUrl(row.cover_image_key),
     imageFileId,
@@ -576,23 +756,43 @@ function assembleProject(row, translationRows, fileRows) {
   }
 }
 
-export async function mapProject(env, row) {
-  const [translations, files] = await Promise.all([
+export async function mapProject(env, row, userId = '') {
+  const [translations, files, social, liked] = await Promise.all([
     env.DB.prepare(
       'SELECT locale, tagline, description FROM project_translations WHERE project_id = ?',
     )
       .bind(row.id)
       .all(),
     env.DB.prepare(
-      'SELECT id, kind, file_name, mime, size FROM project_files WHERE project_id = ? ORDER BY created_at ASC',
+      `SELECT id, kind, file_name, mime, size, show_before_purchase, sort_order
+       FROM project_files WHERE project_id = ?
+       ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END, sort_order ASC, created_at ASC`,
     )
       .bind(row.id)
       .all(),
+    env.DB.prepare(
+      `SELECT s.initial_likes + COUNT(l.user_id) AS likes_count
+       FROM project_social s
+       LEFT JOIN project_likes l ON l.project_id = s.project_id
+       WHERE s.project_id = ?
+       GROUP BY s.project_id`,
+    )
+      .bind(row.id)
+      .first(),
+    userId
+      ? env.DB.prepare('SELECT 1 AS liked FROM project_likes WHERE project_id = ? AND user_id = ?')
+          .bind(row.id, userId)
+          .first()
+      : Promise.resolve(null),
   ])
-  return assembleProject(row, translations.results || [], files.results || [])
+  return {
+    ...assembleProject(row, translations.results || [], files.results || []),
+    likesCount: Number(social?.likes_count || 50),
+    likedByUser: Boolean(liked),
+  }
 }
 
-async function queryByIds(env, sql, ids) {
+async function queryByIds(env, sql, ids, parameters = []) {
   if (!ids.length) return []
   const chunks = []
   for (let i = 0; i < ids.length; i += 40) chunks.push(ids.slice(i, i + 40))
@@ -600,21 +800,21 @@ async function queryByIds(env, sql, ids) {
   for (const chunk of chunks) {
     const placeholders = chunk.map(() => '?').join(',')
     const result = await env.DB.prepare(sql.replace('__IN__', placeholders))
-      .bind(...chunk)
+      .bind(...parameters, ...chunk)
       .all()
     rows.push(...(result.results || []))
   }
   return rows
 }
 
-export async function listProjects(env) {
+export async function listProjects(env, userId = '') {
   const { results } = await env.DB.prepare(
     'SELECT * FROM projects ORDER BY is_custom DESC, created_at DESC',
   ).all()
   const rows = results || []
   if (!rows.length) return []
   const ids = rows.map((row) => row.id)
-  const [translationRows, fileRows] = await Promise.all([
+  const [translationRows, fileRows, socialRows, likedRows] = await Promise.all([
     queryByIds(
       env,
       'SELECT project_id, locale, tagline, description FROM project_translations WHERE project_id IN (__IN__)',
@@ -622,9 +822,28 @@ export async function listProjects(env) {
     ),
     queryByIds(
       env,
-      'SELECT id, project_id, kind, file_name, mime, size FROM project_files WHERE project_id IN (__IN__) ORDER BY created_at ASC',
+      `SELECT id, project_id, kind, file_name, mime, size, show_before_purchase, sort_order
+       FROM project_files WHERE project_id IN (__IN__)
+       ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END, sort_order ASC, created_at ASC`,
       ids,
     ),
+    queryByIds(
+      env,
+      `SELECT s.project_id, s.initial_likes + COUNT(l.user_id) AS likes_count
+       FROM project_social s
+       LEFT JOIN project_likes l ON l.project_id = s.project_id
+       WHERE s.project_id IN (__IN__)
+       GROUP BY s.project_id`,
+      ids,
+    ),
+    userId
+      ? queryByIds(
+          env,
+          'SELECT project_id FROM project_likes WHERE user_id = ? AND project_id IN (__IN__)',
+          ids,
+          [userId],
+        )
+      : Promise.resolve([]),
   ])
   const translationsById = new Map()
   for (const item of translationRows) {
@@ -638,8 +857,14 @@ export async function listProjects(env) {
     list.push(item)
     filesById.set(item.project_id, list)
   }
+  const socialById = new Map(socialRows.map((item) => [item.project_id, Number(item.likes_count || 0)]))
+  const likedIds = new Set(likedRows.map((item) => item.project_id))
   return rows.map((row) =>
-    assembleProject(row, translationsById.get(row.id) || [], filesById.get(row.id) || []),
+    ({
+      ...assembleProject(row, translationsById.get(row.id) || [], filesById.get(row.id) || []),
+      likesCount: socialById.get(row.id) || 50,
+      likedByUser: likedIds.has(row.id),
+    }),
   )
 }
 
@@ -657,7 +882,6 @@ export async function getWorkspace(env, user, catalog = []) {
     }
   }
 
-  await dropChatNotifications(env, user.id)
   const byId = Object.fromEntries(catalog.map((project) => [project.id, project]))
   const isOwner = user.role === 'owner' || user.login === OWNER_LOGIN
 

@@ -8,6 +8,12 @@ import ModalPortal from '../components/ModalPortal'
 import OwnerUsers from '../components/OwnerUsers'
 import ChatThread from '../components/ChatThread'
 import ChatCompose from '../components/ChatCompose'
+import ChatFullscreenButton from '../components/ChatFullscreenButton'
+import ChatFullscreenLayer from '../components/ChatFullscreenLayer'
+import FileVisibilityButton from '../components/FileVisibilityButton'
+import GalleryOrderList from '../components/GalleryOrderList'
+import { useChatFullscreen } from '../hooks/useChatFullscreen'
+import { resizeFloorDetails } from '../lib/floorDetails'
 
 const OWNER_TABS = ['overview', 'users', 'projects', 'chat']
 
@@ -28,11 +34,14 @@ function openPickedFile(file, event) {
   window.setTimeout(() => URL.revokeObjectURL(url), 120000)
 }
 
-function DraftFileList({ files, field, onRemove, openLabel }) {
+function DraftFileList({ files, field, onRemove, onVisibilityChange, openLabel, t }) {
   if (!files.length) return null
   return (
     <ul className="upload-file-list">
-      {files.map((file, index) => (
+      {files.map((entry, index) => {
+        const file = entry.file || entry
+        const visible = Boolean(entry.showBeforePurchase)
+        return (
         <li key={`${file.name}-${index}`} className="upload-file-row">
           <button
             type="button"
@@ -41,6 +50,15 @@ function DraftFileList({ files, field, onRemove, openLabel }) {
           >
             {file.name}
           </button>
+          <FileVisibilityButton
+            visible={visible}
+            t={t}
+            onClick={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              onVisibilityChange(field, index, !visible)
+            }}
+          />
           <button
             type="button"
             aria-label={openLabel}
@@ -53,7 +71,8 @@ function DraftFileList({ files, field, onRemove, openLabel }) {
             ×
           </button>
         </li>
-      ))}
+        )
+      })}
     </ul>
   )
 }
@@ -77,6 +96,8 @@ export default function Owner() {
     openChatThread,
     ownerStats,
     unreadChatCount,
+    projectUploadProgress,
+    resumeProjectUploads,
   } = useApp()
 
   const navigate = useNavigate()
@@ -103,12 +124,15 @@ export default function Owner() {
     bedrooms: '3',
     bathrooms: '2',
     stories: '2',
+    floorDetails: resizeFloorDetails([], 2, { bedrooms: 3, bathrooms: 2 }),
     widthM: '12',
     depthM: '15',
     garageCars: '2',
     style: 'modern',
     imageFile: null,
     galleryFiles: [],
+    galleryVisibility: [],
+    attachmentFiles: [],
     pdfFiles: [],
     zipFiles: [],
     extraFiles: [],
@@ -119,12 +143,12 @@ export default function Owner() {
   const [uploadStatus, setUploadStatus] = useState('')
   const [formError, setFormError] = useState('')
   const [activeUserId, setActiveUserId] = useState('')
+  const [chatFullscreen, setChatFullscreen] = useChatFullscreen()
   const chatUserParam = searchParams.get('user')
   useEffect(() => {
     if (chatUserParam) setActiveUserId(chatUserParam)
   }, [chatUserParam])
   const [pendingDelete, setPendingDelete] = useState(null)
-  const [deleteWait, setDeleteWait] = useState(5)
   const users = listUsers()
   const resolvedUserId =
     activeUserId && users.some((item) => item.id === activeUserId)
@@ -146,15 +170,6 @@ export default function Owner() {
     }, 8000)
     return () => window.clearInterval(timer)
   }, [tab, resolvedUserId, openChatThread])
-
-  useEffect(() => {
-    if (!pendingDelete) return undefined
-    setDeleteWait(3)
-    const timer = window.setInterval(() => {
-      setDeleteWait((current) => Math.max(0, current - 1))
-    }, 1000)
-    return () => window.clearInterval(timer)
-  }, [pendingDelete?.kind, pendingDelete?.id, pendingDelete?.field, pendingDelete?.index])
 
   useEffect(() => {
     if (!pendingDelete) return undefined
@@ -196,12 +211,15 @@ export default function Owner() {
     bedrooms: '3',
     bathrooms: '2',
     stories: '2',
+    floorDetails: resizeFloorDetails([], 2, { bedrooms: 3, bathrooms: 2 }),
     widthM: '12',
     depthM: '15',
     garageCars: '2',
     style: 'modern',
     imageFile: null,
     galleryFiles: [],
+    galleryVisibility: [],
+    attachmentFiles: [],
     pdfFiles: [],
     zipFiles: [],
     extraFiles: [],
@@ -223,13 +241,16 @@ export default function Owner() {
     setUploadStatus('')
     const result = await addProject({
       ...form,
-      onProgress: ({ current, total, name }) => {
-        setUploadStatus(`${current}/${total} · ${name}`)
-      },
+      floorDetails: resizeFloorDetails(form.floorDetails, form.stories, {
+        bedrooms: form.bedrooms,
+        bathrooms: form.bathrooms,
+      }),
+      onProgress: ({ current, total, name }) => setUploadStatus(`${current}/${total} · ${name}`),
     })
     setBusy(false)
     setUploadStatus('')
     if (!result.ok) {
+      if (result.resumable) return
       const map = {
         validation: t('owner.projectError'),
         image_type: t('owner.errImageType'),
@@ -237,7 +258,11 @@ export default function Owner() {
         zip_type: t('owner.errZipType'),
         files: t('owner.errFiles'),
       }
-      setFormError(map[result.error] || t('owner.projectError'))
+      setFormError(
+        result.error === 'persistent_upload_storage_unavailable'
+          ? t('owner.uploadStorageError')
+          : map[result.error] || t('owner.projectError'),
+      )
       return
     }
     resetForm()
@@ -259,6 +284,7 @@ export default function Owner() {
     setForm((prev) => ({
       ...prev,
       galleryFiles: [...prev.galleryFiles, ...incoming],
+      galleryVisibility: [...prev.galleryVisibility, ...incoming.map(() => true)],
     }))
     setGalleryPreviews((prev) => [
       ...prev,
@@ -270,7 +296,8 @@ export default function Owner() {
   const addFiles = (key) => (event) => {
     const incoming = Array.from(event.target.files || [])
     if (!incoming.length) return
-    setForm((prev) => ({ ...prev, [key]: [...prev[key], ...incoming] }))
+    const entries = incoming.map((file) => ({ file, showBeforePurchase: false }))
+    setForm((prev) => ({ ...prev, [key]: [...prev[key], ...entries] }))
     event.target.value = ''
   }
 
@@ -282,12 +309,13 @@ export default function Owner() {
   }
 
   const askRemoveDraft = (field, index, file) => {
+    const actualFile = file?.file || file
     setPendingDelete({
       kind: 'draft',
       id: `draft-${field}-${index}`,
       field,
       index,
-      name: file?.name || '',
+      name: actualFile?.name || '',
     })
   }
 
@@ -295,6 +323,7 @@ export default function Owner() {
     setForm((prev) => ({
       ...prev,
       galleryFiles: prev.galleryFiles.filter((_, i) => i !== index),
+      galleryVisibility: prev.galleryVisibility.filter((_, i) => i !== index),
     }))
     setGalleryPreviews((prev) => {
       const next = [...prev]
@@ -303,6 +332,27 @@ export default function Owner() {
       return next
     })
   }
+
+  const reorderGallery = (orderedItems) => {
+    const order = orderedItems.map((item) => item.index)
+    setForm((prev) => ({
+      ...prev,
+      galleryFiles: order.map((index) => prev.galleryFiles[index]),
+      galleryVisibility: order.map((index) => prev.galleryVisibility[index]),
+    }))
+    setGalleryPreviews((prev) => order.map((index) => prev[index]))
+  }
+
+  const setDraftFileVisibility = (field, index, visible) => {
+    setForm((prev) => ({
+      ...prev,
+      [field]: prev[field].map((entry, itemIndex) =>
+        itemIndex === index ? { ...entry, showBeforePurchase: visible } : entry,
+      ),
+    }))
+  }
+
+  const publishing = busy || ['uploading', 'queued'].includes(projectUploadProgress?.status)
 
   return (
     <div className={`container page-hero owner-page${tab === 'users' ? ' owner-page-wide' : ''}`}>
@@ -381,11 +431,17 @@ export default function Owner() {
       {tab === 'projects' ? (
         <div className="owner-projects-layout">
           <form className="account-form-card owner-plan-form" onSubmit={onAddProject}>
-              <h2>{t('owner.addProject')}</h2>
+              <header className="owner-project-form-heading">
+                <div>
+                  <span className="section-kicker">{t('owner.projectDetails')}</span>
+                  <h2>{t('owner.addProject')}</h2>
+                </div>
+                <span className="owner-project-form-step">{t('owner.publishStep')}</span>
+              </header>
 
-              <ProjectFields form={form} setForm={setForm} t={t} />
-
-              <div className="owner-upload-grid">
+              <fieldset className="project-publish-fields" disabled={publishing}>
+                <ProjectFields form={form} setForm={setForm} t={t} />
+                <div className="owner-upload-grid">
                 <label className={`upload-box ${form.imageFile ? 'has-file' : ''}`}>
                   <strong>{t('owner.coverImage')}</strong>
                   <small>{t('owner.coverHint')}</small>
@@ -414,10 +470,27 @@ export default function Owner() {
                   </span>
                   <input type="file" accept="image/*" multiple onChange={setGallery} />
                   {galleryPreviews.length ? (
-                    <div className="gallery-previews">
-                      {galleryPreviews.map((src, index) => (
-                        <div key={`${src}-${index}`} className="gallery-preview-item">
-                          <img src={src} alt="" />
+                    <GalleryOrderList
+                      items={galleryPreviews.map((src, index) => ({ src, key: `${src}-${index}`, index }))}
+                      onReorder={reorderGallery}
+                      label={t('owner.dragToReorder')}
+                      renderItem={(item) => (
+                        <div className="gallery-preview-item">
+                          <img src={item.src} alt="" />
+                          <FileVisibilityButton
+                            visible={Boolean(form.galleryVisibility[item.index])}
+                            t={t}
+                            onClick={(event) => {
+                              event.preventDefault()
+                              event.stopPropagation()
+                              setForm((prev) => ({
+                                ...prev,
+                                galleryVisibility: prev.galleryVisibility.map((value, itemIndex) =>
+                                  itemIndex === item.index ? !value : value,
+                                ),
+                              }))
+                            }}
+                          />
                           <button
                             type="button"
                             className="gallery-preview-remove"
@@ -425,14 +498,14 @@ export default function Owner() {
                             onClick={(event) => {
                               event.preventDefault()
                               event.stopPropagation()
-                              askRemoveDraft('gallery', index, form.galleryFiles[index])
+                              askRemoveDraft('gallery', item.index, form.galleryFiles[item.index])
                             }}
                           >
                             ×
                           </button>
                         </div>
-                      ))}
-                    </div>
+                      )}
+                    />
                   ) : null}
                   {form.galleryFiles.length ? (
                     <em className="upload-name">{`${form.galleryFiles.length} ${t('owner.photos')}`}</em>
@@ -440,66 +513,67 @@ export default function Owner() {
                     <em className="upload-empty">{t('owner.noFile')}</em>
                   )}
                 </label>
-                <label className={`upload-box is-wide ${form.pdfFiles.length ? 'has-file' : ''}`}>
-                  <strong>{t('owner.pdfFile')}</strong>
-                  <small>{t('owner.pdfHint')}</small>
+                <label className={`upload-box is-wide ${form.attachmentFiles.length ? 'has-file' : ''}`}>
+                  <strong>{t('owner.projectFiles')}</strong>
+                  <small>{t('owner.anyFileHint')}</small>
                   <span className="upload-pick">
-                    {form.pdfFiles.length ? t('owner.addMoreFiles') : t('owner.chooseFile')}
+                    {form.attachmentFiles.length ? t('owner.addMoreFiles') : t('owner.chooseFile')}
                   </span>
-                  <input type="file" accept="application/pdf,.pdf" multiple onChange={addFiles('pdfFiles')} />
-                  {form.pdfFiles.length ? (
+                  <input type="file" multiple onChange={addFiles('attachmentFiles')} />
+                  {form.attachmentFiles.length ? (
                     <DraftFileList
-                      files={form.pdfFiles}
-                      field="pdfFiles"
+                      files={form.attachmentFiles}
+                      field="attachmentFiles"
                       onRemove={askRemoveDraft}
+                      onVisibilityChange={setDraftFileVisibility}
                       openLabel={t('owner.removeFile')}
+                      t={t}
                     />
                   ) : (
                     <em className="upload-empty">{t('owner.noFile')}</em>
                   )}
                 </label>
-                <label className={`upload-box is-wide ${form.zipFiles.length ? 'has-file' : ''}`}>
-                  <strong>{t('owner.zipFile')}</strong>
-                  <small>{t('owner.zipHint')}</small>
-                  <span className="upload-pick">
-                    {form.zipFiles.length ? t('owner.addMoreFiles') : t('owner.chooseFile')}
-                  </span>
-                  <input type="file" accept=".zip,application/zip" multiple onChange={addFiles('zipFiles')} />
-                  {form.zipFiles.length ? (
-                    <DraftFileList
-                      files={form.zipFiles}
-                      field="zipFiles"
-                      onRemove={askRemoveDraft}
-                      openLabel={t('owner.removeFile')}
-                    />
-                  ) : (
-                    <em className="upload-empty">{t('owner.noFile')}</em>
-                  )}
-                </label>
-                <label className={`upload-box is-wide ${form.extraFiles.length ? 'has-file' : ''}`}>
-                  <strong>{t('owner.extraFiles')}</strong>
-                  <small>{t('owner.extraHint')}</small>
-                  <span className="upload-pick">
-                    {form.extraFiles.length ? t('owner.addMoreFiles') : t('owner.chooseFile')}
-                  </span>
-                  <input type="file" multiple onChange={addFiles('extraFiles')} />
-                  {form.extraFiles.length ? (
-                    <DraftFileList
-                      files={form.extraFiles}
-                      field="extraFiles"
-                      onRemove={askRemoveDraft}
-                      openLabel={t('owner.removeFile')}
-                    />
-                  ) : (
-                    <em className="upload-empty">{t('owner.noFile')}</em>
-                  )}
-                </label>
-              </div>
+                </div>
+              </fieldset>
 
               {formError ? <p className="form-error">{formError}</p> : null}
-              {uploadStatus ? <p className="upload-status">{t('owner.uploading')} {uploadStatus}</p> : null}
-              <button type="submit" className="btn btn-primary" disabled={busy}>
-                {busy ? (
+              {projectUploadProgress && projectUploadProgress.status !== 'complete' ? (
+                <section className="project-publish-progress" aria-live="polite">
+                  <div className="project-publish-progress-heading">
+                    <strong>{t(projectUploadProgress.status === 'paused' ? 'owner.uploadPaused' : 'owner.uploading')}</strong>
+                    <b>{Number(projectUploadProgress.percent).toFixed(2)}%</b>
+                  </div>
+                  <progress max="100" value={projectUploadProgress.percent} />
+                  <div className="project-publish-progress-meta">
+                    <span>{projectUploadProgress.current}/{projectUploadProgress.total}</span>
+                    <span title={projectUploadProgress.name}>{projectUploadProgress.name}</span>
+                  </div>
+                  <span className="project-publish-file-progress">
+                    {t('owner.currentFileProgress')} {Number(projectUploadProgress.filePercent || 0).toFixed(1)}%
+                  </span>
+                  {projectUploadProgress.status === 'paused' ? (
+                    <div className="project-publish-resume">
+                      <p>
+                        {t(
+                          projectUploadProgress.error === 'upload_storage_failed'
+                            ? 'owner.uploadStorageError'
+                            : 'owner.uploadPausedHint',
+                        )}
+                      </p>
+                      <button type="button" className="btn btn-secondary" onClick={resumeProjectUploads}>
+                        {t('owner.resumeUpload')}
+                      </button>
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
+              {uploadStatus && !projectUploadProgress ? <p className="upload-status">{t('owner.uploading')} {uploadStatus}</p> : null}
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={publishing}
+              >
+                {publishing ? (
                   <>
                     <Spinner />
                     {t('owner.publishing')}
@@ -591,7 +665,7 @@ export default function Owner() {
       {tab === 'users' ? <OwnerUsers users={users} t={t} /> : null}
 
       {tab === 'chat' ? (
-        <div className="chat-layout">
+        <ChatFullscreenLayer active={chatFullscreen} className="chat-layout">
           <aside className="chat-users">
             <h2>{t('owner.users')}</h2>
             {!users.length ? (
@@ -618,12 +692,19 @@ export default function Owner() {
 
           <div className="chat-panel">
             <div className="chat-panel-head">
-              <strong>
-                {activeUser
-                  ? `${activeUser.firstName || ''} ${activeUser.lastName || ''}`.trim() || activeUser.login
-                  : t('owner.selectUser')}
-              </strong>
-              {activeUser ? <small>{activeUser.login}</small> : null}
+              <div>
+                <strong>
+                  {activeUser
+                    ? `${activeUser.firstName || ''} ${activeUser.lastName || ''}`.trim() || activeUser.login
+                    : t('owner.selectUser')}
+                </strong>
+                {activeUser ? <small>{activeUser.login}</small> : null}
+              </div>
+              <ChatFullscreenButton
+                isFullscreen={chatFullscreen}
+                onClick={() => setChatFullscreen((value) => !value)}
+                t={t}
+              />
             </div>
 
             <ChatThread
@@ -649,7 +730,7 @@ export default function Owner() {
               }}
             />
           </div>
-        </div>
+        </ChatFullscreenLayer>
       ) : null}
       </div>
 
@@ -703,7 +784,7 @@ export default function Owner() {
               <button
                 type="button"
                 className="btn btn-danger"
-                disabled={deleteWait > 0 || Boolean(deletingId)}
+                disabled={Boolean(deletingId)}
                 onClick={async () => {
                   if (pendingDelete.kind === 'draft') {
                     if (pendingDelete.field === 'gallery') {
@@ -738,8 +819,6 @@ export default function Owner() {
                     <Spinner />
                     {t('owner.deleting')}
                   </>
-                ) : deleteWait > 0 ? (
-                  `${t('owner.deleteYes')} (${deleteWait})`
                 ) : (
                   t('owner.deleteYes')
                 )}

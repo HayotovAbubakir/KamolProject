@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import ConstructionFilm from '../components/ConstructionFilm'
 import ProjectSlider from '../components/ProjectSlider'
+import SocialRail from '../components/SocialRail'
 import { useApp } from '../context/useApp'
 
 const PATHS = [
@@ -37,7 +38,7 @@ function manifestoLines(text, togetherFrom = Infinity) {
 }
 
 export default function Home() {
-  const { projects, locale, t, theme, isOwner } = useApp()
+  const { projects, locale, t, theme, isOwner, socialContent } = useApp()
   const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
   const [activePath, setActivePath] = useState('exterior')
   const catalogProjects = projects.filter((project) => project.category !== 'technical')
@@ -75,6 +76,10 @@ export default function Home() {
           <i />
         </div>
       </section>
+
+      <div className="container">
+        <SocialRail content={socialContent.brand} scope="brand" />
+      </div>
 
       <section className="home-manifesto">
         <div className="container">

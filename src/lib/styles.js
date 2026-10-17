@@ -84,6 +84,18 @@ export const HOUSE_STYLES = [
       'yogoch', 'derevenskiy', 'cottage',
     ],
   },
+  { id: 'neoclassical', labels: { uz: 'Neoklassik', ru: 'Неоклассика', en: 'Neoclassical' }, hints: {}, aliases: ['neoclassical', 'neoklassik', 'neoklassika'] },
+  { id: 'classic', labels: { uz: 'Klassik', ru: 'Классический', en: 'Classic' }, hints: {}, aliases: ['classic', 'klassik', 'klassika'] },
+  { id: 'scandinavian', labels: { uz: 'Skandinaviya', ru: 'Скандинавский', en: 'Scandinavian' }, hints: {}, aliases: ['scandinavian', 'scandi', 'skandinaviya'] },
+  { id: 'mediterranean', labels: { uz: 'O‘rta yer dengizi', ru: 'Средиземноморский', en: 'Mediterranean' }, hints: {}, aliases: ['mediterranean', 'mediterran', 'o‘rta yer'] },
+  { id: 'industrial', labels: { uz: 'Industrial', ru: 'Индустриальный', en: 'Industrial' }, hints: {}, aliases: ['industrial', 'industrial', 'loft'] },
+  { id: 'japanese', labels: { uz: 'Yaponcha', ru: 'Японский', en: 'Japanese' }, hints: {}, aliases: ['japanese', 'yapon', 'japan'] },
+  { id: 'art-deco', labels: { uz: 'Art-deko', ru: 'Арт-деко', en: 'Art Deco' }, hints: {}, aliases: ['art deco', 'art-deco', 'artdeco'] },
+  { id: 'brutalist', labels: { uz: 'Brutalizm', ru: 'Брутализм', en: 'Brutalist' }, hints: {}, aliases: ['brutalist', 'brutalizm', 'brutalism'] },
+  { id: 'traditional', labels: { uz: 'An’anaviy', ru: 'Традиционный', en: 'Traditional' }, hints: {}, aliases: ['traditional', 'an’anaviy', 'traditsion'] },
+  { id: 'chalet', labels: { uz: 'Chalet', ru: 'Шале', en: 'Chalet' }, hints: {}, aliases: ['chalet', 'shale', 'шале'] },
+  { id: 'a-frame', labels: { uz: 'A-frame', ru: 'А-фрейм', en: 'A-frame' }, hints: {}, aliases: ['a-frame', 'aframe', 'a frame'] },
+  { id: 'colonial', labels: { uz: 'Kolonial', ru: 'Колониальный', en: 'Colonial' }, hints: {}, aliases: ['colonial', 'kolonial', 'kolonialnyy'] },
 ]
 
 export function styleById(id) {

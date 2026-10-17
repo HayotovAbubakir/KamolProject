@@ -6,7 +6,7 @@ function welcomeText() {
     '',
     'Aqlli insonlar avval loyihalaydi, keyin quradi. Bu yo‘lda biz sizga yelkadosh bo‘lamiz.',
     '',
-    '✅ Bot ishlayapti. Yangi loyiha buyurtmasi tushsa, xabar shu yerga keladi.',
+    '✅ Bot ishlayapti. Yangi aloqa xabarlari, chat xabarlari va loyiha buyurtmalari shu yerga keladi.',
   ].join('\n')
 }
 
@@ -26,8 +26,36 @@ function orderText(order) {
   return lines.join('\n')
 }
 
+function contactText(contact) {
+  return [
+    '📩 Yangi aloqa xabari',
+    '',
+    `👤  ${contact.name || '—'}`,
+    `📧  ${contact.email || '—'}`,
+    `📞  ${contact.phone || '—'}`,
+    '',
+    String(contact.message || '').trim().slice(0, 3000),
+  ].join('\n')
+}
+
+function chatText(message) {
+  const lines = [
+    '💬 Yangi chat xabari',
+    '',
+    `👤  ${message.name || 'Foydalanuvchi'}`,
+  ]
+  if (message.attachmentName) lines.push(`📎  ${message.attachmentName}`)
+  const text = String(message.text || '').trim()
+  if (text) lines.push('', text.slice(0, 3000))
+  return lines.join('\n')
+}
+
 async function sendTelegram(token, chatId, text) {
-  if (!token || !chatId || !text) return false
+  if (!text) return false
+  if (!token || !chatId) {
+    console.warn('telegram_not_configured')
+    return false
+  }
   try {
     const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
@@ -54,6 +82,18 @@ export async function notifyProjectOrder(env, order) {
   const token = String(env.TELEGRAM_BOT_TOKEN || '').trim()
   const chatId = String(env.TELEGRAM_CHAT_ID || '').trim()
   await sendTelegram(token, chatId, orderText(order))
+}
+
+export async function notifyOwnerContact(env, contact) {
+  const token = String(env.TELEGRAM_BOT_TOKEN || '').trim()
+  const chatId = String(env.TELEGRAM_CHAT_ID || '').trim()
+  await sendTelegram(token, chatId, contactText(contact))
+}
+
+export async function notifyOwnerChat(env, message) {
+  const token = String(env.TELEGRAM_BOT_TOKEN || '').trim()
+  const chatId = String(env.TELEGRAM_CHAT_ID || '').trim()
+  await sendTelegram(token, chatId, chatText(message))
 }
 
 export async function handleTelegramWebhook(request, env) {

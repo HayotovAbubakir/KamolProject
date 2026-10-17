@@ -14,13 +14,17 @@ import {
   isRateLimited,
   listProjects,
   mapProject,
-  dropChatNotifications,
   pushNotification,
   sanitizeCartItems,
   setCart,
   userOwnsPurchase,
 } from './db.js'
-import { handleTelegramWebhook, notifyProjectOrder } from './telegram.js'
+import {
+  handleTelegramWebhook,
+  notifyOwnerChat,
+  notifyOwnerContact,
+  notifyProjectOrder,
+} from './telegram.js'
 import { stripeForm, verifyStripeWebhook } from './stripe.js'
 import { createLemonCheckout, verifyLemonWebhook } from './lemonsqueezy.js'
 import {
@@ -61,13 +65,215 @@ import {
   SERVICE_RATES,
 } from './utils.js'
 import { sendRegisterCodeEmail } from './email.js'
-import { normalizePhone } from './phone.js'
+import { normalizePhone, normalizeUzPhone } from './phone.js'
+import { filterProjectFiles, isRegisteredProjectCover } from './access.js'
+import { verifyFirebasePhoneToken } from './firebase.js'
+
+function firebasePublicConfig(env) {
+  const config = {
+    apiKey: String(env.FIREBASE_API_KEY || '').trim(),
+    authDomain: String(env.FIREBASE_AUTH_DOMAIN || '').trim(),
+    projectId: String(env.FIREBASE_PROJECT_ID || '').trim(),
+    appId: String(env.FIREBASE_APP_ID || '').trim(),
+  }
+  return Object.values(config).every(Boolean) ? config : null
+}
 
 async function readJson(request) {
   try {
     return await request.json()
   } catch {
     return null
+  }
+}
+
+async function filterProjectFilesByAccess(env, project, user) {
+  if (!project || isOwnerUser(user)) return filterProjectFiles(project, { isOwner: true })
+  const purchased = user ? await userOwnsPurchase(env, user.id, project.id) : false
+  return filterProjectFiles(project, { purchased })
+}
+
+function normalizeFloorDetails(value, floorCount) {
+  const source = Array.isArray(value) ? value : []
+  const count = Math.min(12, Math.max(1, Number(floorCount) || 1))
+  return Array.from({ length: count }, (_, floorIndex) => {
+    const floor = source[floorIndex] && typeof source[floorIndex] === 'object'
+      ? source[floorIndex]
+      : {}
+    const sourceRooms = floor.rooms && typeof floor.rooms === 'object' ? floor.rooms : {}
+    const rooms = {}
+    for (const key of ['bedrooms', 'kidsBedroom', 'kitchen', 'livingRoom', 'bathroom', 'hall']) {
+      rooms[key] = Math.min(999, Math.max(0, Math.floor(Number(sourceRooms[key]) || 0)))
+    }
+    const customRooms = Array.isArray(floor.customRooms)
+      ? floor.customRooms.slice(0, 30).flatMap((room) => {
+          if (!room || typeof room !== 'object') return []
+          const title = String(room.title || '').trim().slice(0, 80)
+          if (!title) return []
+          return [{
+            title,
+            value: Math.min(999, Math.max(0, Math.floor(Number(room.value) || 0))),
+          }]
+        })
+      : []
+    return { rooms, customRooms }
+  })
+}
+
+function floorRoomTotals(floors) {
+  return floors.reduce((totals, floor) => ({
+    bedrooms: totals.bedrooms + (floor.rooms.bedrooms || 0) + (floor.rooms.kidsBedroom || 0),
+    bathrooms: totals.bathrooms + (floor.rooms.bathroom || 0),
+  }), { bedrooms: 0, bathrooms: 0 })
+}
+
+function publicSocialItem(row) {
+  return {
+    id: row.id,
+    projectId: row.project_id || '',
+    type: row.content_type,
+    title: row.highlight_title || '',
+    caption: row.caption || '',
+    mime: row.mime,
+    url: `/api/social/media/${encodeURIComponent(row.id)}`,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at || null,
+  }
+}
+
+async function getSocialFeed(env, userId = '', includeInteractions = false) {
+  const now = nowIso()
+  const [stories, highlights] = await Promise.all([
+    env.DB.prepare(
+      `SELECT * FROM social_media
+       WHERE content_type = 'story' AND expires_at > ?
+       ORDER BY created_at DESC`,
+    )
+      .bind(now)
+      .all(),
+    env.DB.prepare(
+      `SELECT h.id AS highlight_id, h.scope, h.project_id, h.title AS highlight_title, h.cover_media_id,
+         m.id, m.content_type, m.file_name, m.mime, m.caption, m.show_on_home, m.created_at, m.expires_at
+       FROM social_highlights h
+       JOIN social_media m ON m.highlight_id = h.id
+       ORDER BY h.created_at DESC, m.created_at ASC`,
+    ).all(),
+  ])
+  const brand = { stories: [], highlights: [] }
+  const projects = {}
+  const target = (scope, projectId) => {
+    if (scope === 'brand') return brand
+    if (!projects[projectId]) projects[projectId] = { stories: [], highlights: [] }
+    return projects[projectId]
+  }
+  for (const row of stories.results || []) {
+    const item = publicSocialItem(row)
+    target(row.scope, row.project_id).stories.push(item)
+    if (row.scope === 'project' && row.show_on_home) brand.stories.push(item)
+  }
+  const highlightMap = new Map()
+  for (const row of highlights.results || []) {
+    const getGroup = (key, destination) => {
+      let group = highlightMap.get(key)
+      if (!group) {
+        group = { id: row.highlight_id, title: row.highlight_title, items: [], coverUrl: '' }
+        highlightMap.set(key, group)
+        destination.highlights.push(group)
+      }
+      return group
+    }
+    const item = publicSocialItem({ ...row, content_type: 'highlight' })
+    const sourceKey = `${row.scope}:${row.project_id || 'brand'}:${row.highlight_id}`
+    const sourceGroup = getGroup(sourceKey, target(row.scope, row.project_id))
+    sourceGroup.items.push(item)
+    if (item.id === row.cover_media_id) sourceGroup.coverUrl = item.url
+    if (row.scope === 'project' && row.show_on_home) {
+      const homeGroup = getGroup(`brand:${row.highlight_id}`, brand)
+      homeGroup.items.push(item)
+      if (item.id === row.cover_media_id) homeGroup.coverUrl = item.url
+    }
+  }
+  if (!includeInteractions) return { brand, projects }
+
+  const [likeCounts, userLikes] = await Promise.all([
+    env.DB.prepare(
+      `SELECT media_id, COUNT(*) AS likes_count
+       FROM social_media_likes GROUP BY media_id`,
+    ).all(),
+    userId
+      ? env.DB.prepare('SELECT media_id FROM social_media_likes WHERE user_id = ?')
+          .bind(userId)
+          .all()
+      : Promise.resolve({ results: [] }),
+  ])
+  const counts = new Map((likeCounts.results || []).map((row) => [row.media_id, Number(row.likes_count)]))
+  const likedIds = new Set((userLikes.results || []).map((row) => row.media_id))
+  const feedItems = [
+    ...brand.stories,
+    ...Object.values(projects).flatMap((group) => group.stories),
+    ...brand.highlights.flatMap((group) => group.items),
+    ...Object.values(projects).flatMap((entry) => entry.highlights.flatMap((group) => group.items)),
+  ]
+  for (const item of feedItems) {
+    item.likesCount = counts.get(item.id) || 0
+    item.likedByUser = likedIds.has(item.id)
+  }
+  return { brand, projects }
+}
+
+async function getSocialInteractions(env, mediaId, userId = '') {
+  const [count, commentsCount, comments, likers, liked] = await Promise.all([
+    env.DB.prepare('SELECT COUNT(*) AS total FROM social_media_likes WHERE media_id = ?')
+      .bind(mediaId)
+      .first(),
+    env.DB.prepare('SELECT COUNT(*) AS total FROM social_comments WHERE media_id = ?')
+      .bind(mediaId)
+      .first(),
+    env.DB.prepare(
+      `SELECT c.id, c.text, c.created_at, u.id AS user_id, u.public_id,
+         u.first_name, u.last_name, u.login, u.picture
+       FROM social_comments c JOIN users u ON u.id = c.user_id
+       WHERE c.media_id = ? ORDER BY c.created_at DESC LIMIT 100`,
+    )
+      .bind(mediaId)
+      .all(),
+    env.DB.prepare(
+      `SELECT u.id, u.public_id, u.first_name, u.last_name, u.login, u.picture
+       FROM social_media_likes l JOIN users u ON u.id = l.user_id
+       WHERE l.media_id = ? ORDER BY l.created_at DESC LIMIT 100`,
+    )
+      .bind(mediaId)
+      .all(),
+    userId
+      ? env.DB.prepare('SELECT 1 AS liked FROM social_media_likes WHERE media_id = ? AND user_id = ?')
+          .bind(mediaId, userId)
+          .first()
+      : Promise.resolve(null),
+  ])
+  const displayName = (user) =>
+    `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.login || 'User'
+  return {
+    likesCount: Number(count?.total || 0),
+    commentsCount: Number(commentsCount?.total || 0),
+    likedByUser: Boolean(liked),
+    likers: (likers.results || []).map((entry) => ({
+      id: entry.id,
+      publicId: entry.public_id || '',
+      name: displayName(entry),
+      picture: entry.picture || '',
+    })),
+    likersTruncated: Number(count?.total || 0) > (likers.results || []).length,
+    comments: (comments.results || []).reverse().map((entry) => ({
+      id: entry.id,
+      text: entry.text,
+      createdAt: entry.created_at,
+      user: {
+        id: entry.user_id,
+        publicId: entry.public_id || '',
+        name: displayName(entry),
+        picture: entry.picture || '',
+      },
+    })),
   }
 }
 
@@ -116,10 +322,14 @@ function requireUser(user) {
   return null
 }
 
+function isOwnerUser(user) {
+  return user?.login === OWNER_LOGIN && user.role === 'owner'
+}
+
 function requireOwner(user) {
   const auth = requireUser(user)
   if (auth) return auth
-  if (user.role !== 'owner') return error(403, 'forbidden')
+  if (!isOwnerUser(user)) return error(403, 'forbidden')
   return null
 }
 
@@ -174,15 +384,23 @@ async function handleApi(request, env) {
   }
 
   if (path === '/api/boot' && method === 'GET') {
-    const projects = await listProjects(env)
+    const [rawProjects, social] = await Promise.all([
+      listProjects(env, user?.id || ''),
+      getSocialFeed(env, user?.id || '', isOwnerUser(user)),
+    ])
+    const projects = await Promise.all(
+      rawProjects.map((project) => filterProjectFilesByAccess(env, project, user)),
+    )
     const workspace = await getWorkspace(env, user, projects)
     return json({
       ok: true,
       user,
       projects,
+      social,
       ...workspace,
       publicConfig: {
         googleClientId: String(env.GOOGLE_CLIENT_ID || '').trim(),
+        firebase: firebasePublicConfig(env),
       },
     })
   }
@@ -191,6 +409,7 @@ async function handleApi(request, env) {
     return json({
       ok: true,
       googleClientId: String(env.GOOGLE_CLIENT_ID || '').trim(),
+      firebase: firebasePublicConfig(env),
     })
   }
 
@@ -375,6 +594,50 @@ async function handleApi(request, env) {
     const session = await createSession(env, found.id)
     return json(
       { ok: true, user: (await import('./utils.js')).safeUser(found), weakPassword },
+      200,
+      { 'Set-Cookie': sessionCookie(session.token, SESSION_DAYS * 86400, secure) },
+    )
+  }
+
+  if (path === '/api/auth/login/phone' && method === 'POST') {
+    const body = await readJson(request)
+    if (!body) return error(400, 'validation')
+    const phone = normalizeUzPhone(body.phone)
+    const phoneIdToken = String(body.phoneIdToken || '').trim()
+    if (!phone || phone !== String(body.phone || '').trim()) return error(400, 'phone')
+    if (!phoneIdToken || phoneIdToken.length > 5000) return error(400, 'validation')
+    if (!firebasePublicConfig(env)) return error(503, 'phone_auth_not_configured')
+    if (
+      await isRateLimited(env, `phone-login-ip:${clientIp(request)}`, 20, 900)
+      || await isRateLimited(env, `phone-login:${phone}`, 8, 900)
+    ) {
+      return tooManyRequests()
+    }
+
+    const verification = await verifyFirebasePhoneToken(
+      env,
+      phoneIdToken,
+      phone,
+      new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+    )
+    if (!verification.ok) {
+      return error(
+        verification.error === 'phone_auth_not_configured' ? 503 : 401,
+        verification.error,
+      )
+    }
+
+    const { results: matches } = await env.DB.prepare(
+      'SELECT * FROM users WHERE phone = ? LIMIT 2',
+    )
+      .bind(phone)
+      .all()
+    if (matches?.length !== 1) return error(401, 'invalid_phone_account')
+
+    const found = matches[0]
+    const session = await createSession(env, found.id)
+    return json(
+      { ok: true, user: (await import('./utils.js')).safeUser(found) },
       200,
       { 'Set-Cookie': sessionCookie(session.token, SESSION_DAYS * 86400, secure) },
     )
@@ -618,8 +881,193 @@ async function handleApi(request, env) {
 
   // ---- Projects ----
   if (path === '/api/projects' && method === 'GET') {
-    const projects = await listProjects(env)
+    const rawProjects = await listProjects(env, user?.id || '')
+    const projects = await Promise.all(
+      rawProjects.map((project) => filterProjectFilesByAccess(env, project, user)),
+    )
     return json({ ok: true, projects })
+  }
+
+  if (path === '/api/social' && method === 'GET') {
+    return json({
+      ok: true,
+      social: await getSocialFeed(env, user?.id || '', isOwnerUser(user)),
+    })
+  }
+
+  const socialAction = path.match(/^\/api\/social\/media\/([^/]+)\/(interactions|like|comments)$/)
+  if (socialAction) {
+    const mediaId = decodeURIComponent(socialAction[1])
+    const action = socialAction[2]
+    const media = await env.DB.prepare('SELECT id, content_type, expires_at FROM social_media WHERE id = ?')
+      .bind(mediaId)
+      .first()
+    if (!media || (media.content_type === 'story' && media.expires_at <= nowIso())) {
+      return error(404, 'not_found')
+    }
+    if (action === 'interactions' && method === 'GET') {
+      const denied = requireOwner(user)
+      if (denied) return denied
+      return json({ ok: true, interactions: await getSocialInteractions(env, mediaId, user?.id || '') })
+    }
+    if (action === 'like' && method === 'POST') {
+      const denied = requireUser(user)
+      if (denied) return denied
+      const existing = await env.DB.prepare(
+        'SELECT 1 AS liked FROM social_media_likes WHERE media_id = ? AND user_id = ?',
+      )
+        .bind(mediaId, user.id)
+        .first()
+      if (existing) {
+        await env.DB.prepare('DELETE FROM social_media_likes WHERE media_id = ? AND user_id = ?')
+          .bind(mediaId, user.id)
+          .run()
+      } else {
+        await env.DB.prepare(
+          'INSERT OR IGNORE INTO social_media_likes (media_id, user_id, created_at) VALUES (?, ?, ?)',
+        )
+          .bind(mediaId, user.id, nowIso())
+          .run()
+      }
+      return json({
+        ok: true,
+        liked: !existing,
+        ...(isOwnerUser(user)
+          ? { interactions: await getSocialInteractions(env, mediaId, user.id) }
+          : {}),
+      })
+    }
+    if (action === 'comments' && method === 'POST') {
+      const denied = requireUser(user)
+      if (denied) return denied
+      const body = await readJson(request)
+      const text = String(body?.text || '').trim()
+      if (!text || text.length > 500) return error(400, 'validation')
+      await env.DB.prepare(
+        'INSERT INTO social_comments (id, media_id, user_id, text, created_at) VALUES (?, ?, ?, ?, ?)',
+      )
+        .bind(uid('social-comment'), mediaId, user.id, text, nowIso())
+        .run()
+      return json({
+        ok: true,
+        ...(isOwnerUser(user)
+          ? { interactions: await getSocialInteractions(env, mediaId, user.id) }
+          : {}),
+      })
+    }
+    return error(404, 'not_found')
+  }
+
+  const socialMediaMatch = path.match(/^\/api\/social\/media\/([^/]+)$/)
+  if (socialMediaMatch && method === 'GET') {
+    const item = await env.DB.prepare('SELECT * FROM social_media WHERE id = ?')
+      .bind(decodeURIComponent(socialMediaMatch[1]))
+      .first()
+    if (!item) return error(404, 'not_found')
+    if (item.content_type === 'story' && item.expires_at <= nowIso()) {
+      return error(404, 'not_found')
+    }
+    const ranged = request.headers.has('range')
+    const object = await env.FILES.get(item.r2_key, ranged ? { range: request.headers } : undefined)
+    if (!object) return error(404, 'not_found')
+    const headers = new Headers()
+    object.writeHttpMetadata(headers)
+    headers.set('content-type', item.mime)
+    headers.set('content-disposition', 'inline')
+    headers.set('cache-control', 'public, max-age=300')
+    headers.set('x-content-type-options', 'nosniff')
+    headers.set('accept-ranges', 'bytes')
+    let status = 200
+    if (ranged && object.range && object.size) {
+      const offset = Number(object.range.offset ?? 0)
+      const length = Number(object.range.length ?? object.size - offset)
+      const start = object.range.suffix != null ? object.size - length : offset
+      headers.set('content-range', `bytes ${start}-${start + length - 1}/${object.size}`)
+      headers.set('content-length', String(length))
+      status = 206
+    }
+    return new Response(object.body, { headers, status })
+  }
+
+  if (socialMediaMatch && method === 'DELETE') {
+    const denied = requireOwner(user)
+    if (denied) return denied
+    const id = decodeURIComponent(socialMediaMatch[1])
+    const item = await env.DB.prepare('SELECT * FROM social_media WHERE id = ?').bind(id).first()
+    if (!item) return error(404, 'not_found')
+    await env.FILES.delete(item.r2_key)
+    const statements = [
+      env.DB.prepare('DELETE FROM social_media_likes WHERE media_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM social_comments WHERE media_id = ?').bind(id),
+    ]
+    if (item.highlight_id) {
+      statements.push(env.DB.prepare(
+        `UPDATE social_highlights
+         SET cover_media_id = (
+           SELECT id FROM social_media
+           WHERE highlight_id = ? AND content_type = 'highlight' AND id != ?
+           ORDER BY created_at ASC LIMIT 1
+         )
+         WHERE id = ? AND cover_media_id = ?`,
+      )
+        .bind(item.highlight_id, id, item.highlight_id, id))
+    }
+    statements.push(env.DB.prepare('DELETE FROM social_media WHERE id = ?').bind(id))
+    if (item.highlight_id) {
+      statements.push(env.DB.prepare(
+        `DELETE FROM social_highlights WHERE id = ?
+         AND NOT EXISTS (SELECT 1 FROM social_media WHERE highlight_id = ?)`,
+      )
+        .bind(item.highlight_id, item.highlight_id))
+    }
+    await env.DB.batch(statements)
+    return json({
+      ok: true,
+      social: await getSocialFeed(env, user?.id || '', isOwnerUser(user)),
+    })
+  }
+
+  const projectLike = path.match(/^\/api\/projects\/([^/]+)\/like$/)
+  if (projectLike && method === 'POST') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    const projectId = decodeURIComponent(projectLike[1])
+    const project = await env.DB.prepare('SELECT id FROM projects WHERE id = ?')
+      .bind(projectId)
+      .first()
+    if (!project) return error(404, 'not_found')
+    const existing = await env.DB.prepare(
+      'SELECT 1 AS liked FROM project_likes WHERE project_id = ? AND user_id = ?',
+    )
+      .bind(projectId, user.id)
+      .first()
+    let liked = false
+    if (existing) {
+      await env.DB.prepare('DELETE FROM project_likes WHERE project_id = ? AND user_id = ?')
+        .bind(projectId, user.id)
+        .run()
+    } else {
+      const inserted = await env.DB.prepare(
+        'INSERT OR IGNORE INTO project_likes (project_id, user_id, created_at) VALUES (?, ?, ?)',
+      )
+        .bind(projectId, user.id, nowIso())
+        .run()
+      liked = Number(inserted.meta?.changes || 0) > 0
+    }
+    const summary = await env.DB.prepare(
+      `SELECT s.initial_likes + COUNT(l.user_id) AS likes_count
+       FROM project_social s
+       LEFT JOIN project_likes l ON l.project_id = s.project_id
+       WHERE s.project_id = ?
+       GROUP BY s.project_id`,
+    )
+      .bind(projectId)
+      .first()
+    return json({
+      ok: true,
+      liked,
+      likesCount: Number(summary?.likes_count || 50),
+    })
   }
 
   if (path === '/api/projects' && method === 'POST') {
@@ -645,16 +1093,33 @@ async function handleApi(request, env) {
       return error(400, 'validation')
     }
 
+    const requestId = isJson ? String(body?.requestId || '').trim() : ''
+    if (requestId) {
+      const existing = await env.DB.prepare(
+        'SELECT * FROM projects WHERE request_id = ? AND owner_id = ?',
+      )
+        .bind(requestId, user.id)
+        .first()
+      if (existing) {
+        return json({ ok: true, project: await mapProject(env, existing, user.id) })
+      }
+    }
+
     const id = uid('custom')
     const imageFile = isJson ? null : form.get('imageFile')
     const pdfFile = isJson ? null : form.get('pdfFile')
     const zipFile = isJson ? null : form.get('zipFile')
     const cadastreFile = isJson ? null : form.get('cadastreFile')
     const galleryFiles = isJson ? [] : form.getAll('galleryFiles')
+    const floorDetails = normalizeFloorDetails(
+      isJson ? body?.floorDetails : [],
+      get('stories'),
+    )
+    const roomTotals = floorRoomTotals(floorDetails)
 
     let coverImageKey = ''
 
-    async function storeFile(file, kind, fileIdSuffix = kind) {
+    async function storeFile(file, kind, fileIdSuffix = kind, sortOrder = null) {
       if (!file || typeof file === 'string' || !file.size) return null
 
       if (kind === 'pdf') {
@@ -683,8 +1148,9 @@ async function handleApi(request, env) {
         httpMetadata: { contentType: file.type || 'application/octet-stream' },
       })
       await env.DB.prepare(
-        `INSERT INTO project_files (id, project_id, kind, r2_key, file_name, mime, size, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO project_files
+          (id, project_id, kind, r2_key, file_name, mime, size, show_before_purchase, sort_order, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           fileId,
@@ -694,6 +1160,8 @@ async function handleApi(request, env) {
           file.name || kind,
           file.type || 'application/octet-stream',
           file.size,
+          kind === 'gallery' || kind === 'image' ? 1 : 0,
+          sortOrder,
           nowIso(),
         )
         .run()
@@ -714,39 +1182,107 @@ async function handleApi(request, env) {
       if (result?.error) return error(400, result.error)
     }
     for (let i = 0; i < galleryFiles.length; i += 1) {
-      const result = await storeFile(galleryFiles[i], 'gallery', `gallery-${i + 1}`)
+      const result = await storeFile(galleryFiles[i], 'gallery', `gallery-${i + 1}`, i)
       if (result?.error) return error(400, result.error)
     }
 
-    await insertProjectRow(env, {
-      id,
-      name,
-      category,
-      accent: ACCENT_BY_CATEGORY[category],
-      tone: TONE_BY_CATEGORY[category],
-      style: String(get('style') || 'modern').trim(),
-      price,
-      areaSqm,
-      bedrooms: Math.max(0, Number(get('bedrooms')) || 0),
-      bathrooms: Math.max(0, Number(get('bathrooms')) || 0),
-      stories: Math.max(1, Number(get('stories')) || 1),
-      widthM: Math.max(0, Number(get('widthM')) || 0),
-      depthM: Math.max(0, Number(get('depthM')) || 0),
-      garageCars: Math.max(0, Number(get('garageCars')) || 0),
-      coverImageKey,
-      isCustom: 1,
-      ownerId: user.id,
-      createdAt: nowIso(),
-      tagline: { uz: tagline, ru: tagline, en: tagline },
-      description: { uz: description, ru: description, en: description },
-    })
+    try {
+      await insertProjectRow(env, {
+        id,
+        name,
+        category,
+        accent: ACCENT_BY_CATEGORY[category],
+        tone: TONE_BY_CATEGORY[category],
+        style: String(get('style') || 'modern').trim(),
+        price,
+        areaSqm,
+        bedrooms: roomTotals.bedrooms,
+        bathrooms: roomTotals.bathrooms,
+        stories: floorDetails.length,
+        widthM: Math.max(0, Number(get('widthM')) || 0),
+        depthM: Math.max(0, Number(get('depthM')) || 0),
+        garageCars: Math.max(0, Number(get('garageCars')) || 0),
+        floorDetails,
+        requestId,
+        coverImageKey,
+        isCustom: 1,
+        ownerId: user.id,
+        createdAt: nowIso(),
+        tagline: { uz: tagline, ru: tagline, en: tagline },
+        description: { uz: description, ru: description, en: description },
+      })
+    } catch (err) {
+      if (!requestId) throw err
+      const existing = await env.DB.prepare(
+        'SELECT * FROM projects WHERE request_id = ? AND owner_id = ?',
+      )
+        .bind(requestId, user.id)
+        .first()
+      if (!existing) throw err
+      return json({ ok: true, project: await mapProject(env, existing, user.id) })
+    }
 
     const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(id).first()
-    const project = await mapProject(env, row)
+    const project = await mapProject(env, row, user?.id || '')
     return json({ ok: true, project })
   }
 
   const projectFileOne = path.match(/^\/api\/projects\/([^/]+)\/files\/([^/]+)$/)
+  const projectFileVisibility = path.match(
+    /^\/api\/projects\/([^/]+)\/files\/([^/]+)\/visibility$/,
+  )
+  if (projectFileVisibility && method === 'PATCH') {
+    const denied = requireOwner(user)
+    if (denied) return denied
+    const projectId = decodeURIComponent(projectFileVisibility[1])
+    const fileId = decodeURIComponent(projectFileVisibility[2])
+    const body = await readJson(request)
+    if (typeof body?.showBeforePurchase !== 'boolean') return error(400, 'validation')
+    const result = await env.DB.prepare(
+      'UPDATE project_files SET show_before_purchase = ? WHERE id = ? AND project_id = ?',
+    )
+      .bind(body.showBeforePurchase ? 1 : 0, fileId, projectId)
+      .run()
+    if (!result.meta?.changes) return error(404, 'not_found')
+    const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ?')
+      .bind(projectId)
+      .first()
+    return json({ ok: true, project: row ? await mapProject(env, row, user?.id || '') : null })
+  }
+  const projectGalleryOrder = path.match(/^\/api\/projects\/([^/]+)\/gallery-order$/)
+  if (projectGalleryOrder && method === 'PATCH') {
+    const denied = requireOwner(user)
+    if (denied) return denied
+    const projectId = decodeURIComponent(projectGalleryOrder[1])
+    const body = await readJson(request)
+    const fileIds = body?.fileIds
+    if (!Array.isArray(fileIds) || fileIds.some((id) => typeof id !== 'string')) {
+      return error(400, 'validation')
+    }
+    const { results } = await env.DB.prepare(
+      "SELECT id FROM project_files WHERE project_id = ? AND kind = 'gallery'",
+    )
+      .bind(projectId)
+      .all()
+    const existingIds = new Set((results || []).map((item) => item.id))
+    if (fileIds.length !== existingIds.size || new Set(fileIds).size !== fileIds.length) {
+      return error(400, 'validation')
+    }
+    if (fileIds.some((fileId) => !existingIds.has(fileId))) return error(400, 'validation')
+    if (fileIds.length) {
+      await env.DB.batch(
+        fileIds.map((fileId, index) =>
+          env.DB.prepare(
+            "UPDATE project_files SET sort_order = ? WHERE id = ? AND project_id = ? AND kind = 'gallery'",
+          ).bind(index, fileId, projectId),
+        ),
+      )
+    }
+    const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ?')
+      .bind(projectId)
+      .first()
+    return json({ ok: true, project: row ? await mapProject(env, row, user?.id || '') : null })
+  }
   if (projectFileOne && method === 'DELETE') {
     const denied = requireOwner(user)
     if (denied) return denied
@@ -766,25 +1302,58 @@ async function handleApi(request, env) {
     }
     await env.DB.prepare('DELETE FROM project_files WHERE id = ?').bind(fileId).run()
     const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(projectId).first()
-    return json({ ok: true, project: row ? await mapProject(env, row) : null })
+    return json({ ok: true, project: row ? await mapProject(env, row, user?.id || '') : null })
   }
 
   if (path === '/api/uploads' && method === 'POST') {
     const denied = requireOwner(user)
     if (denied) return denied
     const body = await readJson(request)
-    const projectId = String(body?.projectId || '')
     const kind = String(body?.kind || '')
+    const social = body?.social && typeof body.social === 'object' ? body.social : null
+    const isSocialUpload = kind === 'story'
+    const socialScope = isSocialUpload ? String(social?.scope || '') : ''
+    const socialProjectId = isSocialUpload ? String(social?.projectId || '') : ''
+    const projectId = isSocialUpload
+      ? (socialScope === 'brand' ? '__brand__' : socialProjectId)
+      : String(body?.projectId || '')
+    const showBeforePurchase =
+      typeof body?.showBeforePurchase === 'boolean'
+        ? body.showBeforePurchase
+        : kind === 'gallery' || kind === 'image'
     const fileName = String(body?.fileName || 'file').replace(/[\\/]/g, '_')
     const mime = String(body?.mime || 'application/octet-stream')
     const size = Number(body?.size || 0)
-    if (!projectId || !['image', 'gallery', 'pdf', 'zip', 'file'].includes(kind) || !fileName) {
+    if (
+      !projectId
+      || !['image', 'gallery', 'pdf', 'zip', 'file', 'story'].includes(kind)
+      || !fileName
+      || !Number.isSafeInteger(size)
+      || size < 1
+      || size > 80 * 1024 * 1024 * 1024
+    ) {
       return error(400, 'validation')
     }
-    const project = await env.DB.prepare('SELECT id FROM projects WHERE id = ?')
-      .bind(projectId)
-      .first()
-    if (!project) return error(404, 'not_found')
+    if (isSocialUpload) {
+      if (!['brand', 'project'].includes(socialScope)) return error(400, 'validation')
+      if (!['story', 'highlight'].includes(social?.type)) return error(400, 'validation')
+      if (
+        (socialScope === 'project' && !socialProjectId)
+        || (social?.type === 'highlight' && !String(social?.title || '').trim())
+      ) return error(400, 'validation')
+      const socialProject = socialScope === 'project'
+        ? await env.DB.prepare('SELECT id FROM projects WHERE id = ?').bind(socialProjectId).first()
+        : true
+      if (!socialProject) return error(404, 'not_found')
+      const supportedSocialMedia =
+        /^(image\/(jpeg|png|webp|gif|avif)|video\/(mp4|webm|quicktime))$/i.test(mime)
+      if (!supportedSocialMedia) return error(400, 'story_media_type')
+    } else {
+      const project = await env.DB.prepare('SELECT id FROM projects WHERE id = ?')
+        .bind(projectId)
+        .first()
+      if (!project) return error(404, 'not_found')
+    }
     if (kind === 'pdf' && mime !== 'application/pdf' && !fileName.toLowerCase().endsWith('.pdf')) {
       return error(400, 'pdf_type')
     }
@@ -795,19 +1364,73 @@ async function handleApi(request, env) {
       return error(400, 'image_type')
     }
 
-    const uploadId = uid('up')
+    const clientUploadId = String(body?.clientUploadId || '')
+    if (clientUploadId && !/^up_[a-f0-9-]{36}$/i.test(clientUploadId)) {
+      return error(400, 'validation')
+    }
+    const uploadId = clientUploadId || uid('up')
+    if (clientUploadId) {
+      const existingUpload = await env.DB.prepare('SELECT * FROM file_uploads WHERE id = ?')
+        .bind(uploadId)
+        .first()
+      if (existingUpload) {
+        if (
+          existingUpload.project_id !== projectId
+          || existingUpload.kind !== kind
+          || existingUpload.file_name !== fileName
+          || existingUpload.mime !== mime
+          || Number(existingUpload.size) !== size
+        ) return error(409, 'upload_conflict')
+        return json({ ok: true, uploadId, key: existingUpload.r2_key })
+      }
+    }
     const fileId = `${projectId}-${kind}-${uploadId}`
-    const r2Key = `projects/${projectId}/${kind}/${uploadId}-${fileName}`
+    const r2Key = isSocialUpload
+      ? `social/${socialScope}/${socialProjectId || 'brand'}/${uploadId}-${fileName}`
+      : `projects/${projectId}/${kind}/${uploadId}-${fileName}`
     const multipart = await env.FILES.createMultipartUpload(r2Key, {
       httpMetadata: { contentType: mime || 'application/octet-stream' },
     })
-    await env.DB.prepare(
-      `INSERT INTO file_uploads
-        (id, project_id, kind, r2_key, r2_upload_id, file_name, mime, size, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-      .bind(uploadId, projectId, kind, r2Key, multipart.uploadId, fileName, mime, size, nowIso())
-      .run()
+    try {
+      await env.DB.prepare(
+        `INSERT INTO file_uploads
+          (id, project_id, kind, r2_key, r2_upload_id, file_name, mime, size, show_before_purchase,
+           social_scope, social_project_id, social_type, social_title, social_caption,
+           social_show_on_home, social_is_cover, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          uploadId,
+          projectId,
+          kind,
+          r2Key,
+          multipart.uploadId,
+          fileName,
+          mime,
+          size,
+          showBeforePurchase ? 1 : 0,
+          isSocialUpload ? socialScope : null,
+          isSocialUpload && socialScope === 'project' ? socialProjectId : null,
+          isSocialUpload ? social.type : null,
+          isSocialUpload && social.type === 'highlight' ? String(social.title).trim().slice(0, 60) : null,
+          isSocialUpload ? String(social.caption || '').trim().slice(0, 500) : null,
+          isSocialUpload && socialScope === 'project' && social.showOnHome ? 1 : 0,
+          isSocialUpload && social.type === 'highlight' && social.isCover ? 1 : 0,
+          nowIso(),
+        )
+        .run()
+    } catch (err) {
+      const existingUpload = clientUploadId
+        ? await env.DB.prepare('SELECT * FROM file_uploads WHERE id = ?').bind(uploadId).first()
+        : null
+      if (!existingUpload) throw err
+      try {
+        await multipart.abort()
+      } catch (abortError) {
+        console.error('Failed to abort duplicate R2 multipart upload', abortError)
+      }
+      return json({ ok: true, uploadId, key: existingUpload.r2_key })
+    }
     return json({ ok: true, uploadId, fileId, key: r2Key })
   }
 
@@ -839,7 +1462,33 @@ async function handleApi(request, env) {
     const upload = await env.DB.prepare('SELECT * FROM file_uploads WHERE id = ?')
       .bind(uploadId)
       .first()
-    if (!upload) return error(404, 'not_found')
+    if (!upload) {
+      const projectRows = await env.DB.prepare(
+        `SELECT p.* FROM project_files f JOIN projects p ON p.id = f.project_id
+         WHERE f.id LIKE ? LIMIT 1`,
+      )
+        .bind(`%-${uploadId}`)
+        .all()
+      const projectRow = projectRows.results?.[0]
+      if (!projectRow) return error(404, 'not_found')
+      return json({
+        ok: true,
+        project: await mapProject(env, projectRow, user?.id || ''),
+      })
+    }
+    if (upload.kind !== 'story') {
+      const existingFile = await env.DB.prepare(
+        'SELECT p.* FROM project_files f JOIN projects p ON p.id = f.project_id WHERE f.id = ?',
+      )
+        .bind(`${upload.project_id}-${upload.kind}-${uploadId}`)
+        .first()
+      if (existingFile) {
+        return json({
+          ok: true,
+          project: await mapProject(env, existingFile, user?.id || ''),
+        })
+      }
+    }
     const multipart = env.FILES.resumeMultipartUpload(upload.r2_key, upload.r2_upload_id)
     await multipart.complete(
       parts
@@ -849,10 +1498,73 @@ async function handleApi(request, env) {
         }))
         .sort((a, b) => a.partNumber - b.partNumber),
     )
+    if (upload.kind === 'story') {
+      const createdAt = nowIso()
+      let highlightId = null
+      if (upload.social_type === 'highlight') {
+        const existing = await env.DB.prepare(
+          `SELECT id FROM social_highlights
+           WHERE scope = ? AND project_id IS ? AND title = ? COLLATE NOCASE`,
+        )
+          .bind(upload.social_scope, upload.social_project_id || null, upload.social_title)
+          .first()
+        highlightId = existing?.id || uid('highlight')
+        if (!existing) {
+          await env.DB.prepare(
+            `INSERT INTO social_highlights (id, scope, project_id, title, created_at)
+             VALUES (?, ?, ?, ?, ?)`,
+          )
+            .bind(
+              highlightId,
+              upload.social_scope,
+              upload.social_project_id || null,
+              upload.social_title,
+              createdAt,
+            )
+            .run()
+        }
+      }
+      const storyId = uid('social')
+      const expiresAt = upload.social_type === 'story'
+        ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+        : null
+      await env.DB.prepare(
+        `INSERT INTO social_media
+          (id, scope, project_id, highlight_id, content_type, r2_key, file_name, mime, caption, show_on_home, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          storyId,
+          upload.social_scope,
+          upload.social_project_id || null,
+          highlightId,
+          upload.social_type,
+          upload.r2_key,
+          upload.file_name,
+          upload.mime,
+          upload.social_caption || '',
+          upload.social_show_on_home ? 1 : 0,
+          createdAt,
+          expiresAt,
+        )
+        .run()
+      if (highlightId && upload.social_is_cover) {
+        await env.DB.prepare('UPDATE social_highlights SET cover_media_id = ? WHERE id = ?')
+          .bind(storyId, highlightId)
+          .run()
+      }
+      await env.DB.prepare('DELETE FROM file_uploads WHERE id = ?').bind(uploadId).run()
+      return json({
+        ok: true,
+        story: { id: storyId },
+        social: await getSocialFeed(env, user?.id || '', isOwnerUser(user)),
+      })
+    }
     const fileId = `${upload.project_id}-${upload.kind}-${uploadId}`
     await env.DB.prepare(
-      `INSERT INTO project_files (id, project_id, kind, r2_key, file_name, mime, size, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO project_files
+        (id, project_id, kind, r2_key, file_name, mime, size, show_before_purchase, sort_order, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         fileId,
@@ -862,6 +1574,14 @@ async function handleApi(request, env) {
         upload.file_name,
         upload.mime,
         upload.size || 0,
+        upload.show_before_purchase ?? (upload.kind === 'gallery' || upload.kind === 'image' ? 1 : 0),
+        upload.kind === 'gallery'
+          ? (await env.DB.prepare(
+              "SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order FROM project_files WHERE project_id = ? AND kind = 'gallery'",
+            )
+              .bind(upload.project_id)
+              .first()).next_order
+          : null,
         nowIso(),
       )
       .run()
@@ -887,7 +1607,7 @@ async function handleApi(request, env) {
     const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ?')
       .bind(upload.project_id)
       .first()
-    return json({ ok: true, fileId, project: row ? await mapProject(env, row) : null })
+    return json({ ok: true, fileId, project: row ? await mapProject(env, row, user?.id || '') : null })
   }
 
   const projectOne = path.match(/^\/api\/projects\/([^/]+)$/)
@@ -895,7 +1615,8 @@ async function handleApi(request, env) {
     const projectId = decodeURIComponent(projectOne[1])
     const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(projectId).first()
     if (!row) return error(404, 'not_found')
-    return json({ ok: true, project: await mapProject(env, row) })
+    const project = await mapProject(env, row, user?.id || '')
+    return json({ ok: true, project: await filterProjectFilesByAccess(env, project, user) })
   }
   if (projectOne && method === 'PATCH') {
     const denied = requireOwner(user)
@@ -916,10 +1637,20 @@ async function handleApi(request, env) {
       if (body[key] === undefined || body[key] === '') return fallback
       return Math.max(min, Number(body[key]) || min)
     }
+    const stories = num('stories', row.stories, 1)
+    let savedFloors = []
+    try {
+      savedFloors = JSON.parse(row.floor_details || '[]')
+    } catch {
+      savedFloors = []
+    }
+    const floorDetails = normalizeFloorDetails(body.floorDetails ?? savedFloors, stories)
+    const roomTotals = floorRoomTotals(floorDetails)
 
     await env.DB.prepare(
       `UPDATE projects SET name = ?, category = ?, accent = ?, tone = ?, style = ?, price = ?,
-         area_sqm = ?, bedrooms = ?, bathrooms = ?, stories = ?, width_m = ?, depth_m = ?, garage_cars = ?
+         area_sqm = ?, bedrooms = ?, bathrooms = ?, stories = ?, width_m = ?, depth_m = ?, garage_cars = ?,
+         floor_details = ?
        WHERE id = ?`,
     )
       .bind(
@@ -927,15 +1658,16 @@ async function handleApi(request, env) {
         category,
         ACCENT_BY_CATEGORY[category] || row.accent,
         TONE_BY_CATEGORY[category] || row.tone,
-        String(body.style || row.style || 'modern').trim(),
+        String(body.style ?? row.style ?? 'modern').trim() || 'modern',
         price,
         areaSqm,
-        num('bedrooms', row.bedrooms),
-        num('bathrooms', row.bathrooms),
-        num('stories', row.stories, 1),
+        roomTotals.bedrooms,
+        roomTotals.bathrooms,
+        stories,
         num('widthM', row.width_m),
         num('depthM', row.depth_m),
-        num('garageCars', row.garage_cars),
+        row.garage_cars,
+        JSON.stringify(floorDetails),
         projectId,
       )
       .run()
@@ -1021,6 +1753,7 @@ async function handleApi(request, env) {
     ) {
       return error(400, 'validation')
     }
+    if (!(await isRegisteredProjectCover(env, key))) return error(404, 'not_found')
     const obj = await env.FILES.get(key)
     if (!obj) return error(404, 'not_found')
     const headers = new Headers()
@@ -1038,15 +1771,31 @@ async function handleApi(request, env) {
       .first()
     if (!meta) return error(404, 'not_found')
 
-    const isPreview = meta.kind === 'gallery' || meta.kind === 'image'
-    const gated = meta.kind === 'pdf' || meta.kind === 'zip' || meta.kind === 'cadastre' || meta.kind === 'file'
-    if (gated && !isPreview) {
+    const fileName = safeDownloadName(meta.file_name)
+    const mime = String(meta.mime || '')
+    const inlineRequested = url.searchParams.get('inline') === '1'
+    const previewable =
+      !/html|svg|xml|javascript/i.test(mime)
+      && (
+        mime.startsWith('image/') && !/svg/i.test(mime)
+        || mime === 'application/pdf'
+        || mime.startsWith('audio/')
+        || mime.startsWith('video/')
+        || mime.startsWith('text/')
+        || mime === 'application/json'
+        || /\.(pdf|jpe?g|png|webp|gif|bmp|avif|mp3|m4a|aac|wav|ogg|oga|flac|opus|mp4|webm|mov|m4v|ogv|txt|csv|md|log|json)$/i.test(fileName)
+      )
+    const publicPreview =
+      Boolean(meta.show_before_purchase ?? (meta.kind === 'gallery' || meta.kind === 'image'))
+      && inlineRequested
+      && previewable
+    const purchased =
+      user?.role === 'owner'
+      || Boolean(user && (await userOwnsPurchase(env, user.id, meta.project_id)))
+    if (!publicPreview && !purchased) {
       const denied = requireUser(user)
       if (denied) return denied
-      if (user.role !== 'owner') {
-        const owned = await userOwnsPurchase(env, user.id, meta.project_id)
-        if (!owned) return error(403, 'purchase_required')
-      }
+      return error(403, 'purchase_required')
     }
 
     const wantsRange = request.headers.has('range')
@@ -1067,15 +1816,10 @@ async function handleApi(request, env) {
       headers.set('content-length', String(length))
       status = 206
     }
-    const fileName = safeDownloadName(meta.file_name)
-    const mime = String(meta.mime || headers.get('content-type') || '')
+    const responseMime = mime || String(headers.get('content-type') || '')
     const dangerous =
-      /html|svg|xml|javascript/i.test(mime)
+      /html|svg|xml|javascript/i.test(responseMime)
       || /\.(html?|svg|xml|js|mjs)$/i.test(fileName)
-    const inlineRequested =
-      url.searchParams.get('inline') === '1'
-      || meta.kind === 'gallery'
-      || meta.kind === 'image'
     const inline = inlineRequested && !dangerous
     if (dangerous) {
       headers.set('content-type', 'application/octet-stream')
@@ -1085,7 +1829,20 @@ async function handleApi(request, env) {
     } else {
       headers.set('content-disposition', 'inline')
     }
-    headers.set('cache-control', gated ? 'private, no-store' : 'public, max-age=86400')
+    if (
+      inline
+      && [
+        'application/pdf',
+        'application/json',
+        'text/csv',
+        'text/markdown',
+        'text/plain',
+        'text/x-markdown',
+      ].includes(responseMime.toLowerCase())
+    ) {
+      headers.set('x-same-origin-frame', '1')
+    }
+    headers.set('cache-control', 'private, no-store')
     return new Response(obj.body, { headers, status })
   }
 
@@ -1536,7 +2293,6 @@ async function handleApi(request, env) {
   if (path === '/api/notifications' && method === 'GET') {
     const denied = requireUser(user)
     if (denied) return denied
-    await dropChatNotifications(env, user.id)
     const { results } = await env.DB.prepare(
       'SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 40',
     )
@@ -1580,12 +2336,41 @@ async function handleApi(request, env) {
     }
     if (await isRateLimited(env, `contact:${clientIp(request)}`, 5, 600)) return tooManyRequests()
     const id = uid('msg')
+    const createdAt = nowIso()
     await env.DB.prepare(
       `INSERT INTO contact_messages (id, name, email, phone, message, created_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
     )
-      .bind(id, name, email, phone, message, nowIso())
+      .bind(id, name, email, phone, message, createdAt)
       .run()
+    if (user) {
+      await env.DB.prepare(
+        `INSERT INTO chat_messages
+          (id, thread_user_id, from_id, from_role, from_name, text, read, created_at)
+         VALUES (?, ?, ?, 'user', ?, ?, 0, ?)`,
+      )
+        .bind(
+          uid('c'),
+          user.id,
+          user.id,
+          `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.login,
+          message.slice(0, 2000),
+          createdAt,
+        )
+        .run()
+      const owner = await env.DB.prepare(
+        `SELECT id FROM users WHERE login = ? OR role = 'owner' LIMIT 1`,
+      )
+        .bind(OWNER_LOGIN)
+        .first()
+      if (owner) {
+        await pushNotification(env, owner.id, {
+          title: 'Yangi chat',
+          body: `${name}: ${message.slice(0, 180)}`,
+        })
+      }
+    }
+    await notifyOwnerContact(env, { name, email, phone, message })
     if (user) {
       await pushNotification(env, user.id, {
         title: 'Aloqa',
@@ -1914,6 +2699,25 @@ async function handleApi(request, env) {
       )
       .run()
 
+    if (isOwner) {
+      await pushNotification(env, threadUserId, {
+        title: 'Owner xabari',
+        body: text || `Fayl yuborildi: ${attachmentName}`,
+      })
+    } else {
+      const senderName =
+        `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.login
+      await pushNotification(env, owner.id, {
+        title: 'Yangi chat',
+        body: `${senderName}: ${text || `Fayl yuborildi: ${attachmentName}`}`.slice(0, 240),
+      })
+      await notifyOwnerChat(env, {
+        name: senderName,
+        text,
+        attachmentName,
+      })
+    }
+
     return json({ ok: true })
   }
 
@@ -1983,14 +2787,22 @@ const SECURITY_HEADERS = {
   'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Permissions-Policy': 'camera=(), microphone=(self), geolocation=()',
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
 }
 
 function withSecurityHeaders(response) {
   const secured = new Response(response.body, response)
+  const sameOriginFrame = secured.headers.get('x-same-origin-frame') === '1'
+  secured.headers.delete('x-same-origin-frame')
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
-    if (!secured.headers.has(name)) secured.headers.set(name, value)
+    if (sameOriginFrame && name === 'Content-Security-Policy') {
+      secured.headers.set(name, "frame-ancestors 'self'")
+    } else if (sameOriginFrame && name === 'X-Frame-Options') {
+      secured.headers.set(name, 'SAMEORIGIN')
+    } else {
+      secured.headers.set(name, value)
+    }
   }
   return secured
 }

@@ -6,8 +6,15 @@
 2. Add **D1**: create database `kamol-db`, binding name `DB`
 3. Add **R2**: create bucket `kamol-files`, binding name `FILES`
 4. Add variable / secret: `OWNER_PASSWORD` (owner login password)
-5. Project-order alerts: `npx wrangler secret put TELEGRAM_BOT_TOKEN` and `npx wrangler secret put TELEGRAM_CHAT_ID` (see `.env.example`)
-5. Email codes (registration): `npx wrangler secret put RESEND_API_KEY` and set `MAIL_FROM` in `[vars]` after verifying a domain in Resend
+5. Telegram alerts for contact form messages, incoming chat messages, and project orders: `npx wrangler secret put TELEGRAM_BOT_TOKEN` and `npx wrangler secret put TELEGRAM_CHAT_ID` (see `.env.example`)
+6. Email codes (registration): `npx wrangler secret put RESEND_API_KEY` and set `MAIL_FROM` in `[vars]` after verifying a domain in Resend
+7. Phone-number login: in Firebase Console, enable **Authentication → Phone**, allow Uzbekistan (`UZ`) in the SMS region policy, and add `kamolproject.com` to the authorized domains. In **Workers & Pages → kamolproject → Settings → Variables and Secrets**, add these four plain-text Firebase web-app settings:
+   - `FIREBASE_API_KEY`
+   - `FIREBASE_AUTH_DOMAIN`
+   - `FIREBASE_PROJECT_ID`
+   - `FIREBASE_APP_ID`
+
+   These are public Firebase web configuration values, not account passwords or service-account keys. Restrict the API key to the Identity Toolkit API and the site's authorized domains. Firebase may require billing for production SMS; review its current pricing and quotas before enabling real SMS.
 
 Copy the D1 **database_id** into [`wrangler.toml`](wrangler.toml) (`database_id = "..."`).
 

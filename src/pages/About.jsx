@@ -6,11 +6,20 @@ import { getPageContent } from '../i18n/translations'
 import { projectPreview } from '../lib/projectPhotos'
 
 function pickAboutPhotos(projects, count) {
-  const catalog = (projects || []).filter((project) => project.category !== 'technical')
+  const allProjects = [...(projects || [])]
+  const catalog = allProjects.filter((project) => project.category !== 'technical')
   const pool = catalog.length ? catalog : projects || []
   const usedUrls = new Set()
   const slots = []
   const prefer = ['exterior', 'interior', 'exterior', 'interior']
+  const newestWithCover = allProjects
+    .filter((project) => project.coverImage)
+    .sort(
+      (a, b) =>
+        (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0),
+    )[0]
+
+  if (count > 0) slots.push(projectPreview(newestWithCover, usedUrls))
 
   const takeFrom = (list, category) => {
     for (const project of list) {
@@ -21,7 +30,7 @@ function pickAboutPhotos(projects, count) {
     return null
   }
 
-  for (let index = 0; index < count; index += 1) {
+  for (let index = slots.length; index < count; index += 1) {
     const category = prefer[index % prefer.length]
     slots.push(takeFrom(pool, category) || takeFrom(pool))
   }

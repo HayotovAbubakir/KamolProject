@@ -43,7 +43,7 @@ function DockIcon({ id }) {
 }
 
 export default function MobileDock() {
-  const { t, isOwner, isAuthenticated, openAuth, unreadCount, unreadChatCount } = useApp()
+  const { t, isOwner, isAuthenticated, openAuth, unreadChatCount } = useApp()
   const location = useLocation()
   const [moreOpen, setMoreOpen] = useState(false)
 
@@ -74,7 +74,6 @@ export default function MobileDock() {
         { to: '/saved', label: 'account.saved' },
         { to: '/purchases', label: 'account.purchases' },
         { to: isOwner ? '/owner?tab=chat' : '/messages', label: 'account.messages', badge: unreadChatCount },
-        { to: '/notifications', label: 'account.notifications', badge: unreadCount },
         { to: '/settings', label: 'account.settings' },
       ]
     : []
