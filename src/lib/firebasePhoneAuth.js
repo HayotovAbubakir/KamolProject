@@ -4,6 +4,16 @@ let phoneVerifier = null
 let pendingPhone = ''
 let verifiedPhoneIdToken = ''
 
+function withTimeout(promise, milliseconds, code) {
+  let timeoutId
+  const timeout = new Promise((_, reject) => {
+    timeoutId = setTimeout(() => {
+      reject(Object.assign(new Error(code), { code }))
+    }, milliseconds)
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timeoutId))
+}
+
 function firebaseErrorCode(error) {
   if (error?.code === 'auth/invalid-verification-code') return 'phone_code_invalid'
   if (error?.code === 'auth/code-expired') return 'phone_code_expired'
@@ -35,6 +45,8 @@ function firebaseErrorCode(error) {
   if (error?.code === 'auth/invalid-api-key' || error?.code === 'auth/invalid-app-id') {
     return 'phone_auth_config_invalid'
   }
+  if (error?.code === 'phone_auth_captcha_timeout') return error.code
+  if (error?.code === 'phone_auth_send_timeout') return error.code
   return 'phone_auth_failed'
 }
 
@@ -48,6 +60,8 @@ export function phoneAuthErrorMessage(code, t) {
     phone_auth_captcha_failed: 'auth.errorPhoneCaptcha',
     phone_auth_network_error: 'auth.errorPhoneNetwork',
     phone_auth_config_invalid: 'auth.errorPhoneConfigInvalid',
+    phone_auth_captcha_timeout: 'auth.errorPhoneCaptchaTimeout',
+    phone_auth_send_timeout: 'auth.errorPhoneSendTimeout',
     phone_auth_failed: 'auth.errorPhoneAuth',
     rate_limited: 'auth.errorPhoneLimit',
   }
@@ -118,7 +132,12 @@ export async function sendFirebasePhoneCode(
       })
     }
     phoneVerifier = new RecaptchaVerifier(auth, container, { size: 'invisible' })
-    phoneConfirmation = await signInWithPhoneNumber(auth, phone, phoneVerifier)
+    await withTimeout(phoneVerifier.render(), 15000, 'phone_auth_captcha_timeout')
+    phoneConfirmation = await withTimeout(
+      signInWithPhoneNumber(auth, phone, phoneVerifier),
+      25000,
+      'phone_auth_send_timeout',
+    )
     pendingPhone = phone
     return { ok: true }
   } catch (error) {
