@@ -18,6 +18,7 @@ function firebaseErrorCode(error) {
   if (error?.code === 'auth/invalid-verification-code') return 'phone_code_invalid'
   if (error?.code === 'auth/code-expired') return 'phone_code_expired'
   if (error?.code === 'auth/operation-not-allowed') return 'phone_auth_setup_required'
+  if (error?.code === 'auth/billing-not-enabled') return 'phone_auth_billing_required'
   if (error?.code === 'auth/too-many-requests' || error?.code === 'auth/quota-exceeded') {
     return 'rate_limited'
   }
@@ -55,6 +56,7 @@ export function phoneAuthErrorMessage(code, t) {
     phone_code_invalid: 'auth.errorPhoneCode',
     phone_code_expired: 'auth.errorCodeExpired',
     phone_auth_setup_required: 'auth.errorPhoneSetupRequired',
+    phone_auth_billing_required: 'auth.errorPhoneBillingRequired',
     phone_auth_not_configured: 'auth.errorPhoneAuthNotConfigured',
     phone_auth_domain_not_authorized: 'auth.errorPhoneDomainNotAuthorized',
     phone_auth_captcha_failed: 'auth.errorPhoneCaptcha',
