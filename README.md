@@ -6,6 +6,7 @@ Vite + React SPA for Kamol Project architecture studio.
 
 ```bash
 npm install
+npm run build
 npm run db:migrate:local
 npm run dev:worker
 ```

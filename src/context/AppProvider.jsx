@@ -9,7 +9,7 @@ import {
   saveProjectUpload,
 } from '../lib/projectUploadQueue'
 import { kindFromFileName, previewType, projectAttachments } from '../lib/projectFiles'
-import { normalizePhone, normalizeUzPhone } from '../lib/phone'
+import { normalizePhone } from '../lib/phone'
 import { decodeReply, encodeReply } from '../lib/chatReply'
 import {
   confirmFirebasePhoneCode,
@@ -84,13 +84,6 @@ function userNeedsEmailCode(user) {
   return user.provider === 'google' && (!user.hasPassword || !user.emailVerified)
 }
 
-function userNeedsProfile(user) {
-  if (!user) return false
-  const firstName = String(user.firstName || '').trim()
-  const lastName = String(user.lastName || '').trim()
-  return !firstName || !lastName || !normalizePhone(user.phone || '') || !user.phoneVerified
-}
-
 export function AppProvider({ children }) {
   const cachedProjects = readCachedProjects()
   const [ready, setReady] = useState(false)
@@ -121,7 +114,6 @@ export function AppProvider({ children }) {
   const notificationsInitializedRef = useRef(false)
   const [toast, setToast] = useState(null)
   const [weakPassword, setWeakPassword] = useState(false)
-  const [phonePromptOpen, setPhonePromptOpen] = useState(false)
   const [emailPromptOpen, setEmailPromptOpen] = useState(false)
   const [googleClientId, setGoogleClientId] = useState(() =>
     String(import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim(),
@@ -358,9 +350,7 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     if (!ready) return
-    const needsCode = userNeedsEmailCode(user)
-    setEmailPromptOpen(needsCode)
-    setPhonePromptOpen(!needsCode && userNeedsProfile(user))
+    setEmailPromptOpen(userNeedsEmailCode(user))
   }, [ready, user])
 
   useEffect(() => {
@@ -482,15 +472,6 @@ export function AppProvider({ children }) {
     })
   }, [closeAuth, hydrateUserData, locale, runBusy, showToast])
 
-  const startPhoneLogin = useCallback(async (phone) => {
-    const normalizedPhone = normalizeUzPhone(phone)
-    if (!normalizedPhone) return { ok: false, error: 'phone' }
-    if (!firebaseConfig) return { ok: false, error: 'phone_auth_not_configured' }
-    return runBusy(() =>
-      sendFirebasePhoneCode(firebaseConfig, normalizedPhone, 'auth-phone-recaptcha'),
-    )
-  }, [firebaseConfig, runBusy])
-
   const startPhoneVerification = useCallback(async (phone, containerId) => {
     const normalizedPhone = normalizePhone(phone)
     if (!normalizedPhone) return { ok: false, error: 'phone' }
@@ -501,27 +482,6 @@ export function AppProvider({ children }) {
   const confirmPhoneVerification = useCallback(async (code) => {
     return runBusy(() => confirmFirebasePhoneCode(code))
   }, [runBusy])
-
-  const loginWithPhone = useCallback(async ({ phone, phoneCode }) => {
-    const normalizedPhone = normalizeUzPhone(phone)
-    if (!normalizedPhone) return { ok: false, error: 'phone' }
-    return runBusy(async () => {
-      try {
-        const verification = await confirmFirebasePhoneCode(phoneCode)
-        if (!verification.ok) return verification
-        const data = await api.loginPhone({
-          phone: normalizedPhone,
-          phoneIdToken: verification.phoneIdToken,
-        })
-        await hydrateUserData(data.user)
-        closeAuth()
-        showToast(translate(locale, 'toast.loggedIn'))
-        return { ok: true }
-      } catch (err) {
-        return { ok: false, error: err.code || 'invalid_phone_account' }
-      }
-    })
-  }, [closeAuth, hydrateUserData, locale, runBusy, showToast])
 
   const loginWithGoogle = useCallback(async () => {
     return runBusy(async () => {
@@ -1431,10 +1391,8 @@ export function AppProvider({ children }) {
     startRegister,
     completeRegister,
     login,
-    startPhoneLogin,
     startPhoneVerification,
     confirmPhoneVerification,
-    loginWithPhone,
     loginWithGoogle,
     logout,
     updateProfile,
@@ -1449,7 +1407,7 @@ export function AppProvider({ children }) {
       }
     },
     weakPassword,
-    phonePromptOpen,
+    phonePromptOpen: false,
     emailPromptOpen,
     sendEmailCode: (force = false) => api.sendEmailCode(locale, force),
     verifyEmailCode: async (code) => {
@@ -1531,16 +1489,13 @@ export function AppProvider({ children }) {
     startRegister,
     completeRegister,
     login,
-    startPhoneLogin,
     startPhoneVerification,
     confirmPhoneVerification,
-    loginWithPhone,
     loginWithGoogle,
     logout,
     updateProfile,
     changePassword,
     weakPassword,
-    phonePromptOpen,
     emailPromptOpen,
     googleClientId,
     firebaseConfig,

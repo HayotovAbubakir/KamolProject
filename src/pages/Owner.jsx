@@ -471,12 +471,14 @@ export default function Owner() {
                   <input type="file" accept="image/*" multiple onChange={setGallery} />
                   {galleryPreviews.length ? (
                     <GalleryOrderList
-                      items={galleryPreviews.map((src, index) => ({ src, key: `${src}-${index}`, index }))}
+                      items={galleryPreviews.map((src, index) => ({ src, key: src, index }))}
                       onReorder={reorderGallery}
                       label={t('owner.dragToReorder')}
+                      moveEarlierLabel={t('owner.movePhotoEarlier')}
+                      moveLaterLabel={t('owner.movePhotoLater')}
                       renderItem={(item) => (
                         <div className="gallery-preview-item">
-                          <img src={item.src} alt="" />
+                          <img src={item.src} alt="" loading="lazy" decoding="async" />
                           <FileVisibilityButton
                             visible={Boolean(form.galleryVisibility[item.index])}
                             t={t}

@@ -10435,6 +10435,7 @@ body.chat-drag-select * {
 
 .gallery-order-item.is-dragging {
   opacity: 0.55;
+  z-index: 6;
 }
 
 .gallery-order-handle {
@@ -10457,6 +10458,60 @@ body.chat-drag-select * {
 
 .gallery-order-handle:active {
   cursor: grabbing;
+}
+
+.gallery-order-number {
+  position: absolute;
+  z-index: 5;
+  top: 0.2rem;
+  left: 50%;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 999px;
+  color: #101310;
+  background: rgba(255, 255, 255, 0.92);
+  font-size: 0.72rem;
+  font-weight: 800;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.gallery-order-controls {
+  position: absolute;
+  z-index: 6;
+  right: 0.2rem;
+  bottom: 0.2rem;
+  display: flex;
+  gap: 0.2rem;
+}
+
+.gallery-order-controls button {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(16, 19, 16, 0.16);
+  border-radius: 999px;
+  color: #101310;
+  background: rgba(255, 255, 255, 0.94);
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.18s ease, opacity 0.18s ease;
+}
+
+.gallery-order-controls button:hover:not(:disabled) {
+  background: #d7ff69;
+  transform: scale(1.08);
+}
+
+.gallery-order-controls button:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
 }
 
 .file-visibility-toggle {
@@ -10515,6 +10570,12 @@ body.chat-drag-select * {
   font-size: 0.95rem;
   line-height: 1;
   cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gallery-order-controls button {
+    transition: none;
+  }
 }
 
 .upload-file-list {

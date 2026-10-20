@@ -206,12 +206,14 @@ function EditView({ project }) {
               <GalleryOrderList
                 items={gallery}
                 label={t('owner.dragToReorder')}
+                moveEarlierLabel={t('owner.movePhotoEarlier')}
+                moveLaterLabel={t('owner.movePhotoLater')}
                 onReorder={(reordered) =>
                   reorderProjectGallery(project.id, reordered.map((entry) => entry.id))
                 }
                 renderItem={(item) => (
                   <div className="gallery-preview-item">
-                    <img src={item.url} alt="" />
+                    <img src={item.url} alt="" loading="lazy" decoding="async" />
                     <FileVisibilityButton
                       visible={Boolean(item.showBeforePurchase)}
                       t={t}

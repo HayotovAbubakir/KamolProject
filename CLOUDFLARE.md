@@ -46,15 +46,13 @@ Terminal 1:
 
 ```bash
 npm run build
+npm run db:migrate:local
 npm run dev:worker
 ```
 
 Terminal 2 (HMR + `/api` proxy):
 
 ```bash
-npm run db:migrate:local
-npm run dev:worker
-# other terminal:
 npm run dev
 ```
 
