@@ -142,7 +142,7 @@ export default function PhoneField({
         type="tel"
         inputMode="numeric"
         autoComplete="tel-national"
-        placeholder={country.id === 'UZ' ? '91 201 71 74' : '202 555 0143'}
+        placeholder={country.id === 'UZ' ? '90 123 45 67' : '202 555 0143'}
         value={formatNational(countryId, national)}
         required={required}
         onChange={(event) => {
