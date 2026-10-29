@@ -22,10 +22,8 @@ test('Eskiz sends the SMS to the requested user phone number', async () => {
 
   assert.deepEqual(result, { ok: true })
   assert.equal(requests[0].url, 'https://notify.eskiz.uz/api/auth/login')
-  assert.deepEqual(JSON.parse(requests[0].options.body), {
-    email: 'account@example.com',
-    password: 'secret',
-  })
+  assert.equal(requests[0].options.body.get('email'), 'account@example.com')
+  assert.equal(requests[0].options.body.get('password'), 'secret')
   assert.equal(requests[1].url, 'https://notify.eskiz.uz/api/message/sms/send')
   assert.equal(requests[1].options.headers.Authorization, 'Bearer temporary-token')
   assert.equal(requests[1].options.body.get('mobile_phone'), '998901234567')

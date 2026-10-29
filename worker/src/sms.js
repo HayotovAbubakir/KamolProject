@@ -18,10 +18,12 @@ export async function sendUserSms(env, phone, message, fetchImpl = fetch) {
   }
 
   try {
+    const authForm = new FormData()
+    authForm.set('email', email)
+    authForm.set('password', password)
     const authResponse = await fetchImpl(`${ESKIZ_API}/auth/login`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+      body: authForm,
       signal: AbortSignal.timeout(10000),
     })
     if (!authResponse.ok) throw new Error(`eskiz_auth_http_${authResponse.status}`)
