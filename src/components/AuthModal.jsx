@@ -646,14 +646,52 @@ export default function AuthModal() {
           {isLogin && !isReset && !isPhoneLogin ? (
             <button
               type="button"
-              className="auth-resend-link"
+              className="auth-phone-login-trigger"
               onClick={() => {
                 setError('')
                 setPhoneLoginStep('phone')
               }}
               disabled={busy}
             >
-              {t('auth.phoneLogin')}
+              <span className="auth-phone-login-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <rect
+                    x="6.5"
+                    y="2.75"
+                    width="11"
+                    height="18.5"
+                    rx="2.5"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                  />
+                  <path
+                    d="M10 5.75h4M11 18h2"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </span>
+              <span className="auth-phone-login-copy">
+                <strong>{t('auth.phoneLogin')}</strong>
+                <span>{t('auth.phoneLoginHint')}</span>
+              </span>
+              <svg
+                className="auth-phone-login-arrow"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="m9 18 6-6-6-6"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </button>
           ) : null}
           {(isReset || isPhoneLogin) ? (
