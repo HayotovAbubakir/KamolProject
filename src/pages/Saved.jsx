@@ -15,6 +15,7 @@ export default function Saved() {
     t,
     isAuthenticated,
     openAuth,
+    isOwner,
   } = useApp()
 
   const savedProjects = projects.filter(
@@ -64,6 +65,7 @@ export default function Saved() {
                 copy={categoryCopy}
                 saved
                 purchased={hasPurchased(project.id)}
+                isOwner={isOwner}
                 onAddCart={() =>
                   addToCart({
                     id: project.id,

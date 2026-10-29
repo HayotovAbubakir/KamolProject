@@ -33,14 +33,21 @@ async function request(path, options = {}) {
 
 export const api = {
   boot: () => request('/api/boot'),
+  devCatalogProjects: () => request('/__dev/catalog/projects'),
   config: () => request('/api/config'),
   me: () => request('/api/auth/me'),
   registerStart: (body) => request('/api/auth/register/start', { method: 'POST', body }),
   registerComplete: (body) => request('/api/auth/register/complete', { method: 'POST', body }),
+  startPasswordReset: (body) =>
+    request('/api/auth/password/reset/start', { method: 'POST', body }),
+  completePasswordReset: (body) =>
+    request('/api/auth/password/reset/complete', { method: 'POST', body }),
+  sendSmsCode: (body) => request('/api/auth/sms/send', { method: 'POST', body }),
   login: (body) => request('/api/auth/login', { method: 'POST', body }),
+  startPhoneLogin: (body) => request('/api/auth/login/phone/start', { method: 'POST', body }),
   loginPhone: (body) => request('/api/auth/login/phone', { method: 'POST', body }),
-  loginGoogle: (accessToken, locale) =>
-    request('/api/auth/google', { method: 'POST', body: { accessToken, locale } }),
+  loginGoogle: (accessToken, locale, country) =>
+    request('/api/auth/google', { method: 'POST', body: { accessToken, locale, country } }),
   sendEmailCode: (locale, force = false) =>
     request('/api/auth/email/send', { method: 'POST', body: { locale, force } }),
   verifyEmailCode: (code) =>
@@ -99,6 +106,7 @@ export const api = {
   putCart: (items) => request('/api/cart', { method: 'PUT', body: { items } }),
   checkoutPaynet: () => request('/api/checkout/paynet', { method: 'POST' }),
   checkoutClick: () => request('/api/checkout/click', { method: 'POST' }),
+  checkoutTelegram: () => request('/api/checkout/telegram', { method: 'POST' }),
   checkoutLemon: () => request('/api/checkout/lemonsqueezy', { method: 'POST' }),
   confirmCheckout: (orderId) =>
     request('/api/checkout/confirm', { method: 'POST', body: { orderId } }),

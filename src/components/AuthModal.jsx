@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../context/useApp'
 import Spinner from './Spinner'
 import ModalPortal from './ModalPortal'
 import PhoneField from './PhoneField'
+import SuggestField from './SuggestField'
+import { browserCountryHint, isUzbekCountry, listCountryOptions } from '../lib/countries'
 import { phoneAuthErrorMessage } from '../lib/firebasePhoneAuth'
 
 function GoogleIcon() {
@@ -32,6 +34,7 @@ const emptyForm = {
   firstName: '',
   lastName: '',
   phone: '',
+  country: '',
   email: '',
   login: '',
   password: '',
@@ -46,13 +49,17 @@ export default function AuthModal() {
     closeAuth,
     switchAuthMode,
     login,
+    startPasswordReset,
+    completePasswordReset,
+    startPhoneLogin,
+    loginWithPhone,
     startRegister,
     completeRegister,
-    startPhoneVerification,
-    firebaseConfig,
     loginWithGoogle,
     googleEnabled,
+    locale,
     t,
+    showToast,
   } = useApp()
   const [form, setForm] = useState(emptyForm)
   const [error, setError] = useState('')
@@ -61,15 +68,30 @@ export default function AuthModal() {
   const [registerStep, setRegisterStep] = useState('details')
   const [pendingEmail, setPendingEmail] = useState('')
   const [pendingPhone, setPendingPhone] = useState('')
+  const [resetStep, setResetStep] = useState('closed')
+  const [resetPhone, setResetPhone] = useState('')
+  const [resetCode, setResetCode] = useState('')
+  const [resetPassword, setResetPassword] = useState('')
+  const [phoneLoginStep, setPhoneLoginStep] = useState('closed')
+  const [phoneLoginPhone, setPhoneLoginPhone] = useState('')
+  const [phoneLoginCode, setPhoneLoginCode] = useState('')
+  const countries = useMemo(() => listCountryOptions(locale), [locale])
 
   useEffect(() => {
     if (!authOpen) return undefined
-    setForm(emptyForm)
+    setForm({ ...emptyForm, country: browserCountryHint() })
     setError('')
     setAutofillGuard(true)
     setRegisterStep('details')
     setPendingEmail('')
     setPendingPhone('')
+    setResetStep('closed')
+    setResetPhone('')
+    setResetCode('')
+    setResetPassword('')
+    setPhoneLoginStep('closed')
+    setPhoneLoginPhone('')
+    setPhoneLoginCode('')
     document.body.classList.add('modal-open')
     const onKey = (e) => {
       if (e.key === 'Escape') closeAuth()
@@ -84,11 +106,21 @@ export default function AuthModal() {
   if (!authOpen) return null
 
   const isLogin = authMode === 'login'
+  const isReset = isLogin && resetStep !== 'closed'
+  const isPhoneLogin = isLogin && phoneLoginStep !== 'closed'
+  const requiresPhone = isUzbekCountry(form.country)
 
   const resetFields = () => {
     setError('')
-    setForm(emptyForm)
+    setForm({ ...emptyForm, country: browserCountryHint() })
     setAutofillGuard(true)
+    setResetStep('closed')
+    setResetPhone('')
+    setResetCode('')
+    setResetPassword('')
+    setPhoneLoginStep('closed')
+    setPhoneLoginPhone('')
+    setPhoneLoginCode('')
   }
 
   const releaseAutofill = () => {
@@ -105,6 +137,8 @@ export default function AuthModal() {
     setRegisterStep('details')
     setPendingEmail('')
     setPendingPhone('')
+    setResetStep('closed')
+    setPhoneLoginStep('closed')
     switchAuthMode(mode)
   }
 
@@ -112,6 +146,7 @@ export default function AuthModal() {
     const phoneError = phoneAuthErrorMessage(code, t)
     if (phoneError) return phoneError
     if (code === 'phone') return t('auth.errorPhone')
+    if (code === 'country_required') return t('auth.errorCountryRequired')
     if (code === 'phone_exists') return t('auth.errorPhoneExists')
     if (code === 'phone_verification_required') return t('auth.errorPhoneVerificationRequired')
     if (code === 'invalid_email') return t('auth.errorEmailInvalid')
@@ -122,6 +157,9 @@ export default function AuthModal() {
     if (code === 'code_expired') return t('auth.errorCodeExpired')
     if (code === 'email_not_configured') return t('auth.errorEmailNotConfigured')
     if (code === 'email_send_failed') return t('auth.errorEmailSend')
+    if (code === 'sms_not_configured') return t('auth.errorSmsNotConfigured')
+    if (String(code || '').startsWith('eskiz_')) return t('auth.errorSmsSend')
+    if (code === 'invalid_phone_account') return t('auth.errorPhoneAccountNotFound')
     if (code === 'rate_limited') return t('auth.errorRateLimited')
     return t('auth.errorValidation')
   }
@@ -135,11 +173,68 @@ export default function AuthModal() {
     e.preventDefault()
     setBusy(true)
     setError('')
+    if (isPhoneLogin) {
+      if (phoneLoginStep === 'phone') {
+        const result = await startPhoneLogin(phoneLoginPhone)
+        setBusy(false)
+        if (!result.ok) {
+          setError(mapRegisterError(result.error))
+          return
+        }
+        setPhoneLoginStep('verify')
+        return
+      }
+
+      const result = await loginWithPhone({ phone: phoneLoginPhone, code: phoneLoginCode })
+      setBusy(false)
+      if (!result.ok) setError(mapRegisterError(result.error))
+      return
+    }
+
+    if (isReset) {
+      if (resetStep === 'phone') {
+        const result = await startPasswordReset(resetPhone)
+        setBusy(false)
+        if (!result.ok) {
+          setError(mapRegisterError(result.error))
+          return
+        }
+        setResetStep('verify')
+        return
+      }
+
+      const result = await completePasswordReset({
+        phone: resetPhone,
+        code: resetCode,
+        newPassword: resetPassword,
+      })
+      setBusy(false)
+      if (!result.ok) {
+        setError(
+          result.error === 'password_short'
+            ? t('auth.errorValidation')
+            : result.error === 'password_weak'
+              ? t('settings.passwordWeak')
+              : mapRegisterError(result.error),
+        )
+        return
+      }
+      setResetStep('closed')
+      setResetPhone('')
+      setResetCode('')
+      setResetPassword('')
+      showToast(t('auth.resetDone'))
+      return
+    }
+
     if (isLogin) {
       const result = await login({ login: form.login, password: form.password })
       setBusy(false)
       if (!result.ok) {
         if (result.error === 'invalid') setError(t('auth.errorInvalid'))
+        else if (result.error === 'owner_password_rotation_required') {
+          setError(t('auth.errorOwnerPasswordRotation'))
+        }
         else if (result.error === 'rate_limited') setError(t('auth.errorRateLimited'))
         else setError(t('auth.errorValidation'))
       }
@@ -173,14 +268,6 @@ export default function AuthModal() {
     setBusy(true)
     setError('')
     const result = await startRegister(form)
-    setBusy(false)
-    if (!result.ok) setError(mapRegisterError(result.error))
-  }
-
-  const resendRegisterPhoneCode = async () => {
-    setBusy(true)
-    setError('')
-    const result = await startPhoneVerification(pendingPhone, 'auth-phone-recaptcha')
     setBusy(false)
     if (!result.ok) setError(mapRegisterError(result.error))
   }
@@ -221,17 +308,27 @@ export default function AuthModal() {
 
         <img className="auth-logo" src="/kamol-project-logo.png" alt="Kamol Project" />
         <h2 id="auth-title" className="modal-title">
-          {isLogin ? t('auth.welcome') : t('auth.create')}
+          {isReset
+            ? t('auth.resetTitle')
+            : isPhoneLogin
+              ? t('auth.phoneLogin')
+              : isLogin ? t('auth.welcome') : t('auth.create')}
         </h2>
         <p className="modal-subtitle">
-          {isLogin
+          {isReset
+            ? resetStep === 'phone'
+              ? t('auth.resetSubtitle')
+              : t('auth.resetCodeSubtitle')
+            : isPhoneLogin
+              ? t('auth.phoneNeedsVerification')
+              : isLogin
             ? t('auth.loginSubtitle')
             : registerStep === 'verify'
-              ? `${t('auth.verifySubtitle').replace('{email}', pendingEmail)} ${t('auth.phoneNeedsVerification')}`
+                ? `${t('auth.verifySubtitle').replace('{email}', pendingEmail)}${pendingPhone ? ` ${t('auth.phoneNeedsVerification')}` : ''}`
               : t('auth.registerSubtitle')}
         </p>
 
-        {googleEnabled && (isLogin || registerStep === 'details') ? (
+        {!isReset && !isPhoneLogin && googleEnabled && (isLogin || registerStep === 'details') ? (
           <>
             <button
               type="button"
@@ -264,7 +361,97 @@ export default function AuthModal() {
             aria-hidden="true"
             className="auth-autofill-trap"
           />
-          {!isLogin && registerStep === 'verify' ? (
+          {(isReset && resetStep === 'phone') || (isPhoneLogin && phoneLoginStep === 'phone') ? (
+            <div className="field">
+              <label htmlFor={isReset ? 'reset-phone' : 'login-phone'}>{t('auth.phone')}</label>
+              <PhoneField
+                id={isReset ? 'reset-phone' : 'login-phone'}
+                value={isReset ? resetPhone : phoneLoginPhone}
+                required
+                defaultCountryId={browserCountryHint()}
+                onChange={isReset ? setResetPhone : setPhoneLoginPhone}
+              />
+            </div>
+          ) : null}
+          {isPhoneLogin && phoneLoginStep === 'verify' ? (
+            <div className="field">
+              <label htmlFor="phone-login-code">{t('auth.verifyPhoneCode')}</label>
+              <input
+                id="phone-login-code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="\d{6}"
+                maxLength={6}
+                value={phoneLoginCode}
+                onChange={(event) => setPhoneLoginCode(event.target.value)}
+                placeholder="123456"
+                required
+              />
+              <button
+                type="button"
+                className="auth-resend-link"
+                onClick={async () => {
+                  setBusy(true)
+                  setError('')
+                  const result = await startPhoneLogin(phoneLoginPhone)
+                  setBusy(false)
+                  if (!result.ok) setError(mapRegisterError(result.error))
+                }}
+                disabled={busy}
+              >
+                {t('auth.resendPhoneCode')}
+              </button>
+            </div>
+          ) : null}
+          {isReset && resetStep === 'verify' ? (
+            <>
+              <div className="field">
+                <label htmlFor="reset-code">{t('auth.verifyPhoneCode')}</label>
+                <input
+                  id="reset-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  value={resetCode}
+                  onChange={(event) => setResetCode(event.target.value)}
+                  placeholder="123456"
+                  required
+                />
+                <button
+                  type="button"
+                  className="auth-resend-link"
+                  onClick={async () => {
+                    setBusy(true)
+                    setError('')
+                    const result = await startPasswordReset(resetPhone)
+                    setBusy(false)
+                    if (!result.ok) setError(mapRegisterError(result.error))
+                  }}
+                  disabled={busy}
+                >
+                  {t('auth.resendPhoneCode')}
+                </button>
+              </div>
+              <div className="field">
+                <label htmlFor="reset-password">{t('auth.newPassword')}</label>
+                <input
+                  id="reset-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  maxLength={200}
+                  value={resetPassword}
+                  onChange={(event) => setResetPassword(event.target.value)}
+                  required
+                />
+              </div>
+            </>
+          ) : null}
+
+          {!isReset && !isLogin && registerStep === 'verify' ? (
             <>
               <div className="field">
                 <label htmlFor="auth-code">{t('auth.verifyCode')}</label>
@@ -282,22 +469,24 @@ export default function AuthModal() {
                   required
                 />
               </div>
-              <div className="field">
-                <label htmlFor="auth-register-phone-code">{t('auth.verifyPhoneCode')}</label>
-                <input
-                  id="auth-register-phone-code"
-                  name="phoneCode"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  pattern="\d{6}"
-                  maxLength={6}
-                  value={form.phoneCode}
-                  onChange={setField('phoneCode')}
-                  placeholder="123456"
-                  required
-                />
-              </div>
+              {pendingPhone ? (
+                <div className="field">
+                  <label htmlFor="auth-register-phone-code">{t('auth.verifyPhoneCode')}</label>
+                  <input
+                    id="auth-register-phone-code"
+                    name="phoneCode"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="\d{6}"
+                    maxLength={6}
+                    value={form.phoneCode}
+                    onChange={setField('phoneCode')}
+                    placeholder="123456"
+                    required
+                  />
+                </div>
+              ) : null}
               <button
                 type="button"
                 className="auth-resend-link"
@@ -305,14 +494,6 @@ export default function AuthModal() {
                 disabled={busy}
               >
                 {t('auth.resendCode')}
-              </button>
-              <button
-                type="button"
-                className="auth-resend-link"
-                onClick={resendRegisterPhoneCode}
-                disabled={busy}
-              >
-                {t('auth.resendPhoneCode')}
               </button>
               <button
                 type="button"
@@ -328,7 +509,7 @@ export default function AuthModal() {
             </>
           ) : null}
 
-          {!isLogin && registerStep === 'details' ? (
+          {!isReset && !isLogin && registerStep === 'details' ? (
             <>
               <div className="field-row">
                 <div className="field">
@@ -356,12 +537,29 @@ export default function AuthModal() {
                   />
                 </div>
               </div>
+              <label className="field">
+                <span>{t('profile.country')}</span>
+                <SuggestField
+                  value={form.country}
+                  options={countries}
+                  placeholder={t('profile.countryPlaceholder')}
+                  required
+                  onChange={(country) => setForm((prev) => ({
+                    ...prev,
+                    country,
+                    phoneCode: '',
+                  }))}
+                />
+              </label>
               <div className="field">
-                <label htmlFor="phone">{t('auth.phone')}</label>
+                <label htmlFor="phone">
+                  {requiresPhone ? t('auth.phone') : t('auth.phoneOptional')}
+                </label>
                 <PhoneField
                   id="phone"
                   value={form.phone}
-                  required
+                  required={requiresPhone}
+                  defaultCountryId={form.country || 'UZ'}
                   onChange={(phone) => setForm((prev) => ({ ...prev, phone }))}
                 />
               </div>
@@ -396,7 +594,7 @@ export default function AuthModal() {
             </>
           ) : null}
 
-          {isLogin ? (
+          {!isReset && !isPhoneLogin && isLogin ? (
             <div className="field">
               <label htmlFor="auth-login">{t('auth.login')}</label>
               <input
@@ -414,7 +612,7 @@ export default function AuthModal() {
             </div>
           ) : null}
 
-          {isLogin || (!isLogin && registerStep === 'details') ? (
+          {!isReset && !isPhoneLogin && (isLogin || (!isLogin && registerStep === 'details')) ? (
             <div className="field">
               <label htmlFor="auth-password">{t('auth.password')}</label>
               <input
@@ -432,6 +630,46 @@ export default function AuthModal() {
               />
             </div>
           ) : null}
+          {isLogin && !isReset && !isPhoneLogin ? (
+            <button
+              type="button"
+              className="auth-resend-link"
+              onClick={() => {
+                setError('')
+                setResetStep('phone')
+              }}
+              disabled={busy}
+            >
+              {t('auth.forgotPassword')}
+            </button>
+          ) : null}
+          {isLogin && !isReset && !isPhoneLogin ? (
+            <button
+              type="button"
+              className="auth-resend-link"
+              onClick={() => {
+                setError('')
+                setPhoneLoginStep('phone')
+              }}
+              disabled={busy}
+            >
+              {t('auth.phoneLogin')}
+            </button>
+          ) : null}
+          {(isReset || isPhoneLogin) ? (
+            <button
+              type="button"
+              className="auth-resend-link"
+              onClick={() => {
+                setError('')
+                setResetStep('closed')
+                setPhoneLoginStep('closed')
+              }}
+              disabled={busy}
+            >
+              {t('auth.backToLogin')}
+            </button>
+          ) : null}
 
           {error ? <p className="form-error">{error}</p> : null}
 
@@ -441,16 +679,18 @@ export default function AuthModal() {
                 <Spinner />
                 {t('ui.loading')}
               </>
-            ) : isLogin
-              ? t('auth.loginButton')
+            ) : isReset
+              ? resetStep === 'phone' ? t('auth.sendCode') : t('auth.resetPassword')
+              : isPhoneLogin
+                ? phoneLoginStep === 'phone' ? t('auth.sendCode') : t('auth.phoneVerify')
+                : isLogin
+                ? t('auth.loginButton')
               : registerStep === 'verify'
                 ? t('auth.confirmRegister')
                 : t('auth.sendCode')}
           </button>
         </form>
-        {firebaseConfig ? <div id="auth-phone-recaptcha" /> : null}
-
-        <p className="auth-switch">
+        {!isReset && !isPhoneLogin ? <p className="auth-switch">
           {isLogin ? t('auth.new') : t('auth.already')}
           <button
             type="button"
@@ -459,7 +699,7 @@ export default function AuthModal() {
           >
             {isLogin ? t('auth.register') : t('auth.loginButton')}
           </button>
-        </p>
+        </p> : null}
       </div>
     </div>
     </ModalPortal>

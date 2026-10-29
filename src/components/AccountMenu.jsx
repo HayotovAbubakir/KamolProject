@@ -151,10 +151,12 @@ export default function AccountMenu() {
               {t('account.saved')}
               {savedIds.length ? <em>{savedIds.length}</em> : null}
             </Link>
-            <Link to="/purchases" onClick={() => setOpen(false)}>
-              <MenuIcon type="purchases" />
-              {t('account.purchases')}
-            </Link>
+            {!isOwner ? (
+              <Link to="/purchases" onClick={() => setOpen(false)}>
+                <MenuIcon type="purchases" />
+                {t('account.purchases')}
+              </Link>
+            ) : null}
             <Link to="/settings" onClick={() => setOpen(false)}>
               <MenuIcon type="settings" />
               {t('account.settings')}

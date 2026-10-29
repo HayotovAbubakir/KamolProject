@@ -20,6 +20,9 @@ import {
   userOwnsPurchase,
 } from './db.js'
 import {
+  createTelegramPaymentToken,
+  getTelegramBotUsername,
+  hashTelegramPaymentToken,
   handleTelegramWebhook,
   notifyOwnerChat,
   notifyOwnerContact,
@@ -65,19 +68,26 @@ import {
   SERVICE_RATES,
 } from './utils.js'
 import { sendRegisterCodeEmail } from './email.js'
+import { formatSmsVerificationMessage, sendUserSms } from './sms.js'
 import { normalizePhone, normalizeUzPhone } from './phone.js'
 import { filterProjectFiles, isRegisteredProjectCover } from './access.js'
-import { verifyFirebasePhoneToken } from './firebase.js'
-
-function firebasePublicConfig(env) {
-  const config = {
-    apiKey: String(env.FIREBASE_API_KEY || '').trim(),
-    authDomain: String(env.FIREBASE_AUTH_DOMAIN || '').trim(),
-    projectId: String(env.FIREBASE_PROJECT_ID || '').trim(),
-    appId: String(env.FIREBASE_APP_ID || '').trim(),
-  }
-  return Object.values(config).every(Boolean) ? config : null
-}
+import {
+  expectedUploadPartCount,
+  expectedUploadPartSize,
+  isAllowedInlineFile,
+  validateUploadContentSize,
+  validateUploadMetadata,
+  validateUploadSignature,
+} from './upload-security.js'
+import {
+  DEFAULT_OWNER_PASSWORD,
+  isDefaultOwnerPassword,
+  isOwnerUser,
+  requireOwner,
+  requireShopper,
+  requireUser,
+  requiresUzbekPhone,
+} from './authorization.js'
 
 async function readJson(request) {
   try {
@@ -125,6 +135,30 @@ function floorRoomTotals(floors) {
     bedrooms: totals.bedrooms + (floor.rooms.bedrooms || 0) + (floor.rooms.kidsBedroom || 0),
     bathrooms: totals.bathrooms + (floor.rooms.bathroom || 0),
   }), { bedrooms: 0, bathrooms: 0 })
+}
+
+async function readRequestBodyLimited(request, maxBytes) {
+  if (!request.body) return new Uint8Array()
+  const reader = request.body.getReader()
+  const chunks = []
+  let size = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > maxBytes) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
 }
 
 function publicSocialItem(row) {
@@ -307,33 +341,79 @@ async function issueEmailCode(env, userRow, locale, { force = false } = {}) {
   return sent
 }
 
-const DEFAULT_OWNER_PASSWORD = 'owner123'
-
 function clientIp(request) {
   return request.headers.get('CF-Connecting-IP') || 'unknown'
 }
 
+async function issueSmsCode(env, { phone, purpose, userId = null, locale = 'uz' }) {
+  const code = randomVerificationCode()
+  const smsPepper = String(env.ESKIZ_PASSWORD || '')
+  const codeHash = await hashVerificationCode(code, `${purpose}:${phone}:${smsPepper}`)
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString()
+  await env.DB.prepare(
+    `INSERT INTO auth_sms_codes (phone, purpose, user_id, code_hash, attempts, expires_at, created_at)
+     VALUES (?, ?, ?, ?, 0, ?, ?)
+     ON CONFLICT(phone, purpose) DO UPDATE SET
+       user_id = excluded.user_id,
+       code_hash = excluded.code_hash,
+       attempts = 0,
+       expires_at = excluded.expires_at,
+       created_at = excluded.created_at`,
+  )
+    .bind(phone, purpose, userId, codeHash, expiresAt, nowIso())
+    .run()
+
+  const sent = await sendUserSms(env, phone, formatSmsVerificationMessage(code, locale))
+  if (!sent.ok) {
+    await env.DB.prepare('DELETE FROM auth_sms_codes WHERE phone = ? AND purpose = ?')
+      .bind(phone, purpose)
+      .run()
+    return sent
+  }
+  return { ok: true }
+}
+
+async function consumeSmsCode(env, { phone, purpose, code, userId = null }) {
+  const row = await env.DB.prepare(
+    'SELECT code_hash, attempts, expires_at, user_id FROM auth_sms_codes WHERE phone = ? AND purpose = ?',
+  )
+    .bind(phone, purpose)
+    .first()
+  if (!row) return { ok: false, error: 'code_invalid' }
+  if (new Date(row.expires_at).getTime() < Date.now()) {
+    await env.DB.prepare('DELETE FROM auth_sms_codes WHERE phone = ? AND purpose = ?')
+      .bind(phone, purpose)
+      .run()
+    return { ok: false, error: 'code_expired' }
+  }
+  if (Number(row.attempts) >= 6 || (userId && row.user_id !== userId)) {
+    return { ok: false, error: 'code_invalid' }
+  }
+
+  const smsPepper = String(env.ESKIZ_PASSWORD || '')
+  const expectedHash = await hashVerificationCode(code, `${purpose}:${phone}:${smsPepper}`)
+  if (expectedHash !== row.code_hash) {
+    await env.DB.prepare(
+      `UPDATE auth_sms_codes SET attempts = attempts + 1
+       WHERE phone = ? AND purpose = ? AND attempts < 6`,
+    )
+      .bind(phone, purpose)
+      .run()
+    return { ok: false, error: 'code_invalid' }
+  }
+
+  const consumed = await env.DB.prepare(
+    `DELETE FROM auth_sms_codes
+     WHERE phone = ? AND purpose = ? AND code_hash = ? AND attempts < 6 AND expires_at > ?`,
+  )
+    .bind(phone, purpose, row.code_hash, nowIso())
+    .run()
+  if (Number(consumed.meta?.changes || 0) !== 1) return { ok: false, error: 'code_invalid' }
+  return { ok: true }
+}
+
 function tooManyRequests() {
   return error(429, 'rate_limited')
-}
-
-function requireUser(user, allowUnverifiedPhone = false) {
-  if (!user) return error(401, 'auth')
-  if (!allowUnverifiedPhone && !user.phoneVerified) {
-    return error(403, 'phone_verification_required')
-  }
-  return null
-}
-
-function isOwnerUser(user) {
-  return user?.login === OWNER_LOGIN && user.role === 'owner'
-}
-
-function requireOwner(user) {
-  const auth = requireUser(user)
-  if (auth) return auth
-  if (!isOwnerUser(user)) return error(403, 'forbidden')
-  return null
 }
 
 async function createPendingOrder(env, user, items, type) {
@@ -378,12 +458,46 @@ async function handleApi(request, env) {
   const user = await getSessionUser(env, request)
 
   if (path === '/api/telegram' && method === 'POST') {
-    return handleTelegramWebhook(request, env)
+    return handleTelegramWebhook(
+      request,
+      env,
+      (orderId) => fulfillPaidOrder(env, orderId),
+    )
   }
 
   // ---- Auth ----
   if (path === '/api/auth/me' && method === 'GET') {
     return json({ ok: true, user })
+  }
+
+  if (path === '/api/auth/sms/send' && method === 'POST') {
+    const denied = requireUser(user, true)
+    if (denied) return denied
+    const body = await readJson(request)
+    if (!body || body.purpose !== 'profile') return error(400, 'validation')
+    const phone = normalizePhone(body.phone)
+    if (!phone) return error(400, 'phone')
+    if (
+      await isRateLimited(env, `phone-profile-ip:${clientIp(request)}`, 20, 900)
+      || await isRateLimited(env, `phone-profile:${user.id}`, 8, 900)
+      || await isRateLimited(env, `phone-profile-destination:${phone}`, 5, 900)
+    ) {
+      return tooManyRequests()
+    }
+    const duplicate = await env.DB.prepare(
+      'SELECT id FROM users WHERE phone = ? AND id != ? LIMIT 1',
+    )
+      .bind(phone, user.id)
+      .first()
+    if (duplicate) return error(409, 'phone_exists')
+    const sent = await issueSmsCode(env, {
+      phone,
+      purpose: 'profile',
+      userId: user.id,
+      locale: String(body.locale || 'uz').slice(0, 2),
+    })
+    if (!sent.ok) return error(sent.error === 'sms_not_configured' ? 503 : 502, sent.error)
+    return json({ ok: true })
   }
 
   if (path === '/api/boot' && method === 'GET') {
@@ -400,10 +514,13 @@ async function handleApi(request, env) {
       user,
       projects,
       social,
-      ...(user?.phoneVerified ? workspace : {}),
+      ...(
+        !requiresUzbekPhone(user) || user?.phoneVerified || isOwnerUser(user)
+          ? workspace
+          : {}
+      ),
       publicConfig: {
         googleClientId: String(env.GOOGLE_CLIENT_ID || '').trim(),
-        firebase: firebasePublicConfig(env),
       },
     })
   }
@@ -412,7 +529,6 @@ async function handleApi(request, env) {
     return json({
       ok: true,
       googleClientId: String(env.GOOGLE_CLIENT_ID || '').trim(),
-      firebase: firebasePublicConfig(env),
     })
   }
 
@@ -423,7 +539,11 @@ async function handleApi(request, env) {
     const cleanLogin = normalizeLoginUsername(body.login)
     const firstName = String(body.firstName || '').trim()
     const lastName = String(body.lastName || '').trim()
-    const phone = normalizePhone(body.phone)
+    const country = String(body.country || '').trim().toUpperCase()
+    const rawPhone = String(body.phone || '').trim()
+    const phone = rawPhone
+      ? country === 'UZ' ? normalizeUzPhone(rawPhone) : normalizePhone(rawPhone)
+      : null
     const password = String(body.password || '')
     const locale = String(body.locale || 'uz').slice(0, 2)
 
@@ -434,12 +554,20 @@ async function handleApi(request, env) {
     if (email && (await isRateLimited(env, `register-email:${email}`, 5, 3600))) {
       return tooManyRequests()
     }
+    if (phone && await isRateLimited(env, `register-phone:${phone}`, 5, 3600)) {
+      return tooManyRequests()
+    }
     if (!email) return error(400, 'invalid_email')
     if (!cleanLogin) return error(400, 'invalid_login')
-    if (!firstName || !lastName || !phone || password.length < 8) {
-      return error(400, phone ? 'validation' : 'phone')
+    if (!/^[A-Z]{2}$/.test(country)) return error(400, 'country_required')
+    if (!firstName || !lastName || password.length < 8) return error(400, 'validation')
+    if ((country === 'UZ' && !phone) || (rawPhone && !phone)) {
+      return error(400, 'phone')
     }
-    if (await env.DB.prepare('SELECT id FROM users WHERE phone = ? LIMIT 1').bind(phone).first()) {
+    if (phone && (!String(env.ESKIZ_EMAIL || '').trim() || !String(env.ESKIZ_PASSWORD || '').trim())) {
+      return error(503, 'sms_not_configured')
+    }
+    if (phone && await env.DB.prepare('SELECT id FROM users WHERE phone = ? LIMIT 1').bind(phone).first()) {
       return error(409, 'phone_exists')
     }
 
@@ -465,8 +593,8 @@ async function handleApi(request, env) {
     await env.DB.prepare('DELETE FROM registration_pending WHERE email = ?').bind(email).run()
     await env.DB.prepare(
       `INSERT INTO registration_pending
-        (id, email, login, first_name, last_name, phone, password_hash, code_hash, attempts, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+        (id, email, login, first_name, last_name, phone, country, password_hash, code_hash, attempts, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
     )
       .bind(
         pendingId,
@@ -474,7 +602,8 @@ async function handleApi(request, env) {
         cleanLogin,
         firstName,
         lastName,
-        phone,
+        phone || '',
+        country,
         passwordHash,
         codeHash,
         expiresAt,
@@ -486,6 +615,17 @@ async function handleApi(request, env) {
     if (!sent.ok) {
       await env.DB.prepare('DELETE FROM registration_pending WHERE id = ?').bind(pendingId).run()
       return error(sent.error === 'email_not_configured' ? 503 : 502, sent.error)
+    }
+    if (phone) {
+      const sms = await issueSmsCode(env, {
+        phone,
+        purpose: 'register',
+        locale,
+      })
+      if (!sms.ok) {
+        await env.DB.prepare('DELETE FROM registration_pending WHERE id = ?').bind(pendingId).run()
+        return error(sms.error === 'sms_not_configured' ? 503 : 502, sms.error)
+      }
     }
 
     return json({ ok: true, email })
@@ -514,21 +654,6 @@ async function handleApi(request, env) {
       return error(429, 'code_invalid')
     }
 
-    const phoneIdToken = String(body.phoneIdToken || '').trim()
-    if (!phoneIdToken || phoneIdToken.length > 5000) return error(400, 'phone_code_invalid')
-    const phoneVerification = await verifyFirebasePhoneToken(
-      env,
-      phoneIdToken,
-      pending.phone,
-      pending.created_at,
-    )
-    if (!phoneVerification.ok) {
-      return error(
-        phoneVerification.error === 'phone_auth_not_configured' ? 503 : 401,
-        phoneVerification.error,
-      )
-    }
-
     const codeHash = await hashVerificationCode(code, email)
     if (codeHash !== pending.code_hash) {
       await env.DB.prepare(
@@ -539,6 +664,19 @@ async function handleApi(request, env) {
       return error(400, 'code_invalid')
     }
 
+    let phoneVerifiedAt = null
+    if (pending.phone) {
+      const phoneCode = String(body.phoneCode || '').trim()
+      if (!/^\d{6}$/.test(phoneCode)) return error(400, 'phone_code_invalid')
+      const phoneVerification = await consumeSmsCode(env, {
+        phone: pending.phone,
+        purpose: 'register',
+        code: phoneCode,
+      })
+      if (!phoneVerification.ok) return error(400, phoneVerification.error)
+      phoneVerifiedAt = nowIso()
+    }
+
     const loginTaken = await env.DB.prepare('SELECT id FROM users WHERE login = ?')
       .bind(pending.login)
       .first()
@@ -546,9 +684,11 @@ async function handleApi(request, env) {
       await env.DB.prepare('DELETE FROM registration_pending WHERE id = ?').bind(pending.id).run()
       return error(409, 'login_exists')
     }
-    const phoneTaken = await env.DB.prepare('SELECT id FROM users WHERE phone = ? LIMIT 1')
-      .bind(pending.phone)
-      .first()
+    const phoneTaken = pending.phone
+      ? await env.DB.prepare('SELECT id FROM users WHERE phone = ? LIMIT 1')
+          .bind(pending.phone)
+          .first()
+      : null
     if (phoneTaken) {
       await env.DB.prepare('DELETE FROM registration_pending WHERE id = ?').bind(pending.id).run()
       return error(409, 'phone_exists')
@@ -556,8 +696,8 @@ async function handleApi(request, env) {
 
     const id = uid('u')
     await env.DB.prepare(
-      `INSERT INTO users (id, login, email, first_name, last_name, phone, phone_verified_at, password_hash, provider, role, picture, google_id, email_verified, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'local', 'user', '', NULL, 1, ?)`,
+      `INSERT INTO users (id, login, email, first_name, last_name, phone, country, phone_verified_at, password_hash, provider, role, picture, google_id, email_verified, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'local', 'user', '', NULL, 1, ?)`,
     )
       .bind(
         id,
@@ -565,8 +705,9 @@ async function handleApi(request, env) {
         pending.email,
         pending.first_name,
         pending.last_name,
-        pending.phone,
-        nowIso(),
+        pending.phone || null,
+        pending.country,
+        phoneVerifiedAt,
         pending.password_hash,
         nowIso(),
       )
@@ -586,6 +727,78 @@ async function handleApi(request, env) {
       200,
       { 'Set-Cookie': sessionCookie(session.token, SESSION_DAYS * 86400, secure) },
     )
+  }
+
+  if (path === '/api/auth/password/reset/start' && method === 'POST') {
+    const body = await readJson(request)
+    if (!body) return error(400, 'validation')
+    const phone = normalizePhone(body.phone)
+    const locale = String(body.locale || 'uz').slice(0, 2)
+    if (!phone) return error(400, 'phone')
+    if (
+      await isRateLimited(env, `password-reset-ip:${clientIp(request)}`, 8, 3600)
+      || await isRateLimited(env, `password-reset-phone:${phone}`, 5, 3600)
+    ) {
+      return tooManyRequests()
+    }
+    if (!String(env.ESKIZ_EMAIL || '').trim() || !String(env.ESKIZ_PASSWORD || '').trim()) {
+      return error(503, 'sms_not_configured')
+    }
+
+    const { results: matches } = await env.DB.prepare(
+      'SELECT id FROM users WHERE phone = ? AND phone_verified_at IS NOT NULL LIMIT 2',
+    )
+      .bind(phone)
+      .all()
+    if (matches?.length === 1) {
+      const sent = await issueSmsCode(env, {
+        phone,
+        purpose: 'password_reset',
+        userId: matches[0].id,
+        locale,
+      })
+      if (!sent.ok) console.error('password_reset_sms_delivery_failed', sent.error)
+    }
+    return json({ ok: true })
+  }
+
+  if (path === '/api/auth/password/reset/complete' && method === 'POST') {
+    const body = await readJson(request)
+    if (!body) return error(400, 'validation')
+    const phone = normalizePhone(body.phone)
+    const code = String(body.code || '').trim()
+    const newPassword = String(body.newPassword || '')
+    if (!phone || !/^\d{6}$/.test(code)) return error(400, 'validation')
+    if (newPassword.length < 8 || newPassword.length > 200) return error(400, 'password_short')
+    if (newPassword === DEFAULT_OWNER_PASSWORD) return error(400, 'password_weak')
+    if (
+      await isRateLimited(env, `password-reset-complete-ip:${clientIp(request)}`, 12, 900)
+      || await isRateLimited(env, `password-reset-complete-phone:${phone}`, 8, 900)
+    ) {
+      return tooManyRequests()
+    }
+
+    const { results: matches } = await env.DB.prepare(
+      'SELECT id FROM users WHERE phone = ? AND phone_verified_at IS NOT NULL LIMIT 2',
+    )
+      .bind(phone)
+      .all()
+    if (matches?.length !== 1) return error(400, 'code_invalid')
+    const verified = await consumeSmsCode(env, {
+      phone,
+      purpose: 'password_reset',
+      code,
+      userId: matches[0].id,
+    })
+    if (!verified.ok) return error(400, verified.error)
+
+    await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+      .bind(await hashPassword(newPassword), matches[0].id)
+      .run()
+    await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?')
+      .bind(matches[0].id)
+      .run()
+    return json({ ok: true })
   }
 
   if (path === '/api/auth/login' && method === 'POST') {
@@ -612,6 +825,9 @@ async function handleApi(request, env) {
     if (!found || !String(found.password_hash || '').trim()) return error(401, 'invalid')
     const ok = await verifyPassword(password, found.password_hash)
     if (!ok) return error(401, 'invalid')
+    if (isDefaultOwnerPassword(found, password)) {
+      return error(403, 'owner_password_rotation_required')
+    }
     const weakPassword = password === DEFAULT_OWNER_PASSWORD
     if (isLegacyPasswordHash(found.password_hash)) {
       const upgraded = await hashPassword(password)
@@ -628,51 +844,68 @@ async function handleApi(request, env) {
     )
   }
 
-  if (path === '/api/auth/login/phone' && method === 'POST') {
+  if (path === '/api/auth/login/phone/start' && method === 'POST') {
     const body = await readJson(request)
     if (!body) return error(400, 'validation')
-    const phone = normalizeUzPhone(body.phone)
-    const phoneIdToken = String(body.phoneIdToken || '').trim()
-    if (!phone || phone !== String(body.phone || '').trim()) return error(400, 'phone')
-    if (!phoneIdToken || phoneIdToken.length > 5000) return error(400, 'validation')
-    if (!firebasePublicConfig(env)) return error(503, 'phone_auth_not_configured')
+    const phone = normalizePhone(body.phone)
+    if (!phone) return error(400, 'phone')
     if (
       await isRateLimited(env, `phone-login-ip:${clientIp(request)}`, 20, 900)
       || await isRateLimited(env, `phone-login:${phone}`, 8, 900)
     ) {
       return tooManyRequests()
     }
-
-    const verification = await verifyFirebasePhoneToken(
-      env,
-      phoneIdToken,
-      phone,
-      new Date(Date.now() - 10 * 60 * 1000).toISOString(),
-    )
-    if (!verification.ok) {
-      return error(
-        verification.error === 'phone_auth_not_configured' ? 503 : 401,
-        verification.error,
-      )
+    if (!String(env.ESKIZ_EMAIL || '').trim() || !String(env.ESKIZ_PASSWORD || '').trim()) {
+      return error(503, 'sms_not_configured')
     }
 
     const { results: matches } = await env.DB.prepare(
-      'SELECT * FROM users WHERE phone = ? LIMIT 2',
+      'SELECT id FROM users WHERE phone = ? AND phone_verified_at IS NOT NULL LIMIT 2',
+    )
+      .bind(phone)
+      .all()
+    if (matches?.length === 1) {
+      const sent = await issueSmsCode(env, {
+        phone,
+        purpose: 'phone_login',
+        userId: matches[0].id,
+        locale: String(body.locale || 'uz').slice(0, 2),
+      })
+      if (!sent.ok) console.error('phone_login_sms_delivery_failed', sent.error)
+    }
+    return json({ ok: true })
+  }
+
+  if (path === '/api/auth/login/phone' && method === 'POST') {
+    const body = await readJson(request)
+    if (!body) return error(400, 'validation')
+    const phone = normalizePhone(body.phone)
+    const code = String(body.code || '').trim()
+    if (!phone || !/^\d{6}$/.test(code)) return error(400, 'validation')
+    if (
+      await isRateLimited(env, `phone-login-complete-ip:${clientIp(request)}`, 20, 900)
+      || await isRateLimited(env, `phone-login-complete:${phone}`, 8, 900)
+    ) {
+      return tooManyRequests()
+    }
+    const { results: matches } = await env.DB.prepare(
+      'SELECT * FROM users WHERE phone = ? AND phone_verified_at IS NOT NULL LIMIT 2',
     )
       .bind(phone)
       .all()
     if (matches?.length !== 1) return error(401, 'invalid_phone_account')
 
     const found = matches[0]
-    await env.DB.prepare('UPDATE users SET phone_verified_at = ? WHERE id = ?')
-      .bind(nowIso(), found.id)
-      .run()
-    const verifiedUser = await env.DB.prepare('SELECT * FROM users WHERE id = ?')
-      .bind(found.id)
-      .first()
+    const verification = await consumeSmsCode(env, {
+      phone,
+      purpose: 'phone_login',
+      code,
+      userId: found.id,
+    })
+    if (!verification.ok) return error(401, verification.error)
     const session = await createSession(env, found.id)
     return json(
-      { ok: true, user: (await import('./utils.js')).safeUser(verifiedUser) },
+      { ok: true, user: (await import('./utils.js')).safeUser(found) },
       200,
       { 'Set-Cookie': sessionCookie(session.token, SESSION_DAYS * 86400, secure) },
     )
@@ -682,6 +915,8 @@ async function handleApi(request, env) {
     const body = await readJson(request)
     const accessToken = body?.accessToken
     if (!accessToken) return error(400, 'validation')
+    const country = String(body?.country || '').trim().toUpperCase()
+    if (country && !/^[A-Z]{2}$/.test(country)) return error(400, 'country_required')
     if (await isRateLimited(env, `google:${clientIp(request)}`, 20, 900)) {
       return tooManyRequests()
     }
@@ -714,8 +949,8 @@ async function handleApi(request, env) {
     if (!googleUser) {
       const id = `g-${profile.sub}`
       await env.DB.prepare(
-        `INSERT INTO users (id, login, email, first_name, last_name, phone, password_hash, provider, role, picture, google_id, email_verified, created_at)
-         VALUES (?, ?, ?, ?, ?, '', '', 'google', 'user', ?, ?, 0, ?)`,
+        `INSERT INTO users (id, login, email, first_name, last_name, phone, country, password_hash, provider, role, picture, google_id, email_verified, created_at)
+         VALUES (?, ?, ?, ?, ?, '', ?, '', 'google', 'user', ?, ?, 0, ?)`,
       )
         .bind(
           id,
@@ -723,6 +958,7 @@ async function handleApi(request, env) {
           loginKey,
           profile.given_name || profile.name || '',
           profile.family_name || '',
+          country || null,
           profile.picture || '',
           profile.sub,
           nowIso(),
@@ -736,7 +972,8 @@ async function handleApi(request, env) {
       })
     } else {
       await env.DB.prepare(
-        `UPDATE users SET google_id = ?, first_name = ?, last_name = ?, picture = ?, login = ?
+        `UPDATE users SET google_id = ?, first_name = ?, last_name = ?, picture = ?, login = ?,
+           country = COALESCE(NULLIF(country, ''), ?)
          WHERE id = ? AND login != ?`,
       )
         .bind(
@@ -745,6 +982,7 @@ async function handleApi(request, env) {
           profile.family_name || googleUser.last_name || '',
           profile.picture || googleUser.picture || '',
           loginKey,
+          country || null,
           googleUser.id,
           OWNER_LOGIN,
         )
@@ -837,53 +1075,66 @@ async function handleApi(request, env) {
     const denied = requireUser(user, true)
     if (denied) return denied
     const body = await readJson(request)
+    const country = body?.country != null
+      ? String(body.country).trim().toUpperCase()
+      : String(user.country || '').trim().toUpperCase()
+    if (body?.country != null && !/^[A-Z]{2}$/.test(country)) {
+      return error(400, 'country_required')
+    }
+    const requiresPhone = requiresUzbekPhone({ country, phone: body?.phone ?? user.phone })
+    const hasPhone = body?.phone != null
     let phone = null
     let phoneVerifiedAt = null
-    if (body?.phone != null) {
-      phone = normalizePhone(body.phone)
-      if (!phone) return error(400, 'phone')
+    let updatePhoneVerification = false
+    if (hasPhone) {
+      const rawPhone = String(body.phone || '').trim()
+      phone = rawPhone
+        ? country === 'UZ' ? normalizeUzPhone(rawPhone) : normalizePhone(rawPhone)
+        : null
+      if (rawPhone && !phone) return error(400, 'phone')
+      if (requiresPhone && !phone) return error(400, 'phone')
       const currentPhone = normalizePhone(user.phone || '')
-      if (phone !== currentPhone || !user.phoneVerified) {
-        const phoneIdToken = String(body.phoneIdToken || '').trim()
-        if (!phoneIdToken || phoneIdToken.length > 5000) {
-          return error(400, 'phone_verification_required')
-        }
-        if (!firebasePublicConfig(env)) return error(503, 'phone_auth_not_configured')
-        if (
-          await isRateLimited(env, `phone-profile-ip:${clientIp(request)}`, 20, 900)
-          || await isRateLimited(env, `phone-profile:${user.id}`, 8, 900)
-        ) {
-          return tooManyRequests()
-        }
-        const verification = await verifyFirebasePhoneToken(
-          env,
-          phoneIdToken,
-          phone,
-          new Date(Date.now() - 10 * 60 * 1000).toISOString(),
-        )
-        if (!verification.ok) {
-          return error(
-            verification.error === 'phone_auth_not_configured' ? 503 : 401,
-            verification.error,
-          )
-        }
+      const phoneChanged = (phone || '') !== (currentPhone || '')
+      if (phoneChanged && phone) {
         const duplicate = await env.DB.prepare(
           'SELECT id FROM users WHERE phone = ? AND id != ? LIMIT 1',
         )
           .bind(phone, user.id)
           .first()
         if (duplicate) return error(409, 'phone_exists')
-        phoneVerifiedAt = nowIso()
       }
+      if (phone && (phoneChanged || !user.phoneVerified)) {
+        const phoneCode = String(body.phoneCode || '').trim()
+        if (!/^\d{6}$/.test(phoneCode)) return error(400, 'phone_verification_required')
+        if (
+          await isRateLimited(env, `phone-profile-ip:${clientIp(request)}`, 20, 900)
+          || await isRateLimited(env, `phone-profile:${user.id}`, 8, 900)
+        ) {
+          return tooManyRequests()
+        }
+        const verification = await consumeSmsCode(env, {
+          phone,
+          purpose: 'profile',
+          code: phoneCode,
+          userId: user.id,
+        })
+        if (!verification.ok) return error(400, verification.error)
+        phoneVerifiedAt = nowIso()
+        updatePhoneVerification = true
+      } else if (phoneChanged) {
+        phoneVerifiedAt = null
+        updatePhoneVerification = true
+      }
+    } else if (requiresPhone && !user.phoneVerified) {
+      return error(400, 'phone_verification_required')
     }
     const region = body?.region != null ? String(body.region).trim().slice(0, 80) : null
-    const country = body?.country != null ? String(body.country).trim().slice(0, 80) : null
     await env.DB.prepare(
       `UPDATE users SET
         first_name = COALESCE(?, first_name),
         last_name = COALESCE(?, last_name),
-        phone = COALESCE(?, phone),
-        phone_verified_at = COALESCE(?, phone_verified_at),
+        phone = CASE WHEN ? THEN ? ELSE phone END,
+        phone_verified_at = CASE WHEN ? THEN ? ELSE phone_verified_at END,
         region = COALESCE(?, region),
         country = COALESCE(?, country)
        WHERE id = ?`,
@@ -891,7 +1142,9 @@ async function handleApi(request, env) {
       .bind(
         body?.firstName != null ? String(body.firstName).trim() : null,
         body?.lastName != null ? String(body.lastName).trim() : null,
+        hasPhone ? 1 : 0,
         phone,
+        updatePhoneVerification ? 1 : 0,
         phoneVerifiedAt,
         region,
         country,
@@ -1045,6 +1298,8 @@ async function handleApi(request, env) {
     object.writeHttpMetadata(headers)
     headers.set('content-type', item.mime)
     headers.set('content-disposition', 'inline')
+    headers.set('content-security-policy', "default-src 'none'; sandbox")
+    headers.set('x-content-type-options', 'nosniff')
     headers.set('cache-control', 'public, max-age=300')
     headers.set('x-content-type-options', 'nosniff')
     headers.set('accept-ranges', 'bytes')
@@ -1193,25 +1448,36 @@ async function handleApi(request, env) {
     async function storeFile(file, kind, fileIdSuffix = kind, sortOrder = null) {
       if (!file || typeof file === 'string' || !file.size) return null
 
-      if (kind === 'pdf') {
-        if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-          return { error: 'pdf_type' }
-        }
-      }
-      if (kind === 'zip') {
-        const zipOk = (file.type || '').includes('zip') || file.name.toLowerCase().endsWith('.zip')
-        if (!zipOk) return { error: 'zip_type' }
-      }
+      const uploadError = validateUploadMetadata({
+        kind,
+        fileName: file.name,
+        mime: file.type,
+        size: file.size,
+      })
+      if (uploadError) return { error: uploadError }
       if (kind === 'cadastre') {
-        const nameLower = file.name.toLowerCase()
-        const isPdf = file.type === 'application/pdf' || nameLower.endsWith('.pdf')
-        const isImage =
-          (file.type || '').startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(nameLower)
-        if (!isPdf && !isImage) return { error: 'cadastre_type' }
+        const cadastreType = validateUploadMetadata({
+          kind: file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
+            ? 'pdf'
+            : 'image',
+          fileName: file.name,
+          mime: file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : ''),
+          size: file.size,
+        })
+        if (cadastreType) return { error: 'cadastre_type' }
       }
-      if ((kind === 'image' || kind === 'gallery') && !(file.type || '').startsWith('image/')) {
-        return { error: 'image_type' }
-      }
+      const signatureMime = kind === 'cadastre' && file.name.toLowerCase().endsWith('.pdf')
+        ? 'application/pdf'
+        : file.type || ''
+      const signatureKind = kind === 'cadastre'
+        ? signatureMime === 'application/pdf' ? 'pdf' : 'image'
+        : kind
+      const signatureError = validateUploadSignature({
+        kind: signatureKind,
+        mime: signatureMime,
+        bytes: new Uint8Array(await file.slice(0, 16).arrayBuffer()),
+      })
+      if (signatureError) return { error: signatureError }
 
       const fileId = `${id}-${fileIdSuffix}`
       const r2Key = `projects/${id}/${kind}/${file.name || kind}`
@@ -1379,6 +1645,7 @@ async function handleApi(request, env) {
   if (path === '/api/uploads' && method === 'POST') {
     const denied = requireOwner(user)
     if (denied) return denied
+    if (await isRateLimited(env, `upload-init:${user.id}`, 30, 900)) return tooManyRequests()
     const body = await readJson(request)
     const kind = String(body?.kind || '')
     const social = body?.social && typeof body.social === 'object' ? body.social : null
@@ -1395,15 +1662,19 @@ async function handleApi(request, env) {
     const fileName = String(body?.fileName || 'file').replace(/[\\/]/g, '_')
     const mime = String(body?.mime || 'application/octet-stream')
     const size = Number(body?.size || 0)
+    const uploadError = validateUploadMetadata({
+      kind,
+      fileName,
+      mime,
+      size,
+      social: isSocialUpload,
+    })
     if (
       !projectId
       || !['image', 'gallery', 'pdf', 'zip', 'file', 'story'].includes(kind)
-      || !fileName
-      || !Number.isSafeInteger(size)
-      || size < 1
-      || size > 80 * 1024 * 1024 * 1024
+      || uploadError
     ) {
-      return error(400, 'validation')
+      return error(400, uploadError || 'validation')
     }
     if (isSocialUpload) {
       if (!['brand', 'project'].includes(socialScope)) return error(400, 'validation')
@@ -1416,25 +1687,12 @@ async function handleApi(request, env) {
         ? await env.DB.prepare('SELECT id FROM projects WHERE id = ?').bind(socialProjectId).first()
         : true
       if (!socialProject) return error(404, 'not_found')
-      const supportedSocialMedia =
-        /^(image\/(jpeg|png|webp|gif|avif)|video\/(mp4|webm|quicktime))$/i.test(mime)
-      if (!supportedSocialMedia) return error(400, 'story_media_type')
     } else {
       const project = await env.DB.prepare('SELECT id FROM projects WHERE id = ?')
         .bind(projectId)
         .first()
       if (!project) return error(404, 'not_found')
     }
-    if (kind === 'pdf' && mime !== 'application/pdf' && !fileName.toLowerCase().endsWith('.pdf')) {
-      return error(400, 'pdf_type')
-    }
-    if (kind === 'zip' && !mime.includes('zip') && !fileName.toLowerCase().endsWith('.zip')) {
-      return error(400, 'zip_type')
-    }
-    if ((kind === 'image' || kind === 'gallery') && mime && !mime.startsWith('image/')) {
-      return error(400, 'image_type')
-    }
-
     const clientUploadId = String(body?.clientUploadId || '')
     if (clientUploadId && !/^up_[a-f0-9-]{36}$/i.test(clientUploadId)) {
       return error(400, 'validation')
@@ -1509,6 +1767,7 @@ async function handleApi(request, env) {
   if (uploadPartMatch && method === 'PUT') {
     const denied = requireOwner(user)
     if (denied) return denied
+    if (await isRateLimited(env, `upload-part:${user.id}`, 1200, 900)) return tooManyRequests()
     const uploadId = decodeURIComponent(uploadPartMatch[1])
     const partNumber = Number(uploadPartMatch[2])
     if (!partNumber || partNumber < 1) return error(400, 'validation')
@@ -1516,8 +1775,21 @@ async function handleApi(request, env) {
       .bind(uploadId)
       .first()
     if (!upload) return error(404, 'not_found')
+    const expectedPartSize = expectedUploadPartSize(Number(upload.size), partNumber)
+    if (!expectedPartSize) return error(400, 'validation')
+    const contentLength = request.headers.get('content-length')
+    if (
+      contentLength != null
+      && Number(contentLength) !== expectedPartSize
+    ) {
+      return error(400, 'upload_part_size')
+    }
     const multipart = env.FILES.resumeMultipartUpload(upload.r2_key, upload.r2_upload_id)
-    const bytes = await request.arrayBuffer()
+    const bytes = await readRequestBodyLimited(request, expectedPartSize)
+    if (!bytes) return error(413, 'upload_part_size')
+    if (!validateUploadContentSize(Number(upload.size), partNumber, bytes.byteLength)) {
+      return error(400, 'upload_part_size')
+    }
     const part = await multipart.uploadPart(partNumber, bytes)
     return json({ ok: true, partNumber, etag: part.etag })
   }
@@ -1547,6 +1819,18 @@ async function handleApi(request, env) {
         project: await mapProject(env, projectRow, user?.id || ''),
       })
     }
+    const expectedParts = expectedUploadPartCount(Number(upload.size))
+    const sortedParts = parts
+      .map((part) => ({
+        partNumber: Number(part?.partNumber),
+        etag: String(part?.etag || ''),
+      }))
+      .sort((a, b) => a.partNumber - b.partNumber)
+    if (
+      sortedParts.length !== expectedParts
+      || sortedParts.some((part, index) =>
+        part.partNumber !== index + 1 || !part.etag || part.etag.length > 200)
+    ) return error(400, 'validation')
     if (upload.kind !== 'story') {
       const existingFile = await env.DB.prepare(
         'SELECT p.* FROM project_files f JOIN projects p ON p.id = f.project_id WHERE f.id = ?',
@@ -1561,14 +1845,22 @@ async function handleApi(request, env) {
       }
     }
     const multipart = env.FILES.resumeMultipartUpload(upload.r2_key, upload.r2_upload_id)
-    await multipart.complete(
-      parts
-        .map((part) => ({
-          partNumber: Number(part.partNumber),
-          etag: String(part.etag || ''),
-        }))
-        .sort((a, b) => a.partNumber - b.partNumber),
-    )
+    await multipart.complete(sortedParts)
+    const sample = await env.FILES.get(upload.r2_key, { range: { offset: 0, length: 16 } })
+    const signatureError = sample
+      ? validateUploadSignature({
+          kind: upload.kind,
+          mime: upload.mime,
+          bytes: new Uint8Array(await sample.arrayBuffer()),
+          social: upload.kind === 'story',
+        })
+      : 'file_content_invalid'
+    const storedObject = await env.FILES.head(upload.r2_key)
+    if (signatureError || !storedObject || Number(storedObject.size) !== Number(upload.size)) {
+      await env.FILES.delete(upload.r2_key)
+      await env.DB.prepare('DELETE FROM file_uploads WHERE id = ?').bind(uploadId).run()
+      return error(400, signatureError || 'file_size_mismatch')
+    }
     if (upload.kind === 'story') {
       const createdAt = nowIso()
       let highlightId = null
@@ -1829,6 +2121,9 @@ async function handleApi(request, env) {
     if (!obj) return error(404, 'not_found')
     const headers = new Headers()
     obj.writeHttpMetadata(headers)
+    if (!/^image\/(jpeg|png|webp|gif|avif)$/i.test(String(headers.get('content-type') || ''))) {
+      return error(404, 'not_found')
+    }
     headers.set('cache-control', 'public, max-age=86400')
     headers.set('x-content-type-options', 'nosniff')
     return new Response(obj.body, { headers })
@@ -1843,19 +2138,9 @@ async function handleApi(request, env) {
     if (!meta) return error(404, 'not_found')
 
     const fileName = safeDownloadName(meta.file_name)
-    const mime = String(meta.mime || '')
+    const mime = String(meta.mime || '').toLowerCase()
     const inlineRequested = url.searchParams.get('inline') === '1'
-    const previewable =
-      !/html|svg|xml|javascript/i.test(mime)
-      && (
-        mime.startsWith('image/') && !/svg/i.test(mime)
-        || mime === 'application/pdf'
-        || mime.startsWith('audio/')
-        || mime.startsWith('video/')
-        || mime.startsWith('text/')
-        || mime === 'application/json'
-        || /\.(pdf|jpe?g|png|webp|gif|bmp|avif|mp3|m4a|aac|wav|ogg|oga|flac|opus|mp4|webm|mov|m4v|ogv|txt|csv|md|log|json)$/i.test(fileName)
-      )
+    const previewable = isAllowedInlineFile(meta.kind, mime, fileName)
     const publicPreview =
       Boolean(meta.show_before_purchase ?? (meta.kind === 'gallery' || meta.kind === 'image'))
       && inlineRequested
@@ -1888,11 +2173,8 @@ async function handleApi(request, env) {
       status = 206
     }
     const responseMime = mime || String(headers.get('content-type') || '')
-    const dangerous =
-      /html|svg|xml|javascript/i.test(responseMime)
-      || /\.(html?|svg|xml|js|mjs)$/i.test(fileName)
-    const inline = inlineRequested && !dangerous
-    if (dangerous) {
+    const inline = inlineRequested && isAllowedInlineFile(meta.kind, responseMime, fileName)
+    if (!inline) {
       headers.set('content-type', 'application/octet-stream')
     }
     if (!inline) {
@@ -1965,13 +2247,13 @@ async function handleApi(request, env) {
 
   // ---- Cart ----
   if (path === '/api/cart' && method === 'GET') {
-    const denied = requireUser(user)
+    const denied = requireShopper(user)
     if (denied) return denied
     return json({ ok: true, items: await getCart(env, user.id) })
   }
 
   if (path === '/api/cart' && method === 'PUT') {
-    const denied = requireUser(user)
+    const denied = requireShopper(user)
     if (denied) return denied
     const body = await readJson(request)
     const items = Array.isArray(body?.items) ? body.items : []
@@ -1980,8 +2262,65 @@ async function handleApi(request, env) {
   }
 
   // ---- Checkout: Lemon Squeezy (abroad) ----
+  if (path === '/api/checkout/telegram' && method === 'POST') {
+    const denied = requireShopper(user)
+    if (denied) return denied
+    const cardNumber = String(env.PAYMENT_CARD_NUMBER || '').replace(/\s/g, '')
+    const cardHolder = String(env.PAYMENT_CARD_HOLDER || '').trim()
+    const cardType = String(env.PAYMENT_CARD_TYPE || '').trim()
+    const botToken = String(env.TELEGRAM_BOT_TOKEN || '').trim()
+    const ownerChatId = String(env.TELEGRAM_CHAT_ID || '').trim()
+    const webhookSecret = String(env.TELEGRAM_WEBHOOK_SECRET || '').trim()
+    if (!/^\d{12,19}$/.test(cardNumber) || !cardHolder || !cardType || !botToken || !ownerChatId || !webhookSecret) {
+      return error(503, 'telegram_payment_not_configured')
+    }
+
+    let botUsername
+    try {
+      botUsername = await getTelegramBotUsername(env)
+    } catch (err) {
+      console.error('telegram_checkout_unavailable', err instanceof Error ? err.message : 'request_failed')
+      return error(503, 'telegram_unavailable')
+    }
+
+    const items = await sanitizeCartItems(env, await getCart(env, user.id))
+    if (!items.length) return error(400, 'empty')
+    await setCart(env, user.id, items)
+
+    const fx = await getUsdToUzsRate(env, { bypassCache: true })
+    const amountUzs = Math.round(items.reduce(
+      (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
+      0,
+    ) * fx.rate)
+    const { orderId } = await createPendingOrder(env, user, items, 'telegram_manual')
+    await env.DB.prepare(
+      `UPDATE orders SET status = 'awaiting_telegram', payload = ? WHERE id = ?`,
+    )
+      .bind(JSON.stringify({
+        provider: 'telegram_manual',
+        amountUzs,
+        rate: fx.rate,
+        fxSource: fx.source,
+        fxDate: fx.date || '',
+      }), orderId)
+      .run()
+    const paymentToken = createTelegramPaymentToken()
+    await env.DB.prepare(
+      `INSERT INTO manual_payment_requests (order_id, token_hash, status, created_at)
+       VALUES (?, ?, 'awaiting_telegram', ?)`,
+    )
+      .bind(orderId, await hashTelegramPaymentToken(paymentToken), nowIso())
+      .run()
+    return json({
+      ok: true,
+      orderId,
+      url: `https://t.me/${encodeURIComponent(botUsername)}?start=pay_${paymentToken}`,
+    })
+  }
+
+  // ---- Checkout: Lemon Squeezy (abroad) ----
   if (path === '/api/checkout/lemonsqueezy' && method === 'POST') {
-    const denied = requireUser(user)
+    const denied = requireShopper(user)
     if (denied) return denied
     if (!env.LEMON_SQUEEZY_API_KEY) return error(503, 'lemonsqueezy_not_configured')
 
@@ -2025,7 +2364,7 @@ async function handleApi(request, env) {
 
   // ---- Checkout: Paynet (Uzbekistan) ----
   if (path === '/api/checkout/paynet' && method === 'POST') {
-    const denied = requireUser(user)
+    const denied = requireShopper(user)
     if (denied) return denied
     if (!paynetConfigured(env)) return error(503, 'paynet_not_configured')
 
@@ -2075,7 +2414,7 @@ async function handleApi(request, env) {
 
   // ---- Checkout: Click (Uzbekistan) ----
   if (path === '/api/checkout/click' && method === 'POST') {
-    const denied = requireUser(user)
+    const denied = requireShopper(user)
     if (denied) return denied
     if (!clickConfigured(env)) return error(503, 'click_not_configured')
 
@@ -2162,7 +2501,7 @@ async function handleApi(request, env) {
   }
 
   if (path === '/api/checkout/confirm' && method === 'POST') {
-    const denied = requireUser(user)
+    const denied = requireShopper(user)
     if (denied) return denied
     const body = await readJson(request)
     const orderId = body?.orderId
@@ -2180,7 +2519,7 @@ async function handleApi(request, env) {
 
   // ---- Stripe (optional legacy) ----
   if (path === '/api/checkout/stripe' && method === 'POST') {
-    const denied = requireUser(user)
+    const denied = requireShopper(user)
     if (denied) return denied
     if (!env.STRIPE_SECRET_KEY) return error(503, 'stripe_not_configured')
 
@@ -2259,8 +2598,13 @@ async function handleApi(request, env) {
     const denied = requireUser(user)
     if (denied) return denied
     const { results } = await env.DB.prepare(
-      `SELECT p.id, p.project_id, p.order_id, p.created_at
+      `SELECT p.id, p.project_id, p.order_id, p.created_at,
+              CASE WHEN o.type = 'manual' THEN NULL ELSE oi.price END AS paid_price,
+              oi.quantity AS paid_quantity
        FROM purchases p
+       LEFT JOIN order_items oi
+         ON oi.order_id = p.order_id AND oi.item_id = p.project_id
+       LEFT JOIN orders o ON o.id = p.order_id
        WHERE p.user_id = ?
        ORDER BY p.created_at DESC`,
     )
@@ -2277,6 +2621,8 @@ async function handleApi(request, env) {
         projectId: row.project_id,
         orderId: row.order_id,
         createdAt: row.created_at,
+        price: row.paid_price == null ? null : Number(row.paid_price),
+        quantity: Number(row.paid_quantity || 1),
         project: projectRow ? await mapProject(env, projectRow) : null,
       })
     }
@@ -2293,60 +2639,69 @@ async function handleApi(request, env) {
   }
 
   if (path === '/api/orders/service' && method === 'POST') {
-    const denied = requireUser(user)
+    const denied = requireShopper(user)
     if (denied) return denied
     const payload = await readJson(request)
     const area = Number(payload?.area)
     const service = String(payload?.service || '')
     const plan = String(payload?.plan || '')
     const rate = SERVICE_RATES[service]?.[plan]
-    const orderPhone = normalizePhone(payload?.phone)
-    if (!payload?.name?.trim() || !orderPhone || !area || area < 1 || area > 20000 || !rate) {
-      return error(400, orderPhone ? 'validation' : 'phone')
+    const rawPhone = String(payload?.phone || '').trim()
+    const phoneRequired = requiresUzbekPhone(user)
+    const orderPhone = rawPhone
+      ? phoneRequired ? normalizeUzPhone(rawPhone) : normalizePhone(rawPhone)
+      : null
+    if (
+      !payload?.name?.trim()
+      || (phoneRequired && !orderPhone)
+      || (rawPhone && !orderPhone)
+      || !area
+      || area < 1
+      || area > 20000
+      || !rate
+    ) {
+      return error(400, phoneRequired && !orderPhone ? 'phone' : 'validation')
     }
     const price = rate * area
-    const cartItem = {
-      id: `service-${service}-${plan}-${Math.round(area)}`,
-      name: `${service} · ${plan} (${Math.round(area)} m²)`,
-      price,
-      quantity: 1,
-      tone:
-        payload.service === 'interior' ? 'blue' : payload.service === 'exterior' ? 'ember' : 'indigo',
-      meta: payload.brief || '',
-    }
-    const cart = await getCart(env, user.id)
-    const existing = cart.find((entry) => entry.id === cartItem.id)
-    const nextCart = existing
-      ? cart.map((entry) =>
-          entry.id === cartItem.id
-            ? { ...entry, quantity: Math.min(99, entry.quantity + 1) }
-            : entry,
-        )
-      : [...cart, cartItem]
-    await setCart(env, user.id, nextCart)
-
     const orderId = uid('svc')
     await env.DB.prepare(
       `INSERT INTO orders (id, user_id, type, status, total, payload, created_at)
        VALUES (?, ?, 'service', 'draft', ?, ?, ?)`,
     )
-      .bind(orderId, user.id, price, JSON.stringify({ ...payload, phone: orderPhone }), nowIso())
+      .bind(orderId, user.id, price, JSON.stringify({ ...payload, phone: orderPhone || '' }), nowIso())
       .run()
 
     await pushNotification(env, user.id, {
       title: 'Loyiha buyurtmasi',
-      body: `${cartItem.name} savatga qo‘shildi.`,
+      body: 'Buyurtmangiz yuborildi. Egasi siz bilan bog‘lanadi.',
     })
+    const owner = await env.DB.prepare(
+      `SELECT id FROM users WHERE login = ? OR role = 'owner' LIMIT 1`,
+    )
+      .bind(OWNER_LOGIN)
+      .first()
+    if (owner) {
+      await pushNotification(env, owner.id, {
+        title: 'Yangi xizmat buyurtmasi',
+        body: [
+          `${String(payload.name).trim()} · ${orderPhone}`,
+          String(payload.serviceLabel || service),
+          String(payload.planLabel || plan),
+          `${Math.round(area)} m² · $${price.toLocaleString('en-US')}`,
+          `Buyurtma: #${orderId}`,
+        ].join(' · '),
+      })
+    }
     await notifyProjectOrder(env, {
       orderId,
       name: String(payload.name || '').trim(),
-      phone: orderPhone,
+      phone: orderPhone || '',
       service: String(payload.serviceLabel || service),
       plan: String(payload.planLabel || plan),
       area,
       brief: payload.brief || '',
     })
-    return json({ ok: true, items: nextCart })
+    return json({ ok: true, orderId })
   }
 
   if (path === '/api/orders' && method === 'GET') {
@@ -2615,7 +2970,7 @@ async function handleApi(request, env) {
     const threadUserId = key.split('/')[1]
     if (!(await canAccessChatThread(user, threadUserId))) return error(403, 'forbidden')
     const owned = await env.DB.prepare(
-      'SELECT id FROM chat_messages WHERE attachment_key = ? LIMIT 1',
+      'SELECT id, attachment_name FROM chat_messages WHERE attachment_key = ? LIMIT 1',
     )
       .bind(key)
       .first()
@@ -2624,6 +2979,11 @@ async function handleApi(request, env) {
     if (!obj) return error(404, 'not_found')
     const headers = new Headers()
     obj.writeHttpMetadata(headers)
+    headers.set('content-type', 'application/octet-stream')
+    headers.set(
+      'content-disposition',
+      `attachment; filename="${safeDownloadName(owned.attachment_name)}"`,
+    )
     if (obj.size) headers.set('content-length', String(obj.size))
     headers.set('x-content-type-options', 'nosniff')
     headers.set('cache-control', 'private, max-age=3600')
@@ -2700,7 +3060,14 @@ async function handleApi(request, env) {
     let uploadFile = null
 
     if (contentType.includes('multipart/form-data')) {
-      const form = await request.formData()
+      const formBody = await readRequestBodyLimited(request, 52 * 1024 * 1024)
+      if (!formBody) return error(413, 'file_too_large')
+      const formRequest = new Request(request.url, {
+        method: request.method,
+        headers: request.headers,
+        body: formBody,
+      })
+      const form = await formRequest.formData()
       text = String(form.get('text') || '').trim().slice(0, 2000)
       threadUserId = String(form.get('targetUserId') || '').trim()
       const rawFile = form.get('file')
@@ -2718,8 +3085,22 @@ async function handleApi(request, env) {
     if (isOwner && threadUserId === user.id) return error(400, 'validation')
     if (!text && !uploadFile) return error(400, 'validation')
 
-    const CHAT_FILE_MAX = 50 * 1024 * 1024
-    if (uploadFile && uploadFile.size > CHAT_FILE_MAX) return error(400, 'file_too_large')
+    if (uploadFile) {
+      const uploadError = validateUploadMetadata({
+        kind: 'file',
+        fileName: uploadFile.name,
+        mime: uploadFile.type,
+        size: uploadFile.size,
+      })
+      if (uploadError) return error(400, uploadError)
+      if (uploadFile.size > 50 * 1024 * 1024) return error(400, 'file_too_large')
+      const signatureError = validateUploadSignature({
+        kind: 'file',
+        mime: uploadFile.type,
+        bytes: new Uint8Array(await uploadFile.slice(0, 16).arrayBuffer()),
+      })
+      if (signatureError) return error(400, signatureError)
+    }
 
     if (await isRateLimited(env, `chat-send:${user.id}`, 40, 900)) {
       return tooManyRequests()
@@ -2867,8 +3248,15 @@ function withSecurityHeaders(response) {
   const sameOriginFrame = secured.headers.get('x-same-origin-frame') === '1'
   secured.headers.delete('x-same-origin-frame')
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
-    if (sameOriginFrame && name === 'Content-Security-Policy') {
-      secured.headers.set(name, "frame-ancestors 'self'")
+    if (name === 'Content-Security-Policy') {
+      const existing = secured.headers.get(name)
+      const framePolicy = `frame-ancestors '${sameOriginFrame ? 'self' : 'none'}'`
+      secured.headers.set(
+        name,
+        existing
+          ? `${existing}; ${framePolicy}`
+          : framePolicy,
+      )
     } else if (sameOriginFrame && name === 'X-Frame-Options') {
       secured.headers.set(name, 'SAMEORIGIN')
     } else {

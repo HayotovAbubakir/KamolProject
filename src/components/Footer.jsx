@@ -58,7 +58,7 @@ export default function Footer() {
           ) : (
             <Link to="/contact">{t('nav.contact')}</Link>
           )}
-          <Link to="/cart">{t('nav.cart')}</Link>
+          {!isOwner ? <Link to="/cart">{t('nav.cart')}</Link> : null}
         </div>
 
         <div className="footer-col footer-contact">

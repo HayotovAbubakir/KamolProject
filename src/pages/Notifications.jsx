@@ -1,6 +1,22 @@
 import { useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import { useApp } from '../context/useApp'
+
+function notificationHref(item) {
+  const title = String(item.title || '').toLocaleLowerCase()
+  if (
+    title.includes('лойиҳа берилди') ||
+    title.includes('loyiha berildi') ||
+    title.includes('тўлов муваффақиятли') ||
+    title.includes('to‘lov muvaffaqiyatli') ||
+    title.includes('purchases ready') ||
+    title.includes('purchase complete')
+  ) {
+    return '/purchases'
+  }
+  return ''
+}
 
 export default function Notifications() {
   const {
@@ -47,11 +63,23 @@ export default function Notifications() {
         <div className="notif-list">
           {notifications.map((item) => (
             <Reveal key={item.id}>
-              <article className={`notif-item ${item.read ? '' : 'is-unread'}`}>
-                <strong>{item.title}</strong>
-                <p>{item.body}</p>
-                <small>{new Date(item.createdAt).toLocaleString()}</small>
-              </article>
+              {notificationHref(item) ? (
+                <Link
+                  to={notificationHref(item)}
+                  className={`notif-item notif-item-link ${item.read ? '' : 'is-unread'}`}
+                >
+                  <strong>{item.title}</strong>
+                  <p>{item.body}</p>
+                  <small>{new Date(item.createdAt).toLocaleString()}</small>
+                  <span className="notif-item-action">{t('purchases.openPurchases')}</span>
+                </Link>
+              ) : (
+                <article className={`notif-item ${item.read ? '' : 'is-unread'}`}>
+                  <strong>{item.title}</strong>
+                  <p>{item.body}</p>
+                  <small>{new Date(item.createdAt).toLocaleString()}</small>
+                </article>
+              )}
             </Reveal>
           ))}
         </div>

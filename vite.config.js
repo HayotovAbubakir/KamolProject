@@ -11,6 +11,38 @@ export default defineConfig({
         changeOrigin: true,
         secure: true,
       },
+      '/__dev/catalog': {
+        target: 'https://kamolproject.com',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace(/^\/__dev\/catalog/, '/api'),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyRequest) => {
+            proxyRequest.removeHeader('cookie')
+          })
+        },
+      },
+      '/__dev/assets': {
+        target: 'https://kamolproject.com',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace(/^\/__dev\/assets/, '/api/files'),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyRequest) => {
+            proxyRequest.removeHeader('cookie')
+          })
+          proxy.on('proxyRes', (proxyResponse) => {
+            if (
+              proxyResponse.statusCode >= 200
+              && proxyResponse.statusCode < 300
+              && String(proxyResponse.headers['content-type'] || '').startsWith('image/')
+            ) {
+              proxyResponse.headers['cache-control'] =
+                'public, max-age=86400, stale-while-revalidate=604800'
+            }
+          })
+        },
+      },
     },
   },
 })

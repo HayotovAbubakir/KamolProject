@@ -65,7 +65,7 @@ export default function MobileDock() {
     { to: '/about', label: 'nav.about' },
     { to: '/faq', label: 'nav.faq' },
     isOwner ? { to: '/owner', label: 'nav.owner' } : { to: '/contact', label: 'nav.contact' },
-    { to: '/cart', label: 'nav.cart' },
+    ...(!isOwner ? [{ to: '/cart', label: 'nav.cart' }] : []),
   ]
 
   const accountLinks = isAuthenticated

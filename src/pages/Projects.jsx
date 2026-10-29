@@ -7,6 +7,7 @@ import ProjectVisual from '../components/ProjectVisual'
 import SelectMenu from '../components/SelectMenu'
 import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
+import { requiresUzbekPhone } from '../lib/countries'
 import { filterProjectsBySearch } from '../lib/projectSearch'
 import { HOUSE_STYLES, styleLabel } from '../lib/styles'
 import PhoneField from '../components/PhoneField'
@@ -33,7 +34,7 @@ const uiCopy = {
     perMeter: '/ m²',
     choose: 'Tarifni tanlash',
     orderTitle: 'Shaxsiy loyiha buyurtmasi',
-    orderCopy: 'Yo‘nalish, tarif va maydonni belgilang. Buyurtma savatga qo‘shiladi.',
+    orderCopy: 'Yo‘nalish, tarif va maydonni belgilang. Buyurtma egasiga yuboriladi.',
     service: 'Xizmat turi',
     plan: 'Tarif',
     area: 'Maydon',
@@ -81,7 +82,7 @@ const uiCopy = {
     perMeter: '/ м²',
     choose: 'Выбрать тариф',
     orderTitle: 'Индивидуальный заказ',
-    orderCopy: 'Выберите направление, тариф и площадь. Заказ попадёт в корзину.',
+    orderCopy: 'Выберите направление, тариф и площадь. Заказ будет отправлен владельцу.',
     service: 'Тип услуги',
     plan: 'Тариф',
     area: 'Площадь',
@@ -129,7 +130,7 @@ const uiCopy = {
     perMeter: '/ m²',
     choose: 'Choose package',
     orderTitle: 'Custom project request',
-    orderCopy: 'Choose a service, package, and area. The order will be added to your cart.',
+    orderCopy: 'Choose a service, package, and area. The request will be sent to the owner.',
     service: 'Service type',
     plan: 'Package',
     area: 'Area',
@@ -290,6 +291,10 @@ export default function Projects() {
   }
 
   const openOrder = (nextService = 'interior', nextPlan = 'basic') => {
+    if (isOwner) {
+      navigate('/owner?tab=projects')
+      return
+    }
     if (nextService === 'technical') {
       navigate(contactTo)
       return
@@ -329,6 +334,10 @@ export default function Projects() {
     }
 
     if (!valid.includes(requestedOrder)) return
+    if (isOwner) {
+      navigate('/owner?tab=projects', { replace: true })
+      return
+    }
 
     setCategory(requestedOrder)
     setService(requestedOrder)
@@ -354,13 +363,19 @@ export default function Projects() {
       <Reveal variant="blur">
         <div className="projects-title-row">
           <h1>{pageCopy.title}</h1>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => (technicalOnly ? navigate(contactTo) : openOrder('interior'))}
-          >
-            <span>＋</span>{technicalOnly ? copy.technicalOrder : copy.newOrder}
-          </button>
+          {isOwner ? (
+            <Link to="/owner?tab=projects" className="btn btn-primary">
+              {t('owner.tabProjects')}
+            </Link>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => (technicalOnly ? navigate(contactTo) : openOrder('interior'))}
+            >
+              <span>＋</span>{technicalOnly ? copy.technicalOrder : copy.newOrder}
+            </button>
+          )}
         </div>
       </Reveal>
 
@@ -500,6 +515,7 @@ export default function Projects() {
                 copy={copy}
                 saved={savedIds.includes(project.id)}
                 purchased={hasPurchased(project.id)}
+                isOwner={isOwner}
                 onAddCart={() =>
                   addToCart({
                     id: project.id,
@@ -701,10 +717,15 @@ export default function Projects() {
                   </label>
                 </div>
                 <label className="field">
-                  <span>{copy.phone}</span>
+                  <span>
+                    {requiresUzbekPhone(user?.country, user?.phone)
+                      ? copy.phone
+                      : t('auth.phoneOptional')}
+                  </span>
                   <PhoneField
                     value={orderPhone}
-                    required
+                    required={requiresUzbekPhone(user?.country, user?.phone)}
+                    defaultCountryId={user?.country || 'UZ'}
                     onChange={setOrderPhone}
                   />
                 </label>
@@ -723,7 +744,7 @@ export default function Projects() {
                 </div>
 
                 {orderError ? <p className="form-error">{orderError}</p> : null}
-                {orderSuccess ? <p className="form-success">{t('toast.addedToCart')}</p> : null}
+                {orderSuccess ? <p className="form-success">{t('projects.orderOk')}</p> : null}
 
                 <button type="submit" className="btn btn-primary btn-block">
                   {copy.send}

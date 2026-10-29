@@ -1,11 +1,14 @@
 import {
+  DEFAULT_OWNER_PASSWORD,
+} from './authorization.js'
+import {
   OWNER_LOGIN,
-  SERVICE_RATES,
   coverUrl,
   hashPassword,
   nowIso,
   safeUser,
   uid,
+  verifyPassword,
 } from './utils.js'
 
 let schemaReady = false
@@ -52,7 +55,37 @@ export async function ensureSchema(env) {
   ).run()
   await ensureOwner(env)
   await ensurePublicIds(env)
+  await ensureProjectCodes(env)
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS manual_payment_requests (
+      order_id TEXT PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      telegram_chat_id TEXT,
+      status TEXT NOT NULL,
+      receipt_file_id TEXT,
+      receipt_kind TEXT,
+      owner_notified_at TEXT,
+      created_at TEXT NOT NULL,
+      submitted_at TEXT,
+      reviewed_at TEXT
+    )`,
+  ).run()
+  await env.DB.prepare(
+    'CREATE INDEX IF NOT EXISTS idx_manual_payment_chat ON manual_payment_requests(telegram_chat_id, status)',
+  ).run()
   await ensureEmailAuth(env)
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS auth_sms_codes (
+      phone TEXT NOT NULL,
+      purpose TEXT NOT NULL,
+      user_id TEXT,
+      code_hash TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (phone, purpose)
+    )`,
+  ).run()
   await ensureChatMessageMeta(env)
   await ensureUploadVisibility(env)
   await ensureProjectFileMeta(env)
@@ -296,6 +329,7 @@ async function ensureEmailAuth(env) {
       first_name TEXT NOT NULL,
       last_name TEXT NOT NULL,
       phone TEXT NOT NULL,
+      country TEXT NOT NULL DEFAULT 'UZ',
       password_hash TEXT NOT NULL,
       code_hash TEXT NOT NULL,
       attempts INTEGER NOT NULL DEFAULT 0,
@@ -303,6 +337,13 @@ async function ensureEmailAuth(env) {
       created_at TEXT NOT NULL
     )`,
   ).run()
+  try {
+    await env.DB.prepare(
+      "ALTER TABLE registration_pending ADD COLUMN country TEXT NOT NULL DEFAULT 'UZ'",
+    ).run()
+  } catch {
+    /* column already exists */
+  }
 }
 
 const PUBLIC_ID_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
@@ -338,6 +379,44 @@ async function ensurePublicIds(env) {
     if (isPublicCode(row.public_id)) continue
     await assignPublicId(env, row.id)
   }
+}
+
+async function ensureProjectCodes(env) {
+  try {
+    await env.DB.prepare('ALTER TABLE projects ADD COLUMN project_code TEXT').run()
+  } catch (err) {
+    if (!String(err?.message || err).toLowerCase().includes('duplicate column name')) throw err
+  }
+  await env.DB.prepare(
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_project_code ON projects(project_code)',
+  ).run()
+  const { results } = await env.DB.prepare('SELECT id, project_code FROM projects').all()
+  for (const row of results || []) {
+    if (isPublicCode(row.project_code)) continue
+    await assignProjectCode(env, row.id)
+  }
+}
+
+async function assignProjectCode(env, projectId) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const next = randomPublicId()
+    try {
+      const result = await env.DB.prepare(
+        `UPDATE projects SET project_code = ?
+         WHERE id = ? AND (project_code IS NULL OR length(project_code) != 6)`,
+      )
+        .bind(next, projectId)
+        .run()
+      if (Number(result?.meta?.changes || 0) > 0) return next
+      const row = await env.DB.prepare('SELECT project_code FROM projects WHERE id = ?')
+        .bind(projectId)
+        .first()
+      if (isPublicCode(row?.project_code)) return String(row.project_code)
+    } catch (err) {
+      if (!String(err?.message || err).toLowerCase().includes('unique')) throw err
+    }
+  }
+  throw new Error('project_code_generation_failed')
 }
 
 export async function assignPublicId(env, userId) {
@@ -467,21 +546,19 @@ export async function fulfillPaidOrder(env, orderId) {
   if (!order) return { ok: false, reason: 'not_found' }
   if (order.status === 'paid') return { ok: true, already: true }
 
-  await env.DB.prepare(`UPDATE orders SET status = 'paid' WHERE id = ?`)
-    .bind(orderId)
-    .run()
-
   const { results: items } = await env.DB.prepare(
-    'SELECT item_id FROM order_items WHERE order_id = ?',
+    'SELECT item_id, name, price, quantity FROM order_items WHERE order_id = ?',
   )
     .bind(orderId)
     .all()
 
+  const purchasedNames = []
   for (const item of items || []) {
     const project = await env.DB.prepare('SELECT id FROM projects WHERE id = ?')
       .bind(item.item_id)
       .first()
     if (!project) continue
+    purchasedNames.push(item.name || item.item_id)
     await env.DB.prepare(
       `INSERT OR IGNORE INTO purchases (id, user_id, project_id, order_id, created_at)
        VALUES (?, ?, ?, ?, ?)`,
@@ -491,15 +568,23 @@ export async function fulfillPaidOrder(env, orderId) {
   }
 
   await setCart(env, order.user_id, [])
+  const paid = await env.DB.prepare(
+    `UPDATE orders SET status = 'paid' WHERE id = ? AND status != 'paid'`,
+  )
+    .bind(orderId)
+    .run()
+  if (Number(paid.meta?.changes || 0) === 0) return { ok: true, already: true }
   await pushNotification(env, order.user_id, {
     title: 'To‘lov muvaffaqiyatli',
-    body: `Buyurtma #${String(orderId).slice(-6)} to‘landi. Fayllarni yuklab olishingiz mumkin.`,
+    body: `Sotib oldingiz: ${purchasedNames.join(', ')}. Xaridlaringiz bo‘limidan loyihani ochib, fayllarni yuklab oling.`,
   })
   return { ok: true }
 }
 
 async function ensureOwner(env) {
-  const existing = await env.DB.prepare('SELECT id, role FROM users WHERE login = ?')
+  const existing = await env.DB.prepare(
+    'SELECT id, role, password_hash FROM users WHERE login = ?',
+  )
     .bind(OWNER_LOGIN)
     .first()
   if (existing) {
@@ -508,7 +593,26 @@ async function ensureOwner(env) {
         .bind(OWNER_LOGIN)
         .run()
     }
+    if (env.OWNER_PASSWORD && await verifyPassword(DEFAULT_OWNER_PASSWORD, existing.password_hash)) {
+      if (env.OWNER_PASSWORD === DEFAULT_OWNER_PASSWORD) {
+        throw new Error('OWNER_PASSWORD must not use the public default password')
+      }
+      if (String(env.OWNER_PASSWORD).length < 20) {
+        throw new Error('OWNER_PASSWORD must be at least 20 characters')
+      }
+      const passwordHash = await hashPassword(env.OWNER_PASSWORD)
+      await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+        .bind(passwordHash, existing.id)
+        .run()
+      await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(existing.id).run()
+    }
     return
+  }
+  if (env.OWNER_PASSWORD === DEFAULT_OWNER_PASSWORD) {
+    throw new Error('OWNER_PASSWORD must not use the public default password')
+  }
+  if (env.OWNER_PASSWORD && String(env.OWNER_PASSWORD).length < 20) {
+    throw new Error('OWNER_PASSWORD must be at least 20 characters')
   }
   if (!env.OWNER_PASSWORD) {
     console.warn('OWNER_PASSWORD is not set; owner account created with a random password')
@@ -561,6 +665,7 @@ export async function insertProjectRow(env, project) {
       project.createdAt || nowIso(),
     )
     .run()
+  await assignProjectCode(env, project.id)
   await seedProjectLikes(env, project.id)
 
   const tagline = project.tagline || {}
@@ -718,6 +823,7 @@ function assembleProject(row, translationRows, fileRows) {
 
   return {
     id: row.id,
+    projectCode: row.project_code || row.id,
     name: row.name,
     tagline,
     description,
@@ -922,8 +1028,15 @@ export async function getWorkspace(env, user, catalog = []) {
       .bind(user.id)
       .all(),
     env.DB.prepare(
-      `SELECT id, project_id, order_id, created_at
-       FROM purchases WHERE user_id = ? ORDER BY created_at DESC`,
+      `SELECT p.id, p.project_id, p.order_id, p.created_at,
+              CASE WHEN o.type = 'manual' THEN NULL ELSE oi.price END AS paid_price,
+              oi.quantity AS paid_quantity
+       FROM purchases p
+       LEFT JOIN order_items oi
+         ON oi.order_id = p.order_id AND oi.item_id = p.project_id
+       LEFT JOIN orders o ON o.id = p.order_id
+       WHERE p.user_id = ?
+       ORDER BY p.created_at DESC`,
     )
       .bind(user.id)
       .all(),
@@ -947,6 +1060,8 @@ export async function getWorkspace(env, user, catalog = []) {
       projectId: row.project_id,
       orderId: row.order_id,
       createdAt: row.created_at,
+      price: row.paid_price == null ? null : Number(row.paid_price),
+      quantity: Number(row.paid_quantity || 1),
       project: byId[row.project_id] || null,
     })),
     purchaseIds: purchaseRows.map((row) => row.project_id),
@@ -978,19 +1093,18 @@ export async function getCart(env, userId) {
   const items = []
   const orphans = []
   for (const row of results || []) {
-    const isService = String(row.item_id).startsWith('service-')
-    if (!isService && !row.project_id) {
+    if (!row.project_id) {
       orphans.push(row.item_id)
       continue
     }
     items.push({
       id: row.item_id,
-      name: isService ? row.name : row.project_name,
-      price: isService ? row.price : Number(row.project_price),
-      quantity: isService ? row.quantity : 1,
-      tone: (isService ? row.tone : row.project_tone) || 'teal',
-      meta: row.meta || '',
-      coverImage: isService ? '' : coverUrl(row.cover_image_key),
+      name: row.project_name,
+      price: Number(row.project_price),
+      quantity: 1,
+      tone: row.project_tone || 'teal',
+      meta: '',
+      coverImage: coverUrl(row.cover_image_key),
     })
   }
   for (const itemId of orphans) {
@@ -1007,29 +1121,6 @@ export async function sanitizeCartItems(env, items) {
   for (const raw of Array.isArray(items) ? items.slice(0, 40) : []) {
     const id = String(raw?.id || '')
     if (!id || seen.has(id)) continue
-
-    const serviceMatch = id.match(
-      /^service-(interior|exterior|technical)-(basic|optimal|premium|technical)-(\d+)/,
-    )
-    if (serviceMatch) {
-      const [, service, plan, areaRaw] = serviceMatch
-      const area = Math.max(1, Math.min(20000, Number(areaRaw) || 0))
-      const rate = SERVICE_RATES[service]?.[plan]
-      if (!rate || !area) continue
-      const stableId = `service-${service}-${plan}-${area}`
-      if (seen.has(stableId)) continue
-      seen.add(stableId)
-      next.push({
-        id: stableId,
-        name: `${service} · ${plan} (${area} m²)`,
-        price: rate * area,
-        quantity: 1,
-        tone:
-          service === 'interior' ? 'blue' : service === 'exterior' ? 'ember' : 'indigo',
-        meta: String(raw.meta || '').slice(0, 500),
-      })
-      continue
-    }
 
     const row = await env.DB.prepare(
       'SELECT id, name, price, tone, cover_image_key FROM projects WHERE id = ?',

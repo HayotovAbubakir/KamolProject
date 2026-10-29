@@ -27,11 +27,23 @@ CREATE TABLE IF NOT EXISTS registration_pending (
   first_name TEXT NOT NULL,
   last_name TEXT NOT NULL,
   phone TEXT NOT NULL,
+  country TEXT NOT NULL DEFAULT 'UZ',
   password_hash TEXT NOT NULL,
   code_hash TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
   expires_at TEXT NOT NULL,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_sms_codes (
+  phone TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  user_id TEXT,
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (phone, purpose)
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -43,6 +55,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
+  project_code TEXT UNIQUE,
   name TEXT NOT NULL,
   category TEXT NOT NULL,
   accent TEXT,
@@ -167,6 +180,22 @@ CREATE TABLE IF NOT EXISTS orders (
   payload TEXT,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS manual_payment_requests (
+  order_id TEXT PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  telegram_chat_id TEXT,
+  status TEXT NOT NULL,
+  receipt_file_id TEXT,
+  receipt_kind TEXT,
+  owner_notified_at TEXT,
+  created_at TEXT NOT NULL,
+  submitted_at TEXT,
+  reviewed_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_manual_payment_chat
+  ON manual_payment_requests(telegram_chat_id, status);
 
 CREATE TABLE IF NOT EXISTS order_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

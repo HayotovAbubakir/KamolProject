@@ -1,6 +1,44 @@
 export const UPLOAD_CHUNK_SIZE = 16 * 1024 * 1024
 const PART_CONCURRENCY = 3
 
+async function optimizeGalleryImage(file) {
+  if (
+    typeof createImageBitmap !== 'function'
+    || !file.type.startsWith('image/')
+    || file.type === 'image/svg+xml'
+    || file.type === 'image/gif'
+  ) return file
+
+  const bitmap = await createImageBitmap(file)
+  try {
+    const longestSide = Math.max(bitmap.width, bitmap.height)
+    if (longestSide <= 2400 && file.size <= 1_500_000) return file
+
+    const scale = Math.min(1, 2400 / longestSide)
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('gallery_image_optimization_failed')
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const optimized = await new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob)
+        else reject(new Error('gallery_image_optimization_failed'))
+      }, 'image/webp', 0.88)
+    })
+    if (optimized.type !== 'image/webp' || optimized.size >= file.size) return file
+
+    const name = file.name.replace(/\.[^.]+$/, '') || 'gallery-image'
+    return new File([optimized], `${name}.webp`, {
+      type: optimized.type,
+      lastModified: file.lastModified,
+    })
+  } finally {
+    bitmap.close()
+  }
+}
+
 function uploadPart(uploadId, partNumber, chunk, onProgress) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
@@ -50,6 +88,7 @@ export async function uploadProjectFile({
   onProgress,
 }) {
   if (!file) return null
+  const uploadFile = kind === 'gallery' ? await optimizeGalleryImage(file) : file
 
   const initRes = await fetch('/api/uploads', {
     method: 'POST',
@@ -58,9 +97,9 @@ export async function uploadProjectFile({
     body: JSON.stringify({
       projectId,
       kind,
-      fileName: file.name || kind,
-      mime: file.type || 'application/octet-stream',
-      size: file.size || 0,
+      fileName: uploadFile.name || kind,
+      mime: uploadFile.type || 'application/octet-stream',
+      size: uploadFile.size || 0,
       showBeforePurchase,
       clientUploadId: savedUploadId || undefined,
       ...(social ? { social } : {}),
@@ -76,13 +115,13 @@ export async function uploadProjectFile({
   const uploadId = init.uploadId
   let parts = [...savedParts]
   const completedPartNumbers = new Set(parts.map((part) => Number(part.partNumber)))
-  const totalParts = Math.max(1, Math.ceil((file.size || 1) / UPLOAD_CHUNK_SIZE))
+  const totalParts = Math.max(1, Math.ceil((uploadFile.size || 1) / UPLOAD_CHUNK_SIZE))
   let completedBytes = [...completedPartNumbers].reduce((total, partNumber) => {
     const start = (partNumber - 1) * UPLOAD_CHUNK_SIZE
-    return total + Math.min(UPLOAD_CHUNK_SIZE, Math.max(0, file.size - start))
+    return total + Math.min(UPLOAD_CHUNK_SIZE, Math.max(0, uploadFile.size - start))
   }, 0)
   await onState?.({ uploadId, completedParts: parts })
-  onProgress?.(Math.min(1, completedBytes / file.size), file.name)
+  onProgress?.(Math.min(1, completedBytes / uploadFile.size), uploadFile.name)
 
   const pendingParts = Array.from({ length: totalParts }, (_, index) => index + 1)
     .filter((partNumber) => !completedPartNumbers.has(partNumber))
@@ -91,13 +130,13 @@ export async function uploadProjectFile({
   const reportProgress = () => {
     const uploadedBytes = completedBytes
       + [...inFlightBytes.values()].reduce((sum, value) => sum + value, 0)
-    onProgress?.(Math.min(1, uploadedBytes / file.size), file.name)
+    onProgress?.(Math.min(1, uploadedBytes / uploadFile.size), uploadFile.name)
   }
   const uploadNextPart = async () => {
     while (nextPartIndex < pendingParts.length) {
       const partNumber = pendingParts[nextPartIndex]
       nextPartIndex += 1
-      const chunk = file.slice(
+      const chunk = uploadFile.slice(
         (partNumber - 1) * UPLOAD_CHUNK_SIZE,
         partNumber * UPLOAD_CHUNK_SIZE,
       )

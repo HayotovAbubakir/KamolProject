@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import ProjectVisual from '../components/ProjectVisual'
@@ -7,6 +7,36 @@ import { api } from '../lib/api'
 import { isPreviewable, projectAttachments, fileChipLabel } from '../lib/projectFiles'
 import { styleLabel } from '../lib/styles'
 import SocialRail from '../components/SocialRail'
+
+const galleryImageCache = new Map()
+
+function preloadGalleryImage(src) {
+  const cached = galleryImageCache.get(src)
+  if (cached) return cached.promise
+
+  const image = new Image()
+  const entry = { image, status: 'loading', promise: null }
+  entry.promise = new Promise((resolve) => {
+    image.onload = async () => {
+      try {
+        await image.decode()
+      } catch {
+        // A loaded image is still usable if optional decoding fails.
+      }
+      entry.status = 'loaded'
+      resolve(true)
+    }
+    image.onerror = () => {
+      galleryImageCache.delete(src)
+      resolve(false)
+    }
+  })
+  image.decoding = 'async'
+  image.fetchPriority = 'high'
+  image.src = src
+  galleryImageCache.set(src, entry)
+  return entry.promise
+}
 
 export default function ProjectDetail() {
   const { id } = useParams()
@@ -25,22 +55,48 @@ export default function ProjectDetail() {
     toggleProjectLike,
   } = useApp()
   const fromList = projects.find((item) => item.id === id)
-  const [project, setProject] = useState(fromList || null)
+  const [fetchedProject, setFetchedProject] = useState(null)
+  const project = fromList || (fetchedProject?.id === id ? fetchedProject : null)
   const [active, setActive] = useState(0)
+  const [imageState, setImageState] = useState({ src: '', status: 'loading', attempt: 0 })
+  const [isLiking, setIsLiking] = useState(false)
+  const [isDragging, setIsDragging] = useState(false)
+  const [dragDirection, setDragDirection] = useState(0)
+  const [slideDirection, setSlideDirection] = useState(1)
+  const dragRef = useRef(null)
+  const suppressClickRef = useRef(false)
   const purchased = Boolean(project && hasPurchased(project.id))
 
-  useEffect(() => {
-    if (fromList) {
-      setProject(fromList)
-      return undefined
+  const handleProjectLike = async () => {
+    if (!project || isLiking) return
+    setIsLiking(true)
+    try {
+      const result = await toggleProjectLike(project.id)
+      if (result?.ok) {
+        setFetchedProject((currentProject) => (
+          currentProject?.id === project.id
+            ? {
+                ...currentProject,
+                likedByUser: result.liked,
+                likesCount: result.likesCount,
+              }
+            : currentProject
+        ))
+      }
+    } finally {
+      setIsLiking(false)
     }
+  }
+
+  useEffect(() => {
+    if (fromList) return undefined
     let cancelled = false
     api.project(id)
       .then((data) => {
-        if (!cancelled) setProject(data.project || null)
+        if (!cancelled) setFetchedProject(data.project || null)
       })
       .catch(() => {
-        if (!cancelled) setProject(null)
+        if (!cancelled) setFetchedProject(null)
       })
     return () => {
       cancelled = true
@@ -59,6 +115,118 @@ export default function ProjectDetail() {
 
   const description = project?.description?.[locale] || project?.description?.uz || ''
   const current = gallery[active] || project?.coverImage || ''
+  const imageStatus = imageState.src === current ? imageState.status : 'loading'
+  const imageAttempt = imageState.src === current ? imageState.attempt : 0
+  const imageSrc = imageAttempt
+    ? `${current}${current.includes('?') ? '&' : '?'}galleryRetry=${imageAttempt}`
+    : current
+  const retryCurrentImage = () => {
+    setImageState((previous) => ({
+      src: current,
+      status: 'loading',
+      attempt: previous.src === current ? previous.attempt + 1 : 1,
+    }))
+  }
+
+  const goTo = (index, direction) => {
+    if (gallery.length < 2) return
+    const nextIndex = (index + gallery.length) % gallery.length
+    const nextImage = gallery[nextIndex]
+    const cached = galleryImageCache.get(nextImage)
+    if (cached?.status === 'loaded') {
+      setImageState({ src: nextImage, status: 'loaded', attempt: 0 })
+    }
+    setSlideDirection(direction)
+    setActive(nextIndex)
+  }
+
+  const handleGalleryPointerDown = (event) => {
+    if (event.button !== undefined && event.button !== 0) return
+    if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea')) {
+      return
+    }
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      offset: 0,
+      axis: null,
+      dragging: false,
+      direction: 0,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  const handleGalleryPointerMove = (event) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const deltaX = event.clientX - drag.startX
+    const deltaY = event.clientY - drag.startY
+    if (!drag.axis && Math.max(Math.abs(deltaX), Math.abs(deltaY)) > 8) {
+      drag.axis = Math.abs(deltaX) > Math.abs(deltaY) ? 'horizontal' : 'vertical'
+    }
+    if (drag.axis !== 'horizontal') return
+    event.preventDefault()
+    drag.offset = deltaX
+    event.currentTarget.style.setProperty('--gallery-drag-offset', `${deltaX}px`)
+    const direction = deltaX < 0 ? 1 : -1
+    if (direction !== drag.direction) {
+      drag.direction = direction
+      setDragDirection(direction)
+    }
+    if (!drag.dragging) {
+      drag.dragging = true
+      setIsDragging(true)
+    }
+  }
+
+  const finishGalleryPointer = (event, cancelled = false) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    dragRef.current = null
+    if (!cancelled && drag.axis === 'horizontal') {
+      const threshold = Math.min(90, event.currentTarget.clientWidth * 0.12)
+      if (Math.abs(drag.offset) >= threshold) {
+        const direction = drag.offset < 0 ? 1 : -1
+        goTo(active + direction, direction)
+      }
+      suppressClickRef.current = true
+      window.setTimeout(() => {
+        suppressClickRef.current = false
+      }, 0)
+    }
+    event.currentTarget.style.removeProperty('--gallery-drag-offset')
+    setIsDragging(false)
+    setDragDirection(0)
+  }
+
+  useEffect(() => {
+    if (
+      imageState.src !== current
+      || imageState.status !== 'error'
+      || imageState.attempt >= 2
+    ) return undefined
+    const retryTimer = window.setTimeout(() => {
+      setImageState((previous) => (
+        previous.src === current && previous.status === 'error'
+          ? { ...previous, status: 'loading', attempt: previous.attempt + 1 }
+          : previous
+      ))
+    }, 700)
+    return () => window.clearTimeout(retryTimer)
+  }, [current, imageState])
+
+  useEffect(() => {
+    if (imageStatus !== 'loaded' || gallery.length < 2) return undefined
+    const adjacent = [
+      gallery[(active + 1) % gallery.length],
+      gallery[(active - 1 + gallery.length) % gallery.length],
+    ].filter((url, index, urls) => url && url !== current && urls.indexOf(url) === index)
+    adjacent.forEach((url) => {
+      void preloadGalleryImage(url)
+    })
+    return undefined
+  }, [active, current, gallery, imageStatus])
 
   if (!ready && !project) {
     return (
@@ -91,29 +259,98 @@ export default function ProjectDetail() {
 
       <div className="project-detail-layout">
         <Reveal>
-          <div className="project-detail-media">
+          <div
+            className={`project-detail-media${isDragging ? ' is-dragging' : ''}`}
+            onPointerDownCapture={handleGalleryPointerDown}
+            onPointerMove={handleGalleryPointerMove}
+            onPointerUp={finishGalleryPointer}
+            onPointerCancel={(event) => finishGalleryPointer(event, true)}
+            onClickCapture={(event) => {
+              if (suppressClickRef.current) {
+                event.preventDefault()
+                event.stopPropagation()
+                suppressClickRef.current = false
+              }
+            }}
+            aria-roledescription="carousel"
+          >
             {current ? (
-              <img src={current} alt={project.name} />
+              <>
+                {isDragging && dragDirection ? (
+                  <img
+                    className="project-detail-drag-preview"
+                    style={{ left: dragDirection > 0 ? '100%' : '-100%' }}
+                    src={gallery[(active + dragDirection + gallery.length) % gallery.length]}
+                    alt=""
+                    aria-hidden="true"
+                    decoding="async"
+                    draggable="false"
+                  />
+                ) : null}
+                <img
+                  key={imageSrc}
+                  className={[
+                    imageStatus === 'loaded' ? 'is-loaded' : 'is-loading',
+                    imageStatus === 'loaded'
+                      ? slideDirection > 0 ? 'is-entering-next' : 'is-entering-previous'
+                      : '',
+                  ].filter(Boolean).join(' ')}
+                  src={imageSrc}
+                  alt={project.name}
+                  decoding="async"
+                  fetchPriority="high"
+                  draggable="false"
+                  onLoad={() => {
+                    const cached = galleryImageCache.get(current)
+                    if (cached) cached.status = 'loaded'
+                    setImageState({ src: current, status: 'loaded', attempt: imageAttempt })
+                  }}
+                  onError={() => {
+                    galleryImageCache.delete(current)
+                    setImageState({ src: current, status: 'error', attempt: imageAttempt })
+                  }}
+                />
+                {imageStatus !== 'loaded' ? (
+                  <div
+                    className={`project-detail-image-status${imageStatus === 'error' ? ' is-error' : ''}`}
+                    role={imageStatus === 'error' ? 'alert' : 'status'}
+                    aria-live="polite"
+                  >
+                    {imageStatus === 'error' ? (
+                      <button type="button" className="btn btn-secondary" onClick={retryCurrentImage}>
+                        {t('projects.imageLoadFailed')}
+                      </button>
+                    ) : (
+                      <>
+                        <span className="project-detail-image-spinner" aria-hidden="true" />
+                        <span>{t('projects.imageLoading')}</span>
+                      </>
+                    )}
+                  </div>
+                ) : null}
+              </>
             ) : (
               <ProjectVisual tone={project.tone} />
             )}
             {gallery.length > 1 ? (
               <div className="project-detail-gallery-nav">
-                <button type="button" onClick={() => setActive((active - 1 + gallery.length) % gallery.length)} aria-label="Previous image">‹</button>
-                <span>{active + 1} / {gallery.length}</span>
-                <button type="button" onClick={() => setActive((active + 1) % gallery.length)} aria-label="Next image">›</button>
+                <button type="button" onClick={() => goTo(active - 1, -1)} aria-label="Previous image">‹</button>
+                <span aria-live="polite">{active + 1} / {gallery.length}</span>
+                <button type="button" onClick={() => goTo(active + 1, 1)} aria-label="Next image">›</button>
               </div>
             ) : null}
             {gallery.length > 1 ? (
               <div className="project-detail-thumbs">
-                {gallery.map((src, index) => (
+                {gallery.map((_, index) => (
                   <button
+                    key={`image-${index}`}
                     type="button"
-                    key={src}
                     className={index === active ? 'is-active' : ''}
-                    onClick={() => setActive(index)}
+                    onClick={() => goTo(index, index >= active ? 1 : -1)}
+                    aria-label={`Show image ${index + 1}`}
+                    aria-current={index === active ? 'true' : undefined}
                   >
-                    <img src={src} alt="" />
+                    <span />
                   </button>
                 ))}
               </div>
@@ -130,12 +367,18 @@ export default function ProjectDetail() {
             <button
               type="button"
               className={`project-like-button project-like-button-large${project.likedByUser ? ' is-liked' : ''}`}
-              onClick={() => toggleProjectLike(project.id)}
+              onClick={handleProjectLike}
               aria-pressed={Boolean(project.likedByUser)}
+              aria-label={project.likedByUser ? t('social.unlike') : t('social.like')}
+              aria-busy={isLiking}
+              disabled={isLiking}
             >
               <span aria-hidden="true">{project.likedByUser ? '♥' : '♡'}</span>
               <span>{Number(project.likesCount || 50).toLocaleString()}</span>
             </button>
+            {project.projectCode ? (
+              <p className="project-public-code">{t('cart.projectId')} #{project.projectCode}</p>
+            ) : null}
             <strong className="project-detail-price">
               ${Number(project.price || 0).toLocaleString()}
             </strong>
@@ -251,30 +494,38 @@ export default function ProjectDetail() {
             ) : null}
 
             <div className="inline-actions">
-              <button
-                type="button"
-                className="btn btn-dark"
-                onClick={() =>
-                  addToCart({
-                    id: project.id,
-                    name: project.name,
-                    price: project.price || 1800,
-                    quantity: 1,
-                    tone: project.tone,
-                    coverImage: project.coverImage || '',
-                  })
-                }
-              >
-                {purchased ? t('projects.addCart') : t('projects.buy')}
-              </button>
-              {!purchased ? (
-                <Link to="/cart" className="btn btn-secondary">
-                  {t('toast.viewCart')}
+              {isOwner ? (
+                <Link to="/owner?tab=projects" className="btn btn-dark">
+                  {t('owner.tabProjects')}
                 </Link>
               ) : (
-                <Link to="/purchases" className="btn btn-secondary">
-                  {t('account.purchases')}
-                </Link>
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-dark"
+                    onClick={() =>
+                      addToCart({
+                        id: project.id,
+                        name: project.name,
+                        price: project.price || 1800,
+                        quantity: 1,
+                        tone: project.tone,
+                        coverImage: project.coverImage || '',
+                      })
+                    }
+                  >
+                    {purchased ? t('projects.addCart') : t('projects.buy')}
+                  </button>
+                  {!purchased ? (
+                    <Link to="/cart" className="btn btn-secondary">
+                      {t('toast.viewCart')}
+                    </Link>
+                  ) : (
+                    <Link to="/purchases" className="btn btn-secondary">
+                      {t('account.purchases')}
+                    </Link>
+                  )}
+                </>
               )}
               <button type="button" className="btn btn-secondary" onClick={() => toggleSaved(project.id)}>
                 {savedIds.includes(project.id) ? t('projects.saved') : t('projects.save')}

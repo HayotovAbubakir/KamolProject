@@ -38,24 +38,36 @@ export default function Navbar() {
   const overHomeHero = location.pathname === '/' && !scrolled
 
   useEffect(() => {
+    let frame = 0
     const onScroll = () => {
-      const currentY = window.scrollY
-      const delta = currentY - lastScrollY.current
+      if (frame) return
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        const currentY = window.scrollY
+        const delta = currentY - lastScrollY.current
 
-      setScrolled(currentY > 12)
+        setScrolled((previous) => {
+          const next = currentY > 12
+          return previous === next ? previous : next
+        })
 
-      if (currentY <= 18) {
-        setNavVisible(true)
-      } else if (Math.abs(delta) > 6) {
-        setNavVisible(delta < 0)
-      }
+        if (currentY <= 18) {
+          setNavVisible((previous) => (previous ? previous : true))
+        } else if (Math.abs(delta) > 12) {
+          const next = delta < 0
+          setNavVisible((previous) => (previous === next ? previous : next))
+        }
 
-      lastScrollY.current = currentY
+        lastScrollY.current = currentY
+      })
     }
 
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      if (frame) window.cancelAnimationFrame(frame)
+    }
   }, [])
 
   const navLinks = isOwner
@@ -115,14 +127,16 @@ export default function Navbar() {
               {unreadCount > 0 ? <span className="nav-cart-count">{unreadCount}</span> : null}
             </NavLink>
           ) : null}
-          <NavLink
-            to="/cart"
-            className="nav-cart"
-            aria-label={`${t('nav.cart')}${cartCount ? `, ${cartCount}` : ''}`}
-          >
-            <CartIcon />
-            {cartCount > 0 ? <span className="nav-cart-count">{cartCount}</span> : null}
-          </NavLink>
+          {!isOwner ? (
+            <NavLink
+              to="/cart"
+              className="nav-cart"
+              aria-label={`${t('nav.cart')}${cartCount ? `, ${cartCount}` : ''}`}
+            >
+              <CartIcon />
+              {cartCount > 0 ? <span className="nav-cart-count">{cartCount}</span> : null}
+            </NavLink>
+          ) : null}
           <AccountMenu />
         </div>
       </div>

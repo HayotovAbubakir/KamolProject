@@ -11,6 +11,7 @@ export default function PlanCard({
   copy,
   saved,
   purchased,
+  isOwner = false,
   onAddCart,
   onToggleSave,
   onDownloadFile,
@@ -40,7 +41,13 @@ export default function PlanCard({
     >
       <Link to={href} className={`plan-card-media${hasImage ? ' has-image' : ''}`}>
         {hasImage ? (
-          <img src={project.coverImage} alt={project.name} loading="lazy" draggable="false" />
+          <img
+            src={project.coverImage}
+            alt={project.name}
+            loading="lazy"
+            decoding="async"
+            draggable="false"
+          />
         ) : (
           <ProjectVisual tone={project.tone} />
         )}
@@ -58,6 +65,9 @@ export default function PlanCard({
           </h3>
           <strong>${Number(project.price || 0).toLocaleString()}</strong>
         </div>
+        {project.projectCode ? (
+          <small className="project-public-code">{t('cart.projectId')} #{project.projectCode}</small>
+        ) : null}
         <button
           type="button"
           className={`project-like-button${project.likedByUser ? ' is-liked' : ''}`}
@@ -138,9 +148,15 @@ export default function PlanCard({
           <Link to={href} className="btn btn-secondary">
             {t('projects.details')}
           </Link>
-          <button type="button" className="btn btn-dark" onClick={onAddCart}>
-            {purchased ? t('projects.addCart') : t('projects.buy')}
-          </button>
+          {isOwner ? (
+            <Link to="/owner?tab=projects" className="btn btn-dark">
+              {t('owner.tabProjects')}
+            </Link>
+          ) : (
+            <button type="button" className="btn btn-dark" onClick={onAddCart}>
+              {purchased ? t('projects.addCart') : t('projects.buy')}
+            </button>
+          )}
           <button
             type="button"
             className={`btn-icon-save ${saved ? 'is-saved' : ''}`}

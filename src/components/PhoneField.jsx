@@ -10,9 +10,15 @@ import {
   splitPhone,
 } from '../lib/phone'
 
-export default function PhoneField({ id, value, onChange, required = false }) {
+export default function PhoneField({
+  id,
+  value,
+  onChange,
+  required = false,
+  defaultCountryId = 'UZ',
+}) {
   const { locale, t } = useApp()
-  const [countryId, setCountryId] = useState(() => splitPhone(value).countryId)
+  const [countryId, setCountryId] = useState(() => splitPhone(value, defaultCountryId).countryId)
   const [open, setOpen] = useState(false)
   const [opensUp, setOpensUp] = useState(false)
   const [query, setQuery] = useState('')
@@ -32,9 +38,12 @@ export default function PhoneField({ id, value, onChange, required = false }) {
   }, [locale])
 
   useEffect(() => {
-    if (!value) return
-    setCountryId((current) => splitPhone(value, current).countryId)
-  }, [value])
+    if (!value) {
+      setCountryId(defaultCountryId)
+      return
+    }
+    setCountryId((current) => splitPhone(value, current || defaultCountryId).countryId)
+  }, [defaultCountryId, value])
 
   useEffect(() => {
     if (!open || !rootRef.current) return undefined

@@ -1,4 +1,4 @@
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import Reveal from '../components/Reveal'
 import ProjectVisual from '../components/ProjectVisual'
@@ -6,7 +6,6 @@ import ModalPortal from '../components/ModalPortal'
 import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
 import Spinner from '../components/Spinner'
-import { TELEGRAM_URL } from '../components/Footer'
 
 function formatMoney(value) {
   return new Intl.NumberFormat('en-US', {
@@ -85,6 +84,8 @@ export default function Cart() {
     }
   }, [pendingRemove, payOpen, paying])
 
+  if (isOwner) return <Navigate to="/owner" replace />
+
   const coverFor = (item) =>
     item.coverImage || projects.find((project) => project.id === item.id)?.coverImage || ''
 
@@ -160,6 +161,7 @@ export default function Cart() {
                   {cartItems.map((item) => {
                     const cover = coverFor(item)
                     const canOpen = isCatalogItem(item.id)
+                    const project = projects.find((entry) => entry.id === item.id)
                     return (
                     <article
                       key={item.id}
@@ -176,6 +178,9 @@ export default function Cart() {
                       <div>
                         <h3>{item.name}</h3>
                         <p className="price">{formatMoney(item.price)} {copy.each}</p>
+                        {project?.projectCode ? (
+                          <p className="price">{t('cart.projectId')} #{project.projectCode}</p>
+                        ) : null}
                         {item.meta ? <p className="price">{item.meta}</p> : null}
                       </div>
                       <div className="cart-item-side">
@@ -243,11 +248,11 @@ export default function Cart() {
                         </div>
                       ) : null}
                       <div className="cart-call-ways">
-                        <a
-                          href={TELEGRAM_URL}
+                        <button
+                          type="button"
                           className="btn btn-primary"
-                          target="_blank"
-                          rel="noreferrer"
+                          onClick={() => onCheckout('telegram')}
+                          disabled={Boolean(paying)}
                         >
                           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                             <path
@@ -257,8 +262,9 @@ export default function Cart() {
                               strokeLinejoin="round"
                             />
                           </svg>
+                          {paying === 'telegram' ? <Spinner /> : null}
                           {t('cart.viaTelegram')}
-                        </a>
+                        </button>
                         <Link to={isOwner ? '/owner?tab=chat' : '/messages'} className="btn btn-secondary">
                           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                             <path

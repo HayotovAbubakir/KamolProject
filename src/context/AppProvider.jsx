@@ -9,13 +9,13 @@ import {
   saveProjectUpload,
 } from '../lib/projectUploadQueue'
 import { kindFromFileName, previewType, projectAttachments } from '../lib/projectFiles'
-import { normalizePhone } from '../lib/phone'
-import { decodeReply, encodeReply } from '../lib/chatReply'
+import { normalizePhone, normalizeUzPhone } from '../lib/phone'
 import {
-  confirmFirebasePhoneCode,
-  resetFirebasePhoneCode,
-  sendFirebasePhoneCode,
-} from '../lib/firebasePhoneAuth'
+  browserCountryHint,
+  isUzbekCountry,
+  requiresUzbekPhone,
+} from '../lib/countries'
+import { decodeReply, encodeReply } from '../lib/chatReply'
 import { playNotificationSound } from '../lib/notificationSound'
 
 const OWNER_LOGIN = 'owner'
@@ -36,6 +36,53 @@ function writeCachedProjects(list) {
   } catch {
     /* ignore */
   }
+}
+
+function mergeDevelopmentCatalog(localProjects, remoteProjects) {
+  const localById = new Map(localProjects.map((project) => [project.id, project]))
+  const remoteIds = new Set(remoteProjects.map((project) => project.id))
+  const developmentAssetUrl = (url) => {
+    if (typeof url !== 'string') return url
+    const trimmed = url.trim()
+    if (!trimmed) return url
+    if (/^https?:\/\//i.test(trimmed)) {
+      try {
+        const parsed = new URL(trimmed)
+        if (parsed.origin === 'https://kamolproject.com' || parsed.origin === 'http://kamolproject.com') {
+          return parsed.pathname.replace(/^\/api\/files\//, '/__dev/assets/') + parsed.search
+        }
+      } catch {
+        // fall through to the relative path check below
+      }
+    }
+    if (trimmed.startsWith('/api/files/')) {
+      return trimmed.replace('/api/files/', '/__dev/assets/')
+    }
+    return url
+  }
+  const withDevelopmentAssets = (project) => {
+    if (!project) return project
+    return {
+      ...project,
+      coverImage: developmentAssetUrl(project.coverImage),
+      gallery: (project.gallery || []).map((image) => {
+        if (typeof image === 'string') return developmentAssetUrl(image)
+        if (!image || typeof image !== 'object') return image
+        return {
+          ...image,
+          url: developmentAssetUrl(image.url),
+        }
+      }),
+    }
+  }
+
+  return [
+    ...remoteProjects.map((project) => {
+      if (localById.has(project.id)) return localById.get(project.id)
+      return withDevelopmentAssets(project)
+    }),
+    ...localProjects.filter((project) => !remoteIds.has(project.id)),
+  ]
 }
 
 function initialsFrom(user) {
@@ -114,11 +161,9 @@ export function AppProvider({ children }) {
   const notificationsInitializedRef = useRef(false)
   const [toast, setToast] = useState(null)
   const [weakPassword, setWeakPassword] = useState(false)
-  const [emailPromptOpen, setEmailPromptOpen] = useState(false)
   const [googleClientId, setGoogleClientId] = useState(() =>
     String(import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim(),
   )
-  const [firebaseConfig, setFirebaseConfig] = useState(null)
   const [locale, setLocale] = useState(() => {
     try {
       return localStorage.getItem('kamol-locale') || 'uz'
@@ -133,6 +178,15 @@ export function AppProvider({ children }) {
       return 'light'
     }
   })
+  const emailPromptOpen = Boolean(ready && userNeedsEmailCode(user))
+  const phonePromptOpen = Boolean(
+    ready
+    && !emailPromptOpen
+    && user
+    && user.role !== 'owner'
+    && requiresUzbekPhone(user.country, user.phone)
+    && !user.phoneVerified,
+  )
 
   useEffect(() => {
     projectsRef.current = projects
@@ -148,6 +202,18 @@ export function AppProvider({ children }) {
     })
   }, [])
 
+  const loadProjectsForEnvironment = useCallback(async (localProjects) => {
+    if (!import.meta.env.DEV) return localProjects
+    try {
+      const catalog = await api.devCatalogProjects()
+      return mergeDevelopmentCatalog(localProjects, catalog.projects || [])
+    } catch (error) {
+      console.error('Failed to load the read-only production project catalog', error)
+      showToast('Production loyihalari localhostga yuklanmadi.', 'error')
+      return localProjects
+    }
+  }, [showToast])
+
   const runBusy = useCallback(async (task) => {
     setPending((count) => count + 1)
     try {
@@ -158,7 +224,7 @@ export function AppProvider({ children }) {
   }, [])
 
   const refreshNotifications = useCallback(async ({ playSound = false } = {}) => {
-    if (!user?.id || !user.phoneVerified) return
+    if (!user?.id || (requiresUzbekPhone(user.country, user.phone) && !user.phoneVerified && user.role !== 'owner')) return
     try {
       const data = await api.getNotifications()
       const nextNotifications = data.notifications || []
@@ -181,7 +247,7 @@ export function AppProvider({ children }) {
   }, [user])
 
   const refreshChatUnread = useCallback(async () => {
-    if (!user?.id || !user.phoneVerified) {
+    if (!user?.id || (requiresUzbekPhone(user.country, user.phone) && !user.phoneVerified)) {
       setUnreadChatCount(0)
       return
     }
@@ -217,9 +283,9 @@ export function AppProvider({ children }) {
     }
   }, [])
 
-  const applyWorkspace = useCallback((data) => {
+  const applyWorkspace = useCallback((data, workspaceUser = data.user) => {
     setSavedIds(data.savedIds || [])
-    setCartItems(data.cartItems || [])
+    setCartItems(workspaceUser?.role === 'owner' ? [] : data.cartItems || [])
     notificationsRef.current = data.notifications || []
     notificationsInitializedRef.current = true
     setNotifications(data.notifications || [])
@@ -252,12 +318,13 @@ export function AppProvider({ children }) {
       try {
         const data = await api.boot()
         if (Array.isArray(data.projects)) {
-          setProjects(data.projects)
-          writeCachedProjects(data.projects)
+          const projectList = await loadProjectsForEnvironment(data.projects)
+          setProjects(projectList)
+          writeCachedProjects(projectList)
         }
         if (data.social) setSocialContent(data.social)
         setUser(withRole(data.user || safe))
-        applyWorkspace(data)
+        applyWorkspace(data, safe)
       } catch {
         try {
           const [saved, cart, notes, bought, unread] = await Promise.all([
@@ -269,19 +336,19 @@ export function AppProvider({ children }) {
           ])
           applyWorkspace({
             savedIds: saved.ids,
-            cartItems: cart.items,
+            cartItems: safe.role === 'owner' ? [] : cart.items,
             notifications: notes.notifications,
             purchases: bought.purchases,
             purchaseIds: bought.ids,
             unreadChatCount: unread.count,
-          })
+          }, safe)
           if (safe.role === 'owner') await refreshOwnerData()
         } catch {
           /* keep empty local state */
         }
       }
     },
-    [applyWorkspace, refreshOwnerData],
+    [applyWorkspace, loadProjectsForEnvironment, refreshOwnerData],
   )
 
   useEffect(() => {
@@ -297,14 +364,13 @@ export function AppProvider({ children }) {
           data = { user: me.user, projects: projectList.projects || [] }
         }
         if (!alive) return
-        const list = data.projects || []
+        const list = await loadProjectsForEnvironment(data.projects || [])
         setProjects(list)
         if (data.social) setSocialContent(data.social)
         writeCachedProjects(list)
         if (data.publicConfig?.googleClientId) {
           setGoogleClientId(String(data.publicConfig.googleClientId).trim())
         }
-        if (data.publicConfig?.firebase) setFirebaseConfig(data.publicConfig.firebase)
         if (Array.isArray(data.savedIds) || data.cartItems) {
           setUser(withRole(data.user))
           applyWorkspace(data)
@@ -329,7 +395,6 @@ export function AppProvider({ children }) {
             if (alive && cfg?.googleClientId) {
               setGoogleClientId(String(cfg.googleClientId).trim())
             }
-            if (alive && cfg?.firebase) setFirebaseConfig(cfg.firebase)
           } catch {
             /* worker may not have /api/config yet */
           }
@@ -340,18 +405,13 @@ export function AppProvider({ children }) {
     return () => {
       alive = false
     }
-  }, [applyWorkspace, hydrateUserData, showToast])
+  }, [applyWorkspace, hydrateUserData, loadProjectsForEnvironment, showToast])
 
   useEffect(() => {
     if (!toast) return undefined
     const timer = window.setTimeout(() => setToast(null), 3200)
     return () => window.clearTimeout(timer)
   }, [toast])
-
-  useEffect(() => {
-    if (!ready) return
-    setEmailPromptOpen(userNeedsEmailCode(user))
-  }, [ready, user])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -398,9 +458,6 @@ export function AppProvider({ children }) {
 
   const closeAuth = useCallback(() => {
     setAuthOpen(false)
-    void resetFirebasePhoneCode().catch((cause) => {
-      console.error('Firebase phone session cleanup failed', cause)
-    })
     try {
       sessionStorage.setItem('kamol-auth-seen', '1')
     } catch {
@@ -408,37 +465,47 @@ export function AppProvider({ children }) {
     }
   }, [])
 
-  const startRegister = useCallback(async ({ firstName, lastName, phone, email, login, password }) => {
-    const cleanPhone = normalizePhone(phone)
-    if (!cleanPhone) return { ok: false, error: 'phone' }
-    if (!firebaseConfig) return { ok: false, error: 'phone_auth_not_configured' }
+  const startRegister = useCallback(async ({
+    firstName,
+    lastName,
+    phone,
+    country,
+    email,
+    login,
+    password,
+  }) => {
+    const selectedCountry = String(country || '').trim().toUpperCase()
+    if (!/^[A-Z]{2}$/.test(selectedCountry)) return { ok: false, error: 'country_required' }
+    const requiresPhone = isUzbekCountry(selectedCountry)
+    const cleanPhone = phone ? normalizePhone(phone) : null
+    if (requiresPhone && !normalizeUzPhone(phone)) return { ok: false, error: 'phone' }
+    if (phone && !cleanPhone) return { ok: false, error: 'phone' }
     return runBusy(async () => {
       try {
         await api.registerStart({
           firstName,
           lastName,
-          phone: cleanPhone,
+          phone: cleanPhone || '',
+          country: selectedCountry,
           email,
           login,
           password,
           locale,
         })
-        return sendFirebasePhoneCode(firebaseConfig, cleanPhone, 'auth-phone-recaptcha')
+        return { ok: true }
       } catch (err) {
         return { ok: false, error: err.code || 'validation' }
       }
     })
-  }, [firebaseConfig, locale, runBusy])
+  }, [locale, runBusy])
 
   const completeRegister = useCallback(async ({ email, code, phoneCode }) => {
     return runBusy(async () => {
       try {
-        const verification = await confirmFirebasePhoneCode(phoneCode)
-        if (!verification.ok) return verification
         const data = await api.registerComplete({
           email,
           code,
-          phoneIdToken: verification.phoneIdToken,
+          phoneCode: phoneCode || '',
         })
         await hydrateUserData(data.user)
         closeAuth()
@@ -446,6 +513,47 @@ export function AppProvider({ children }) {
         return { ok: true }
       } catch (err) {
         return { ok: false, error: err.code || 'validation' }
+      }
+    })
+  }, [closeAuth, hydrateUserData, locale, runBusy, showToast])
+
+  const startPasswordReset = useCallback(async (phone) => {
+    try {
+      await api.startPasswordReset({ phone, locale })
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: err.code || 'validation' }
+    }
+  }, [locale])
+
+  const completePasswordReset = useCallback(async ({ phone, code, newPassword }) => {
+    try {
+      await api.completePasswordReset({ phone, code, newPassword })
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: err.code || 'validation' }
+    }
+  }, [])
+
+  const startPhoneLogin = useCallback(async (phone) => {
+    try {
+      await api.startPhoneLogin({ phone, locale })
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: err.code || 'validation' }
+    }
+  }, [locale])
+
+  const loginWithPhone = useCallback(async ({ phone, code }) => {
+    return runBusy(async () => {
+      try {
+        const data = await api.loginPhone({ phone, code })
+        await hydrateUserData(data.user)
+        closeAuth()
+        showToast(translate(locale, 'toast.loggedIn'))
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: err.code || 'invalid_phone_account' }
       }
     })
   }, [closeAuth, hydrateUserData, locale, runBusy, showToast])
@@ -472,16 +580,26 @@ export function AppProvider({ children }) {
     })
   }, [closeAuth, hydrateUserData, locale, runBusy, showToast])
 
-  const startPhoneVerification = useCallback(async (phone, containerId) => {
+  const startPhoneVerification = useCallback(async (phone) => {
     const normalizedPhone = normalizePhone(phone)
     if (!normalizedPhone) return { ok: false, error: 'phone' }
-    if (!firebaseConfig) return { ok: false, error: 'phone_auth_not_configured' }
-    return runBusy(() => sendFirebasePhoneCode(firebaseConfig, normalizedPhone, containerId))
-  }, [firebaseConfig, runBusy])
+    return runBusy(async () => {
+      try {
+        await api.sendSmsCode({ phone: normalizedPhone, purpose: 'profile', locale })
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: err.code || 'sms_send_failed' }
+      }
+    })
+  }, [locale, runBusy])
 
-  const confirmPhoneVerification = useCallback(async (code) => {
-    return runBusy(() => confirmFirebasePhoneCode(code))
-  }, [runBusy])
+  const confirmPhoneVerification = useCallback(async (phone, code) => {
+    const normalizedPhone = normalizePhone(phone)
+    if (!normalizedPhone || !/^\d{6}$/.test(String(code || ''))) {
+      return { ok: false, error: 'phone_code_invalid' }
+    }
+    return { ok: true, phoneCode: String(code) }
+  }, [])
 
   const loginWithGoogle = useCallback(async () => {
     return runBusy(async () => {
@@ -490,7 +608,7 @@ export function AppProvider({ children }) {
         const result = await signInWithGoogleAccount(googleClientId)
         if (!result.ok) return result
         if (!result.accessToken) return { ok: false, error: 'google' }
-        const data = await api.loginGoogle(result.accessToken, locale)
+        const data = await api.loginGoogle(result.accessToken, locale, browserCountryHint())
         await hydrateUserData(data.user)
         closeAuth()
         if (data.needsPassword) {
@@ -539,14 +657,31 @@ export function AppProvider({ children }) {
   const updateProfile = useCallback(async (patch) => {
     if (!user) return { ok: false }
     const next = { ...patch }
+    const nextCountry = patch.country != null ? String(patch.country).trim().toUpperCase() : user.country
+    const requiresPhone = requiresUzbekPhone(nextCountry, patch.phone ?? user.phone)
+    if (patch.country != null && !/^[A-Z]{2}$/.test(nextCountry)) {
+      return { ok: false, error: 'country_required' }
+    }
+    if (patch.country != null) next.country = nextCountry
     let phoneChanged = false
     if (patch.phone != null) {
-      const cleanPhone = normalizePhone(patch.phone)
-      if (!cleanPhone) return { ok: false, error: 'phone' }
-      next.phone = cleanPhone
-      phoneChanged = cleanPhone !== normalizePhone(user.phone || '')
+      const cleanPhone = patch.phone ? normalizePhone(patch.phone) : null
+      if (patch.phone && !cleanPhone) return { ok: false, error: 'phone' }
+      if (requiresPhone && !normalizeUzPhone(patch.phone)) {
+        return { ok: false, error: 'phone' }
+      }
+      next.phone = cleanPhone || ''
+      phoneChanged = (cleanPhone || '') !== (normalizePhone(user.phone || '') || '')
     }
-    if ((phoneChanged || !user.phoneVerified) && !patch.phoneIdToken) {
+    if (
+      phoneChanged
+      && Boolean(next.phone)
+      && !patch.phoneCode
+    ) {
+      return { ok: false, error: 'phone_verification_required' }
+    }
+    if (requiresPhone && !next.phone) return { ok: false, error: 'phone' }
+    if (Boolean(next.phone) && !user.phoneVerified && !patch.phoneCode) {
       return { ok: false, error: 'phone_verification_required' }
     }
     return runBusy(async () => {
@@ -624,11 +759,13 @@ export function AppProvider({ children }) {
     try {
       return await runBusy(async () => {
         const data =
-          provider === 'click'
-            ? await api.checkoutClick()
-            : provider === 'paynet'
-              ? await api.checkoutPaynet()
-              : await api.checkoutLemon()
+          provider === 'telegram'
+            ? await api.checkoutTelegram()
+            : provider === 'click'
+              ? await api.checkoutClick()
+              : provider === 'paynet'
+                ? await api.checkoutPaynet()
+                : await api.checkoutLemon()
         if (data.url) {
           window.location.assign(data.url)
           return { ok: true, redirect: true, provider }
@@ -637,12 +774,16 @@ export function AppProvider({ children }) {
       })
     } catch (err) {
       const code = err.code || 'checkout_error'
-      if (
+      if (code === 'telegram_payment_not_configured') {
+        showToast(translate(locale, 'cart.telegramNotConfigured'), 'error')
+      } else if (
         code === 'lemonsqueezy_not_configured' ||
         code === 'paynet_not_configured' ||
         code === 'click_not_configured'
       ) {
         showToast(translate(locale, 'toast.paymentMissing'), 'error')
+      } else if (code === 'telegram_unavailable') {
+        showToast(translate(locale, 'cart.telegramUnavailable'), 'error')
       } else {
         showToast(translate(locale, 'toast.checkoutFailed'), 'error')
       }
@@ -790,17 +931,24 @@ export function AppProvider({ children }) {
 
   const submitOrder = useCallback(async (payload) => {
     const area = Number(payload.area)
-    const phone = normalizePhone(payload.phone)
-    if (!payload.name?.trim() || !phone || !area || area < 1) {
-      return { ok: false, error: phone ? 'validation' : 'phone' }
+    const rawPhone = String(payload.phone || '').trim()
+    const phone = rawPhone ? normalizePhone(rawPhone) : null
+    const phoneRequired = requiresUzbekPhone(user?.country, user?.phone)
+    if (
+      !payload.name?.trim()
+      || (phoneRequired && !normalizeUzPhone(rawPhone))
+      || (rawPhone && !phone)
+      || !area
+      || area < 1
+    ) {
+      return { ok: false, error: phoneRequired && !phone ? 'phone' : 'validation' }
     }
     if (!user) {
       openAuth('login')
       return { ok: false, error: 'auth' }
     }
     try {
-      const data = await api.submitServiceOrder({ ...payload, phone })
-      setCartItems(data.items || [])
+      await api.submitServiceOrder({ ...payload, phone: phone || '' })
       await refreshNotifications()
       return { ok: true }
     } catch (err) {
@@ -809,24 +957,39 @@ export function AppProvider({ children }) {
   }, [openAuth, refreshNotifications, user])
 
   useEffect(() => {
-    if (!user?.id || !user.phoneVerified) return undefined
+    if (
+      !user?.id
+      || (requiresUzbekPhone(user.country, user.phone) && !user.phoneVerified && user.role !== 'owner')
+    ) return undefined
     const initialRefresh = window.setTimeout(refreshChatUnread, 0)
     const timer = window.setInterval(refreshChatUnread, 8000)
     return () => {
       window.clearTimeout(initialRefresh)
       window.clearInterval(timer)
     }
-  }, [refreshChatUnread, user?.id, user?.phoneVerified])
+  }, [refreshChatUnread, user?.country, user?.id, user?.phone, user?.phoneVerified, user?.role])
 
   useEffect(() => {
-    if (!ready || !user?.id || !user.phoneVerified) return undefined
+    if (
+      !ready
+      || !user?.id
+      || (requiresUzbekPhone(user.country, user.phone) && !user.phoneVerified && user.role !== 'owner')
+    ) return undefined
     const initialRefresh = window.setTimeout(() => refreshNotifications(), 0)
     const timer = window.setInterval(() => refreshNotifications({ playSound: true }), 8000)
     return () => {
       window.clearTimeout(initialRefresh)
       window.clearInterval(timer)
     }
-  }, [ready, refreshNotifications, user?.id, user?.phoneVerified])
+  }, [
+    ready,
+    refreshNotifications,
+    user?.country,
+    user?.id,
+    user?.phone,
+    user?.phoneVerified,
+    user?.role,
+  ])
 
   const runProjectUploadTask = useCallback(async (task, onProgress) => {
     if (activeProjectUploadsRef.current.has(task.requestId)) return { ok: false, error: 'in_progress' }
@@ -1391,6 +1554,10 @@ export function AppProvider({ children }) {
     startRegister,
     completeRegister,
     login,
+    startPasswordReset,
+    completePasswordReset,
+    startPhoneLogin,
+    loginWithPhone,
     startPhoneVerification,
     confirmPhoneVerification,
     loginWithGoogle,
@@ -1407,7 +1574,7 @@ export function AppProvider({ children }) {
       }
     },
     weakPassword,
-    phonePromptOpen: false,
+    phonePromptOpen,
     emailPromptOpen,
     sendEmailCode: (force = false) => api.sendEmailCode(locale, force),
     verifyEmailCode: async (code) => {
@@ -1421,7 +1588,6 @@ export function AppProvider({ children }) {
     },
     googleClientId,
     googleEnabled: Boolean(googleClientId),
-    firebaseConfig,
     cartItems,
     cartCount: cartItems.reduce((sum, item) => sum + item.quantity, 0),
     cartTotal: cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0),
@@ -1489,6 +1655,10 @@ export function AppProvider({ children }) {
     startRegister,
     completeRegister,
     login,
+    startPasswordReset,
+    completePasswordReset,
+    startPhoneLogin,
+    loginWithPhone,
     startPhoneVerification,
     confirmPhoneVerification,
     loginWithGoogle,
@@ -1496,9 +1666,9 @@ export function AppProvider({ children }) {
     updateProfile,
     changePassword,
     weakPassword,
+    phonePromptOpen,
     emailPromptOpen,
     googleClientId,
-    firebaseConfig,
     cartItems,
     addToCart,
     updateQuantity,

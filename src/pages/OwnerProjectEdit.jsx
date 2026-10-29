@@ -206,8 +206,6 @@ function EditView({ project }) {
               <GalleryOrderList
                 items={gallery}
                 label={t('owner.dragToReorder')}
-                moveEarlierLabel={t('owner.movePhotoEarlier')}
-                moveLaterLabel={t('owner.movePhotoLater')}
                 onReorder={(reordered) =>
                   reorderProjectGallery(project.id, reordered.map((entry) => entry.id))
                 }

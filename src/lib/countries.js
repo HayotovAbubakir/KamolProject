@@ -105,3 +105,24 @@ export function listCountryOptions(locale) {
   if (home > 0) options.unshift(options.splice(home, 1)[0])
   return options
 }
+
+export function isUzbekCountry(country) {
+  const value = String(country || '').trim().toUpperCase()
+  return value === 'UZ' || ['UZBEKISTAN', 'O‘ZBEKISTON', "O'ZBEKISTON", 'УЗБЕКИСТАН'].includes(value)
+}
+
+export function requiresUzbekPhone(country, phone = '') {
+  if (String(country || '').trim()) return isUzbekCountry(country)
+  return String(phone || '').replace(/\D/g, '').startsWith('998')
+}
+
+export function browserCountryHint() {
+  if (typeof navigator === 'undefined') return ''
+  try {
+    if (Intl.DateTimeFormat().resolvedOptions().timeZone === 'Asia/Tashkent') return 'UZ'
+    const region = new Intl.Locale(navigator.language).region
+    return COUNTRY_ROWS.some((country) => country.id === region) ? region : ''
+  } catch {
+    return ''
+  }
+}

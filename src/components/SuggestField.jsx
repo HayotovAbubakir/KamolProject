@@ -8,6 +8,7 @@ export default function SuggestField({
   options,
   placeholder = '',
   disabled = false,
+  required = false,
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -39,6 +40,7 @@ export default function SuggestField({
         value={open ? query : (selected?.label || '')}
         placeholder={placeholder}
         disabled={disabled}
+        required={required}
         autoComplete="off"
         onFocus={() => {
           if (disabled) return
@@ -48,7 +50,7 @@ export default function SuggestField({
         onChange={(event) => {
           setQuery(event.target.value)
           setOpen(true)
-          if (!event.target.value.trim()) onChange('')
+          onChange('')
         }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') setOpen(false)

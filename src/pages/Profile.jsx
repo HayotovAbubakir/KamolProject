@@ -4,8 +4,12 @@ import Reveal from '../components/Reveal'
 import { useApp } from '../context/useApp'
 import PhoneField from '../components/PhoneField'
 import SuggestField from '../components/SuggestField'
-import { listCountryOptions } from '../lib/countries'
-import { normalizePhone } from '../lib/phone'
+import {
+  browserCountryHint,
+  listCountryOptions,
+  requiresUzbekPhone,
+} from '../lib/countries'
+import { normalizePhone, normalizeUzPhone } from '../lib/phone'
 import { phoneAuthErrorMessage } from '../lib/firebasePhoneAuth'
 
 const UZ_REGIONS = [
@@ -50,7 +54,6 @@ export default function Profile() {
     updateProfile,
     startPhoneVerification,
     confirmPhoneVerification,
-    firebaseConfig,
     userInitials,
     showToast,
     locale,
@@ -64,7 +67,7 @@ export default function Profile() {
     lastName: user?.lastName || '',
     phone: user?.phone || '',
     region: user?.region || '',
-    country: user?.country || '',
+    country: user?.country || (String(user?.phone || '').startsWith('+998') ? 'UZ' : browserCountryHint()),
   }))
   const [error, setError] = useState('')
   const [phoneCode, setPhoneCode] = useState('')
@@ -79,7 +82,7 @@ export default function Profile() {
       lastName: user.lastName || '',
       phone: user.phone || '',
       region: user.region || '',
-      country: user.country || '',
+      country: user.country || (String(user.phone || '').startsWith('+998') ? 'UZ' : browserCountryHint()),
     })
     setPhoneCode('')
     setPhoneCodeSent(false)
@@ -109,23 +112,41 @@ export default function Profile() {
   const loginIsEmail = String(user.login || '').includes('@')
   const normalizedPhone = normalizePhone(form.phone)
   const needsPhoneVerification =
-    !user.phoneVerified || normalizedPhone !== normalizePhone(user.phone || '')
+    (Boolean(normalizedPhone)
+      && (!user.phoneVerified || normalizedPhone !== normalizePhone(user.phone || '')))
+    || (requiresUzbekPhone(form.country, user.phone) && !user.phoneVerified)
 
   const saveProfile = async (event) => {
     event.preventDefault()
     setError('')
     setBusy(true)
-    if (!normalizedPhone) {
+    if (!form.country) {
+      setBusy(false)
+      setError(t('auth.errorCountryRequired'))
+      return
+    }
+    if (form.phone && !normalizedPhone) {
+      setBusy(false)
+      setError(t('auth.errorPhone'))
+      return
+    }
+    if (requiresUzbekPhone(form.country, user.phone) && !normalizeUzPhone(form.phone)) {
       setBusy(false)
       setError(t('auth.errorPhone'))
       return
     }
 
     if (needsPhoneVerification && !phoneCodeSent) {
-      const result = await startPhoneVerification(normalizedPhone, 'profile-recaptcha')
+      const result = await startPhoneVerification(normalizedPhone)
       if (!result.ok) {
         setBusy(false)
-        setError(phoneAuthErrorMessage(result.error, t) || t('auth.errorPhoneAuth'))
+        setError(
+          result.error === 'sms_not_configured'
+            ? t('auth.errorSmsNotConfigured')
+            : String(result.error || '').startsWith('eskiz_')
+              ? t('auth.errorSmsSend')
+              : phoneAuthErrorMessage(result.error, t) || t('auth.errorPhoneAuth'),
+        )
         return
       }
       setPhoneCodeSent(true)
@@ -133,28 +154,36 @@ export default function Profile() {
       return
     }
 
-    let phoneIdToken
+    let phoneCodeValue
     if (needsPhoneVerification) {
-      const verification = await confirmPhoneVerification(phoneCode)
+      const verification = await confirmPhoneVerification(normalizedPhone, phoneCode)
       if (!verification.ok) {
         setBusy(false)
         setError(phoneAuthErrorMessage(verification.error, t) || t('auth.errorPhoneAuth'))
         return
       }
-      phoneIdToken = verification.phoneIdToken
+      phoneCodeValue = verification.phoneCode
     }
 
-    const result = await updateProfile({ ...form, phone: normalizedPhone, phoneIdToken })
+    const result = await updateProfile({
+      ...form,
+      phone: normalizedPhone || '',
+      phoneCode: phoneCodeValue,
+    })
     if (!result?.ok) {
       setBusy(false)
       setError(
-        result?.error === 'phone'
+        result?.error === 'code_invalid'
+          ? t('auth.errorPhoneCode')
+          : result?.error === 'code_expired'
+            ? t('auth.errorCodeExpired')
+            : result?.error === 'phone'
           ? t('auth.errorPhone')
           : result?.error === 'phone_exists'
             ? t('auth.errorPhoneExists')
             : result?.error === 'phone_verification_required'
               ? t('auth.errorPhoneVerificationRequired')
-              : t('auth.errorValidation'),
+                : t('auth.errorValidation'),
       )
       return
     }
@@ -234,11 +263,16 @@ export default function Profile() {
           </div>
           <div className="field-row">
             <label className="field">
-              <span>{t('auth.phone')}</span>
+              <span>
+                {requiresUzbekPhone(form.country, user.phone)
+                  ? t('auth.phone')
+                  : t('auth.phoneOptional')}
+              </span>
               <PhoneField
                 id="profile-phone"
                 value={form.phone}
-                required
+                required={requiresUzbekPhone(form.country, user.phone)}
+                defaultCountryId={form.country || 'UZ'}
                 onChange={(phone) => {
                   setForm((prev) => ({ ...prev, phone }))
                   setPhoneCode('')
@@ -275,10 +309,16 @@ export default function Profile() {
                 onClick={async () => {
                   setBusy(true)
                   setError('')
-                  const result = await startPhoneVerification(normalizedPhone, 'profile-recaptcha')
+                  const result = await startPhoneVerification(normalizedPhone)
                   setBusy(false)
                   if (!result.ok) {
-                    setError(phoneAuthErrorMessage(result.error, t) || t('auth.errorPhoneAuth'))
+                    setError(
+                      result.error === 'sms_not_configured'
+                        ? t('auth.errorSmsNotConfigured')
+                        : String(result.error || '').startsWith('eskiz_')
+                          ? t('auth.errorSmsSend')
+                          : phoneAuthErrorMessage(result.error, t) || t('auth.errorPhoneAuth'),
+                    )
                   }
                 }}
                 disabled={busy}
@@ -294,11 +334,17 @@ export default function Profile() {
                 value={form.country}
                 options={countries}
                 placeholder={t('profile.countryPlaceholder')}
-                onChange={(country) => setForm((prev) => ({
-                  ...prev,
-                  country,
-                  region: country === prev.country ? prev.region : '',
-                }))}
+                required
+                onChange={(country) => {
+                  setForm((prev) => ({
+                    ...prev,
+                    country,
+                    region: country === prev.country ? prev.region : '',
+                  }))
+                  setPhoneCode('')
+                  setPhoneCodeSent(false)
+                  setError('')
+                }}
               />
             </label>
             <label className="field">
@@ -333,7 +379,6 @@ export default function Profile() {
             <Link to="/settings" className="btn btn-secondary">{t('settings.title')}</Link>
           </div>
         </form>
-        {firebaseConfig ? <div id="profile-recaptcha" /> : null}
       </div>
     </div>
   )

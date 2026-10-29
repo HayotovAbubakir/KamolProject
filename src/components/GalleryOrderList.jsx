@@ -5,8 +5,6 @@ export default function GalleryOrderList({
   onReorder,
   renderItem,
   label,
-  moveEarlierLabel,
-  moveLaterLabel,
 }) {
   const [orderedItems, setOrderedItems] = useState(items)
   const [dragKey, setDragKey] = useState('')
@@ -15,8 +13,9 @@ export default function GalleryOrderList({
   const didReorderRef = useRef(false)
   const itemElementsRef = useRef(new Map())
   const previousRectsRef = useRef(null)
-  const isDraggingRef = useRef(false)
   const animationFrameRef = useRef(0)
+  const animationTimeoutRef = useRef(0)
+  const animatedElementsRef = useRef(new Set())
 
   useEffect(() => {
     if (dragKeyRef.current) return
@@ -30,7 +29,18 @@ export default function GalleryOrderList({
   useLayoutEffect(() => {
     const previousRects = previousRectsRef.current
     previousRectsRef.current = null
-    if (!previousRects || isDraggingRef.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!previousRects) return
+
+    window.cancelAnimationFrame(animationFrameRef.current)
+    window.clearTimeout(animationTimeoutRef.current)
+    animatedElementsRef.current.forEach((element) => {
+      element.style.transition = ''
+      element.style.transform = ''
+      element.style.willChange = ''
+    })
+    animatedElementsRef.current.clear()
+
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       return
     }
 
@@ -48,6 +58,7 @@ export default function GalleryOrderList({
       element.style.willChange = 'transform'
       element.style.transform = `translate3d(${x}px, ${y}px, 0)`
       movedItems.push(element)
+      animatedElementsRef.current.add(element)
     })
 
     if (!movedItems.length) return
@@ -57,16 +68,25 @@ export default function GalleryOrderList({
         element.style.transition = 'transform 220ms cubic-bezier(0.2, 0.75, 0.25, 1)'
         element.style.transform = ''
       })
-      window.setTimeout(() => {
+      animationTimeoutRef.current = window.setTimeout(() => {
         movedItems.forEach((element) => {
           element.style.transition = ''
           element.style.willChange = ''
         })
+        animatedElementsRef.current.clear()
       }, 240)
     })
   }, [orderedItems])
 
-  useEffect(() => () => window.cancelAnimationFrame(animationFrameRef.current), [])
+  useEffect(() => () => {
+    window.cancelAnimationFrame(animationFrameRef.current)
+    window.clearTimeout(animationTimeoutRef.current)
+    animatedElementsRef.current.forEach((element) => {
+      element.style.transition = ''
+      element.style.transform = ''
+      element.style.willChange = ''
+    })
+  }, [])
 
   const rememberPositions = () => {
     previousRectsRef.current = new Map(
@@ -77,18 +97,10 @@ export default function GalleryOrderList({
     )
   }
 
-  const applyOrder = (nextItems, animate = false) => {
-    if (animate) rememberPositions()
-    orderedItemsRef.current = nextItems
-    setOrderedItems(nextItems)
-    onReorder(nextItems)
-  }
-
   const startDrag = (item, index) => {
     const key = keyOf(item, index)
     dragKeyRef.current = key
     didReorderRef.current = false
-    isDraggingRef.current = true
     setDragKey(key)
   }
 
@@ -101,24 +113,15 @@ export default function GalleryOrderList({
     const nextItems = [...currentItems]
     const [item] = nextItems.splice(fromIndex, 1)
     nextItems.splice(toIndex, 0, item)
+    rememberPositions()
     orderedItemsRef.current = nextItems
     didReorderRef.current = true
     setOrderedItems(nextItems)
   }
 
-  const moveByButton = (index, offset, event) => {
-    event.preventDefault()
-    event.stopPropagation()
-    const nextIndex = index + offset
-    if (nextIndex < 0 || nextIndex >= orderedItemsRef.current.length) return
-    const nextItems = [...orderedItemsRef.current]
-    const [item] = nextItems.splice(index, 1)
-    nextItems.splice(nextIndex, 0, item)
-    applyOrder(nextItems, true)
-  }
-
   const endDrag = (cancelled = false) => {
     if (cancelled) {
+      rememberPositions()
       orderedItemsRef.current = items
       setOrderedItems(items)
     } else if (didReorderRef.current) {
@@ -126,7 +129,6 @@ export default function GalleryOrderList({
     }
     dragKeyRef.current = ''
     didReorderRef.current = false
-    isDraggingRef.current = false
     setDragKey('')
   }
 
@@ -181,27 +183,6 @@ export default function GalleryOrderList({
               <circle cx="11" cy="13" r="1" />
             </svg>
           </button>
-          <span className="gallery-order-number" aria-hidden="true">{index + 1}</span>
-          <div className="gallery-order-controls">
-            <button
-              type="button"
-              aria-label={moveEarlierLabel}
-              title={moveEarlierLabel}
-              disabled={index === 0}
-              onClick={(event) => moveByButton(index, -1, event)}
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              aria-label={moveLaterLabel}
-              title={moveLaterLabel}
-              disabled={index === orderedItems.length - 1}
-              onClick={(event) => moveByButton(index, 1, event)}
-            >
-              ↓
-            </button>
-          </div>
           {renderItem(item, index)}
         </div>
       ))}

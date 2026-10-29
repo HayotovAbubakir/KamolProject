@@ -80,17 +80,25 @@ export default function Layout() {
   useEffect(() => {
     const bar = document.querySelector('.scroll-progress span')
     if (!bar) return undefined
+    let frame = 0
 
-    const onScroll = () => {
+    const updateProgress = () => {
+      frame = 0
       const doc = document.documentElement
       const max = doc.scrollHeight - doc.clientHeight
       const progress = max > 0 ? (doc.scrollTop / max) * 100 : 0
-      bar.style.width = `${progress}%`
+      bar.style.transform = `scaleX(${progress / 100})`
+    }
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(updateProgress)
     }
 
-    onScroll()
+    updateProgress()
     window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      if (frame) window.cancelAnimationFrame(frame)
+    }
   }, [location.pathname])
 
   return (

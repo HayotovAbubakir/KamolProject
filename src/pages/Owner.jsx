@@ -474,8 +474,6 @@ export default function Owner() {
                       items={galleryPreviews.map((src, index) => ({ src, key: src, index }))}
                       onReorder={reorderGallery}
                       label={t('owner.dragToReorder')}
-                      moveEarlierLabel={t('owner.movePhotoEarlier')}
-                      moveLaterLabel={t('owner.movePhotoLater')}
                       renderItem={(item) => (
                         <div className="gallery-preview-item">
                           <img src={item.src} alt="" loading="lazy" decoding="async" />

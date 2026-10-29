@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import ProjectVisual from '../components/ProjectVisual'
 import { useApp } from '../context/useApp'
@@ -10,6 +10,7 @@ export default function Purchases() {
   const {
     t,
     isAuthenticated,
+    isOwner,
     openAuth,
     downloadProjectFile,
     refreshPurchases,
@@ -27,7 +28,7 @@ export default function Purchases() {
   const sessionId = searchParams.get('session_id')
 
   useEffect(() => {
-    if (!isAuthenticated) return undefined
+    if (!isAuthenticated || isOwner) return undefined
     let alive = true
     ;(async () => {
       if (!paid) {
@@ -65,6 +66,7 @@ export default function Purchases() {
     }
   }, [
     isAuthenticated,
+    isOwner,
     navigate,
     orderId,
     paid,
@@ -89,6 +91,8 @@ export default function Purchases() {
       </div>
     )
   }
+
+  if (isOwner) return <Navigate to="/owner" replace />
 
   return (
     <div className="container page-hero">
@@ -120,7 +124,7 @@ export default function Purchases() {
               project.description?.[locale] || project.description?.uz || project.tagline?.[locale] || ''
             return (
               <Reveal key={entry.id}>
-                <article className="cart-item">
+                <article className="cart-item purchase-item">
                   <div className="cart-thumb" aria-hidden="true">
                     {project.coverImage ? (
                       <img src={project.coverImage} alt="" />
@@ -133,10 +137,25 @@ export default function Purchases() {
                       <Link to={`/projects/${project.id}`}>{project.name}</Link>
                     </h3>
                     {description ? <p className="price">{description}</p> : null}
-                    <p className="price">
-                      {t('purchases.boughtOn')}{' '}
-                      {new Date(entry.createdAt).toLocaleDateString(locale)}
-                    </p>
+                    <div className="purchase-meta">
+                      {entry.price != null ? (
+                        <strong className="purchase-paid">
+                          {t('purchases.paidAmount')}{' '}
+                          {new Intl.NumberFormat(locale, {
+                            style: 'currency',
+                            currency: 'USD',
+                            maximumFractionDigits: 0,
+                          }).format(Number(entry.price))}
+                        </strong>
+                      ) : null}
+                      <span>
+                        {t('purchases.boughtOn')}{' '}
+                        {new Date(entry.createdAt).toLocaleDateString(locale)}
+                      </span>
+                    </div>
+                    <Link to={`/projects/${project.id}`} className="purchase-open-link">
+                      {t('purchases.openProject')}
+                    </Link>
                     <div className="plan-card-files">
                       {projectAttachments(project).map((file) => (
                         <button

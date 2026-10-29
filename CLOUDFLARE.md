@@ -8,14 +8,13 @@
 4. Add variable / secret: `OWNER_PASSWORD` (owner login password)
 5. Telegram alerts for contact form messages, incoming chat messages, and project orders: `npx wrangler secret put TELEGRAM_BOT_TOKEN` and `npx wrangler secret put TELEGRAM_CHAT_ID` (see `.env.example`)
 6. Email codes (registration): `npx wrangler secret put RESEND_API_KEY` and set `MAIL_FROM` in `[vars]` after verifying a domain in Resend
-7. Phone-number login: in Firebase Console, enable **Authentication → Phone**, allow Uzbekistan (`UZ`) in the SMS region policy, and add `kamolproject.com` to the authorized domains. In **Workers & Pages → kamolproject → Settings → Variables and Secrets**, add these four plain-text Firebase web-app settings:
-   - `FIREBASE_API_KEY`
-   - `FIREBASE_AUTH_DOMAIN`
-   - `FIREBASE_PROJECT_ID`
-   - `FIREBASE_APP_ID`
-
-   These are public Firebase web configuration values, not account passwords or service-account keys. Restrict the API key to the Identity Toolkit API and the site's authorized domains. Firebase may require billing for production SMS; review its current pricing and quotas before enabling real SMS.
-
+7. User phone verification (registration, password recovery, and profile phone changes): set these Eskiz credentials as Worker secrets:
+   ```bash
+   npx wrangler secret put ESKIZ_EMAIL
+   npx wrangler secret put ESKIZ_PASSWORD
+   npx wrangler secret put ESKIZ_FROM
+   ```
+   `ESKIZ_FROM` is optional; use a sender name approved by Eskiz or leave it unset to use `4546`. Activate the Eskiz SMS account and ensure it has balance. Never put Eskiz credentials in GitHub or frontend `.env` files.
 Copy the D1 **database_id** into [`wrangler.toml`](wrangler.toml) (`database_id = "..."`).
 
 ## 2. Migrate schema
@@ -67,3 +66,8 @@ Vite proxies `/api` → `http://127.0.0.1:8787`.
 | Language / theme | Browser localStorage only |
 
 Owner login: `owner` / value of `OWNER_PASSWORD` (set with `npx wrangler secret put OWNER_PASSWORD`; without it a random password is used). Change it later in Settings → Security.
+
+Use a unique strong secret (at least 20 characters). The known legacy password
+`owner123` is rejected for owner sign-in. If the existing owner account still
+uses it, set the new `OWNER_PASSWORD` secret and deploy; the Worker rotates
+that specific legacy password and revokes existing owner sessions at startup.
