@@ -141,7 +141,9 @@ export default function Profile() {
       if (!result.ok) {
         setBusy(false)
         setError(
-          result.error === 'sms_not_configured'
+          result.error === 'phone_exists'
+            ? t('auth.errorPhoneExists')
+            : result.error === 'sms_not_configured'
             ? t('auth.errorSmsNotConfigured')
             : String(result.error || '').startsWith('eskiz_')
               ? t('auth.errorSmsSend')
@@ -313,7 +315,9 @@ export default function Profile() {
                   setBusy(false)
                   if (!result.ok) {
                     setError(
-                      result.error === 'sms_not_configured'
+                      result.error === 'phone_exists'
+                        ? t('auth.errorPhoneExists')
+                        : result.error === 'sms_not_configured'
                         ? t('auth.errorSmsNotConfigured')
                         : String(result.error || '').startsWith('eskiz_')
                           ? t('auth.errorSmsSend')

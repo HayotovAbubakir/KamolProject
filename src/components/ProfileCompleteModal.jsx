@@ -81,7 +81,9 @@ export default function ProfileCompleteModal() {
       setBusy(false)
       if (!sent.ok) {
         setError(
-          sent.error === 'sms_not_configured'
+          sent.error === 'phone_exists'
+            ? t('auth.errorPhoneExists')
+            : sent.error === 'sms_not_configured'
             ? t('auth.errorSmsNotConfigured')
             : String(sent.error || '').startsWith('eskiz_')
               ? t('auth.errorSmsSend')
@@ -231,7 +233,9 @@ export default function ProfileCompleteModal() {
                     setBusy(false)
                     if (!result.ok) {
                       setError(
-                        result.error === 'sms_not_configured'
+                        result.error === 'phone_exists'
+                          ? t('auth.errorPhoneExists')
+                          : result.error === 'sms_not_configured'
                           ? t('auth.errorSmsNotConfigured')
                           : String(result.error || '').startsWith('eskiz_')
                             ? t('auth.errorSmsSend')
