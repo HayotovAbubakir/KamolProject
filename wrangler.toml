@@ -8,9 +8,10 @@ workers_dev = true
 # 1. Workers → kamolproject → Settings → Domains & Routes → Add custom domain
 # 2. Set APP_ORIGIN below to https://that-domain
 # 3. Optionally set workers_dev = false so *.workers.dev is no longer public
-# [[routes]]
-# pattern = "www.example.com/*"
-# zone_name = "example.com"
+[[routes]]
+pattern = "kamolproject.com"
+zone_name = "kamolproject.com"
+custom_domain = true
 
 [assets]
 directory = "./dist"
