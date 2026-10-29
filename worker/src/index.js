@@ -860,7 +860,7 @@ async function handleApi(request, env) {
     }
 
     const { results: matches } = await env.DB.prepare(
-      'SELECT id FROM users WHERE phone = ? AND phone_verified_at IS NOT NULL LIMIT 2',
+      'SELECT id FROM users WHERE phone = ? LIMIT 2',
     )
       .bind(phone)
       .all()
@@ -889,7 +889,7 @@ async function handleApi(request, env) {
       return tooManyRequests()
     }
     const { results: matches } = await env.DB.prepare(
-      'SELECT * FROM users WHERE phone = ? AND phone_verified_at IS NOT NULL LIMIT 2',
+      'SELECT * FROM users WHERE phone = ? LIMIT 2',
     )
       .bind(phone)
       .all()
@@ -903,9 +903,18 @@ async function handleApi(request, env) {
       userId: found.id,
     })
     if (!verification.ok) return error(401, verification.error)
+    await env.DB.prepare(
+      'UPDATE users SET phone_verified_at = COALESCE(phone_verified_at, ?) WHERE id = ?',
+    )
+      .bind(nowIso(), found.id)
+      .run()
+    const verifiedUser = await env.DB.prepare('SELECT * FROM users WHERE id = ?')
+      .bind(found.id)
+      .first()
+    if (!verifiedUser) return error(401, 'invalid_phone_account')
     const session = await createSession(env, found.id)
     return json(
-      { ok: true, user: (await import('./utils.js')).safeUser(found) },
+      { ok: true, user: (await import('./utils.js')).safeUser(verifiedUser) },
       200,
       { 'Set-Cookie': sessionCookie(session.token, SESSION_DAYS * 86400, secure) },
     )
