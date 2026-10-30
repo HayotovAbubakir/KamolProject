@@ -68,7 +68,12 @@ import {
   SERVICE_RATES,
 } from './utils.js'
 import { sendRegisterCodeEmail } from './email.js'
-import { formatSmsVerificationMessage, sendUserSms } from './sms.js'
+import {
+  checkEskizAuthentication,
+  formatSmsVerificationMessage,
+  isEskizTestMode,
+  sendUserSms,
+} from './sms.js'
 import { normalizePhone, normalizeUzPhone } from './phone.js'
 import { filterProjectFiles, isRegisteredProjectCover } from './access.js'
 import {
@@ -95,6 +100,15 @@ async function readJson(request) {
   } catch {
     return null
   }
+}
+
+async function claimRateLimitOnce(env, key) {
+  const result = await env.DB.prepare(
+    'INSERT OR IGNORE INTO rate_limits (key, window_start, count) VALUES (?, 0, 1)',
+  )
+    .bind(key)
+    .run()
+  return Number(result.meta?.changes || 0) === 1
 }
 
 async function filterProjectFilesByAccess(env, project, user) {
@@ -346,6 +360,8 @@ function clientIp(request) {
 }
 
 async function issueSmsCode(env, { phone, purpose, userId = null, locale = 'uz' }) {
+  if (isEskizTestMode(env)) return { ok: false, error: 'sms_test_mode' }
+
   const code = randomVerificationCode()
   const smsPepper = String(env.ESKIZ_PASSWORD || '')
   const codeHash = await hashVerificationCode(code, `${purpose}:${phone}:${smsPepper}`)
@@ -457,6 +473,65 @@ async function handleApi(request, env) {
   const method = request.method.toUpperCase()
   const user = await getSessionUser(env, request)
 
+  if (path === '/api/admin/sms/auth-check' && method === 'POST') {
+    const denied = requireOwner(user)
+    if (denied) return denied
+    if (!String(env.ESKIZ_EMAIL || '').trim() || !String(env.ESKIZ_PASSWORD || '').trim()) {
+      return error(503, 'sms_not_configured')
+    }
+
+    if (await isRateLimited(env, `eskiz-auth-check:${user.id}`, 5, 900)) {
+      return tooManyRequests()
+    }
+    const auth = await checkEskizAuthentication(env)
+    if (!auth.ok) {
+      return error(auth.error === 'sms_not_configured' ? 503 : 502, auth.error, {
+        eskizHttpStatus: auth.httpStatus,
+      })
+    }
+    return json({ ok: true, eskizHttpStatus: auth.httpStatus })
+  }
+
+  if (path === '/api/admin/sms/test' && method === 'POST') {
+    const denied = requireOwner(user)
+    if (denied) return denied
+    if (!isEskizTestMode(env)) return error(409, 'sms_test_mode_disabled')
+    if (!String(env.ESKIZ_EMAIL || '').trim() || !String(env.ESKIZ_PASSWORD || '').trim()) {
+      return error(503, 'sms_not_configured')
+    }
+
+    const body = await readJson(request)
+    const phone = normalizePhone(body?.phone)
+    if (!phone) return error(400, 'phone')
+
+    const sent = await sendUserSms(
+      env,
+      phone,
+      'Bu Eskiz dan test',
+      fetch,
+      () => claimRateLimitOnce(env, `eskiz-test-once:${user.id}`),
+    )
+    if (!sent.ok) {
+      const status = sent.error === 'eskiz_test_already_sent' ? 409 : 502
+      return error(status, sent.error, {
+        eskizHttpStatus: sent.authHttpStatus ?? null,
+        smsHttpStatus: sent.httpStatus ?? null,
+        smsApiStatus: sent.providerStatus ?? null,
+        smsApiResponse: sent.responseBody ?? null,
+        deliveryConfirmed: false,
+      })
+    }
+    return json({
+      ok: true,
+      eskizHttpStatus: sent.authHttpStatus,
+      smsHttpStatus: sent.httpStatus,
+      smsApiStatus: sent.providerStatus,
+      smsApiResponse: sent.responseBody,
+      smsAcceptedByEskiz: true,
+      deliveryConfirmed: false,
+    })
+  }
+
   if (path === '/api/telegram' && method === 'POST') {
     return handleTelegramWebhook(
       request,
@@ -567,6 +642,7 @@ async function handleApi(request, env) {
     if (phone && (!String(env.ESKIZ_EMAIL || '').trim() || !String(env.ESKIZ_PASSWORD || '').trim())) {
       return error(503, 'sms_not_configured')
     }
+    if (phone && isEskizTestMode(env)) return error(503, 'sms_test_mode')
     if (phone && await env.DB.prepare('SELECT id FROM users WHERE phone = ? LIMIT 1').bind(phone).first()) {
       return error(409, 'phone_exists')
     }
@@ -744,6 +820,7 @@ async function handleApi(request, env) {
     if (!String(env.ESKIZ_EMAIL || '').trim() || !String(env.ESKIZ_PASSWORD || '').trim()) {
       return error(503, 'sms_not_configured')
     }
+    if (isEskizTestMode(env)) return error(503, 'sms_test_mode')
 
     const { results: matches } = await env.DB.prepare(
       'SELECT id FROM users WHERE phone = ? AND phone_verified_at IS NOT NULL LIMIT 2',
@@ -759,7 +836,7 @@ async function handleApi(request, env) {
       })
       if (!sent.ok) console.error('password_reset_sms_delivery_failed', sent.error)
     }
-    return json({ ok: true })
+    return json({ ok: true, delivery: 'unconfirmed' })
   }
 
   if (path === '/api/auth/password/reset/complete' && method === 'POST') {
@@ -858,6 +935,7 @@ async function handleApi(request, env) {
     if (!String(env.ESKIZ_EMAIL || '').trim() || !String(env.ESKIZ_PASSWORD || '').trim()) {
       return error(503, 'sms_not_configured')
     }
+    if (isEskizTestMode(env)) return error(503, 'sms_test_mode')
 
     const { results: matches } = await env.DB.prepare(
       'SELECT id FROM users WHERE phone = ? LIMIT 2',
@@ -871,9 +949,9 @@ async function handleApi(request, env) {
         userId: matches[0].id,
         locale: String(body.locale || 'uz').slice(0, 2),
       })
-      if (!sent.ok) console.error('phone_login_sms_delivery_failed', sent.error)
+      if (!sent.ok) return error(sent.error === 'sms_not_configured' ? 503 : 502, sent.error)
     }
-    return json({ ok: true })
+    return json({ ok: true, delivery: 'unconfirmed' })
   }
 
   if (path === '/api/auth/login/phone' && method === 'POST') {

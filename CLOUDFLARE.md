@@ -8,13 +8,14 @@
 4. Add variable / secret: `OWNER_PASSWORD` (owner login password)
 5. Telegram alerts for contact form messages, incoming chat messages, and project orders: `npx wrangler secret put TELEGRAM_BOT_TOKEN` and `npx wrangler secret put TELEGRAM_CHAT_ID` (see `.env.example`)
 6. Email codes (registration): `npx wrangler secret put RESEND_API_KEY` and set `MAIL_FROM` in `[vars]` after verifying a domain in Resend
-7. User phone verification (registration, password recovery, and profile phone changes): set these Eskiz credentials as Worker secrets:
+7. User phone verification (registration, password recovery, and profile phone changes): the [official Eskiz API collection](https://documenter.getpostman.com/view/663428/RzfmES4z) specifies `POST https://notify.eskiz.uz/api/auth/login` with multipart `email` and `password` fields. It says new users obtain login/password by registering at [eskiz.uz/sms](https://eskiz.uz/sms); use the Eskiz login credentials, not the sender ID or an SMS Bearer token. Set them as production Worker secrets:
    ```bash
    npx wrangler secret put ESKIZ_EMAIL
    npx wrangler secret put ESKIZ_PASSWORD
    npx wrangler secret put ESKIZ_FROM
    ```
    `ESKIZ_FROM` is optional; use a sender name approved by Eskiz or leave it unset to use `4546`. Activate the Eskiz SMS account and ensure it has balance. Never put Eskiz credentials in GitHub or frontend `.env` files.
+   Set the Worker variable `ESKIZ_TEST_MODE` to `true` only for transport diagnostics. In that mode, OTP flows are disabled; sign in as the owner, open `/owner`, and use the Eskiz authentication check before sending the single test SMS. The backend blocks repeat attempts and sends exactly `Bu Eskiz dan test`. A `200` response only means Eskiz accepted the request, not that the carrier delivered it. Check the Eskiz report and phone, then set `ESKIZ_TEST_MODE` to `false` and deploy before using any OTP flow.
 Copy the D1 **database_id** into [`wrangler.toml`](wrangler.toml) (`database_id = "..."`).
 
 ## 2. Migrate schema

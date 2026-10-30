@@ -14,6 +14,7 @@ import FileVisibilityButton from '../components/FileVisibilityButton'
 import GalleryOrderList from '../components/GalleryOrderList'
 import { useChatFullscreen } from '../hooks/useChatFullscreen'
 import { resizeFloorDetails } from '../lib/floorDetails'
+import { api } from '../lib/api'
 
 const OWNER_TABS = ['overview', 'users', 'projects', 'chat']
 
@@ -149,6 +150,11 @@ export default function Owner() {
     if (chatUserParam) setActiveUserId(chatUserParam)
   }, [chatUserParam])
   const [pendingDelete, setPendingDelete] = useState(null)
+  const [eskizPhone, setEskizPhone] = useState('')
+  const [eskizAuthStatus, setEskizAuthStatus] = useState(null)
+  const [eskizSmsResult, setEskizSmsResult] = useState(null)
+  const [eskizBusy, setEskizBusy] = useState(false)
+  const [eskizAttempted, setEskizAttempted] = useState(false)
   const users = listUsers()
   const resolvedUserId =
     activeUserId && users.some((item) => item.id === activeUserId)
@@ -354,6 +360,53 @@ export default function Owner() {
 
   const publishing = busy || ['uploading', 'queued'].includes(projectUploadProgress?.status)
 
+  const checkEskizAuth = async () => {
+    setEskizBusy(true)
+    setEskizSmsResult(null)
+    try {
+      const result = await api.checkEskizAuth()
+      setEskizAuthStatus({ ok: true, httpStatus: result.eskizHttpStatus })
+    } catch (err) {
+      setEskizAuthStatus({
+        ok: false,
+        httpStatus: err?.data?.eskizHttpStatus ?? null,
+        error: err?.code || 'eskiz_auth_request_failed',
+      })
+    } finally {
+      setEskizBusy(false)
+    }
+  }
+
+  const sendEskizTest = async (event) => {
+    event.preventDefault()
+    if (eskizBusy || eskizAttempted || !eskizAuthStatus?.ok) return
+    setEskizBusy(true)
+    setEskizAttempted(true)
+    setEskizSmsResult(null)
+    try {
+      const result = await api.sendEskizTestSms(eskizPhone)
+      setEskizSmsResult({
+        accepted: result.smsAcceptedByEskiz,
+        httpStatus: result.smsHttpStatus,
+        providerStatus: result.smsApiStatus,
+        responseBody: result.smsApiResponse,
+        deliveryConfirmed: result.deliveryConfirmed,
+      })
+    } catch (err) {
+      setEskizSmsResult({
+        accepted: false,
+        httpStatus: err?.data?.smsHttpStatus ?? null,
+        providerStatus: err?.data?.smsApiStatus || null,
+        responseBody: err?.data?.smsApiResponse || null,
+        deliveryConfirmed: false,
+        error: err?.code || 'eskiz_send_request_failed',
+        alreadyAttempted: err?.code === 'eskiz_test_already_sent',
+      })
+    } finally {
+      setEskizBusy(false)
+    }
+  }
+
   return (
     <div className={`container page-hero owner-page${tab === 'users' ? ' owner-page-wide' : ''}`}>
       <Reveal>
@@ -424,6 +477,62 @@ export default function Owner() {
               {unreadChatCount ? ` · ${unreadChatCount}` : ''}
             </button>
           </div>
+          <section className="account-form-card owner-eskiz-test" aria-labelledby="owner-eskiz-test-title">
+            <h2 id="owner-eskiz-test-title">{t('owner.eskizTestTitle')}</h2>
+            <p>{t('owner.eskizTestDescription')}</p>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={checkEskizAuth}
+              disabled={eskizBusy}
+            >
+              {t('owner.eskizCheckAuth')}
+            </button>
+            {eskizAuthStatus ? (
+              <p role="status" className={eskizAuthStatus.ok ? 'form-success' : 'form-error'}>
+                {eskizAuthStatus.ok
+                  ? `${t('owner.eskizAuthOk')} · HTTP ${eskizAuthStatus.httpStatus}`
+                  : `${t('owner.eskizAuthFailed')} · HTTP ${eskizAuthStatus.httpStatus ?? '—'} · ${eskizAuthStatus.error}`}
+              </p>
+            ) : null}
+            {eskizAuthStatus?.ok ? (
+              <form className="owner-eskiz-test-form" onSubmit={sendEskizTest}>
+                <label className="field">
+                  <span>{t('owner.eskizPhone')}</span>
+                  <input
+                    type="tel"
+                    autoComplete="tel"
+                    value={eskizPhone}
+                    onChange={(event) => setEskizPhone(event.target.value)}
+                    required
+                    disabled={eskizBusy || eskizAttempted}
+                  />
+                </label>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={eskizBusy || eskizAttempted || !eskizPhone.trim()}
+                >
+                  {eskizBusy ? t('owner.eskizWorking') : t('owner.eskizSendTest')}
+                </button>
+              </form>
+            ) : null}
+            {eskizSmsResult ? (
+              <div role="status" className="owner-eskiz-result">
+                <p className={eskizSmsResult.accepted ? 'form-success' : 'form-error'}>
+                  {eskizSmsResult.alreadyAttempted
+                    ? t('owner.eskizAlreadyAttempted')
+                    : eskizSmsResult.accepted
+                      ? `${t('owner.eskizAccepted')} · HTTP ${eskizSmsResult.httpStatus} · ${eskizSmsResult.providerStatus}`
+                      : `${t('owner.eskizRejected')} · HTTP ${eskizSmsResult.httpStatus ?? '—'} · ${eskizSmsResult.error}`}
+                </p>
+                {eskizSmsResult.responseBody ? (
+                  <pre className="owner-eskiz-response">{eskizSmsResult.responseBody}</pre>
+                ) : null}
+                <p>{t('owner.eskizDeliveryUnconfirmed')}</p>
+              </div>
+            ) : null}
+          </section>
           </div>
         </Reveal>
       ) : null}

@@ -11,6 +11,7 @@ import {
 } from '../lib/countries'
 import { normalizePhone, normalizeUzPhone } from '../lib/phone'
 import { phoneAuthErrorMessage } from '../lib/firebasePhoneAuth'
+import { smsErrorMessage } from '../lib/smsErrorMessage'
 
 export default function ProfileCompleteModal() {
   const {
@@ -83,11 +84,8 @@ export default function ProfileCompleteModal() {
         setError(
           sent.error === 'phone_exists'
             ? t('auth.errorPhoneExists')
-            : sent.error === 'sms_not_configured'
-            ? t('auth.errorSmsNotConfigured')
-            : String(sent.error || '').startsWith('eskiz_')
-              ? t('auth.errorSmsSend')
-              : phoneAuthErrorMessage(sent.error, t) || t('auth.errorPhoneAuth'),
+            : smsErrorMessage(sent.error, t) ||
+              phoneAuthErrorMessage(sent.error, t) || t('auth.errorPhoneAuth'),
         )
         return
       }
@@ -235,11 +233,8 @@ export default function ProfileCompleteModal() {
                       setError(
                         result.error === 'phone_exists'
                           ? t('auth.errorPhoneExists')
-                          : result.error === 'sms_not_configured'
-                          ? t('auth.errorSmsNotConfigured')
-                          : String(result.error || '').startsWith('eskiz_')
-                            ? t('auth.errorSmsSend')
-                            : phoneAuthErrorMessage(result.error, t) || t('auth.errorPhoneAuth'),
+                          : smsErrorMessage(result.error, t) ||
+                            phoneAuthErrorMessage(result.error, t) || t('auth.errorPhoneAuth'),
                       )
                     }
                   }}

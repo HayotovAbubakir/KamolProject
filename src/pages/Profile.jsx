@@ -11,6 +11,7 @@ import {
 } from '../lib/countries'
 import { normalizePhone, normalizeUzPhone } from '../lib/phone'
 import { phoneAuthErrorMessage } from '../lib/firebasePhoneAuth'
+import { smsErrorMessage } from '../lib/smsErrorMessage'
 
 const UZ_REGIONS = [
   'Andijon',
@@ -143,11 +144,8 @@ export default function Profile() {
         setError(
           result.error === 'phone_exists'
             ? t('auth.errorPhoneExists')
-            : result.error === 'sms_not_configured'
-            ? t('auth.errorSmsNotConfigured')
-            : String(result.error || '').startsWith('eskiz_')
-              ? t('auth.errorSmsSend')
-              : phoneAuthErrorMessage(result.error, t) || t('auth.errorPhoneAuth'),
+            : smsErrorMessage(result.error, t) ||
+              phoneAuthErrorMessage(result.error, t) || t('auth.errorPhoneAuth'),
         )
         return
       }
@@ -317,11 +315,8 @@ export default function Profile() {
                     setError(
                       result.error === 'phone_exists'
                         ? t('auth.errorPhoneExists')
-                        : result.error === 'sms_not_configured'
-                        ? t('auth.errorSmsNotConfigured')
-                        : String(result.error || '').startsWith('eskiz_')
-                          ? t('auth.errorSmsSend')
-                          : phoneAuthErrorMessage(result.error, t) || t('auth.errorPhoneAuth'),
+                        : smsErrorMessage(result.error, t) ||
+                          phoneAuthErrorMessage(result.error, t) || t('auth.errorPhoneAuth'),
                     )
                   }
                 }}

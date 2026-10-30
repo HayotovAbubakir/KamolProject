@@ -32,6 +32,7 @@ preview_bucket_name = "kamol-files"
 
 [vars]
 APP_NAME = "Kamol Project"
+ESKIZ_TEST_MODE = "false"
 GOOGLE_CLIENT_ID = "433949733538-qd1dv0i4q07k1r323id67f9eoanh92o3.apps.googleusercontent.com"
 # Set these after creating products in Lemon Squeezy dashboard:
 # LEMON_SQUEEZY_STORE_ID = "12345"

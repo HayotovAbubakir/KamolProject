@@ -155,6 +155,9 @@ export const api = {
       { method: 'DELETE' },
     ),
   adminStats: () => request('/api/admin/stats'),
+  checkEskizAuth: () => request('/api/admin/sms/auth-check', { method: 'POST' }),
+  sendEskizTestSms: (phone) =>
+    request('/api/admin/sms/test', { method: 'POST', body: { phone } }),
 }
 
 export function fileDownloadUrl(fileId) {

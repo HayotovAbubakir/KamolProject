@@ -6,6 +6,7 @@ import PhoneField from './PhoneField'
 import SuggestField from './SuggestField'
 import { browserCountryHint, isUzbekCountry, listCountryOptions } from '../lib/countries'
 import { phoneAuthErrorMessage } from '../lib/firebasePhoneAuth'
+import { smsErrorMessage } from '../lib/smsErrorMessage'
 
 function GoogleIcon() {
   return (
@@ -157,8 +158,8 @@ export default function AuthModal() {
     if (code === 'code_expired') return t('auth.errorCodeExpired')
     if (code === 'email_not_configured') return t('auth.errorEmailNotConfigured')
     if (code === 'email_send_failed') return t('auth.errorEmailSend')
-    if (code === 'sms_not_configured') return t('auth.errorSmsNotConfigured')
-    if (String(code || '').startsWith('eskiz_')) return t('auth.errorSmsSend')
+    const smsError = smsErrorMessage(code, t)
+    if (smsError) return smsError
     if (code === 'invalid_phone_account') return t('auth.errorPhoneAccountNotFound')
     if (code === 'rate_limited') return t('auth.errorRateLimited')
     return t('auth.errorValidation')
