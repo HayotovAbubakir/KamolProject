@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import { useApp } from '../context/useApp'
@@ -29,6 +29,16 @@ const UZ_REGIONS = [
   'Toshkent viloyati',
   'Toshkent shahri',
 ]
+
+function profileFormFromUser(user) {
+  return {
+    firstName: user?.firstName || '',
+    lastName: user?.lastName || '',
+    phone: user?.phone || '',
+    region: user?.region || '',
+    country: user?.country || (String(user?.phone || '').startsWith('+998') ? 'UZ' : browserCountryHint()),
+  }
+}
 
 function accountEmail(user) {
   if (!user) return ''
@@ -63,31 +73,12 @@ export default function Profile() {
     cartCount,
     purchases,
   } = useApp()
-  const [form, setForm] = useState(() => ({
-    firstName: user?.firstName || '',
-    lastName: user?.lastName || '',
-    phone: user?.phone || '',
-    region: user?.region || '',
-    country: user?.country || (String(user?.phone || '').startsWith('+998') ? 'UZ' : browserCountryHint()),
-  }))
+  const [form, setForm] = useState(() => profileFormFromUser(user))
   const [error, setError] = useState('')
   const [phoneCode, setPhoneCode] = useState('')
   const [phoneCodeSent, setPhoneCodeSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const countries = useMemo(() => listCountryOptions(locale), [locale])
-
-  useEffect(() => {
-    if (!user) return
-    setForm({
-      firstName: user.firstName || '',
-      lastName: user.lastName || '',
-      phone: user.phone || '',
-      region: user.region || '',
-      country: user.country || (String(user.phone || '').startsWith('+998') ? 'UZ' : browserCountryHint()),
-    })
-    setPhoneCode('')
-    setPhoneCodeSent(false)
-  }, [user])
 
   if (!isAuthenticated) {
     return (

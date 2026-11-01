@@ -80,19 +80,6 @@ export default function AuthModal() {
 
   useEffect(() => {
     if (!authOpen) return undefined
-    setForm({ ...emptyForm, country: browserCountryHint() })
-    setError('')
-    setAutofillGuard(true)
-    setRegisterStep('details')
-    setPendingEmail('')
-    setPendingPhone('')
-    setResetStep('closed')
-    setResetPhone('')
-    setResetCode('')
-    setResetPassword('')
-    setPhoneLoginStep('closed')
-    setPhoneLoginPhone('')
-    setPhoneLoginCode('')
     document.body.classList.add('modal-open')
     const onKey = (e) => {
       if (e.key === 'Escape') closeAuth()

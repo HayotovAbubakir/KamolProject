@@ -30,7 +30,7 @@ export default function ChatThread({ messages, mineRole, emptyLabel, onEdit, onD
     const el = threadRef.current
     if (!el || selecting) return
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-  }, [messages.length, messages[messages.length - 1]?.id, selecting])
+  }, [messages, selecting])
 
   useEffect(() => {
     if (!pending) return undefined
@@ -66,19 +66,37 @@ export default function ChatThread({ messages, mineRole, emptyLabel, onEdit, onD
   }, [locale, messages, t])
 
   const selectableRef = useRef([])
-  selectableRef.current = messages
-    .filter((message) => message.fromRole === mineRole && !message.deleted)
-    .map((message) => message.id)
   const messagesRef = useRef(messages)
-  messagesRef.current = messages
   const selectedRef = useRef(selected)
-  selectedRef.current = selected
   const onReplyRef = useRef(onReply)
-  onReplyRef.current = onReply
   const mineRoleRef = useRef(mineRole)
-  mineRoleRef.current = mineRole
   const tRef = useRef(t)
-  tRef.current = t
+
+  useEffect(() => {
+    selectableRef.current = messages
+      .filter((message) => message.fromRole === mineRole && !message.deleted)
+      .map((message) => message.id)
+  }, [messages, mineRole])
+
+  useEffect(() => {
+    messagesRef.current = messages
+  }, [messages])
+
+  useEffect(() => {
+    selectedRef.current = selected
+  }, [selected])
+
+  useEffect(() => {
+    onReplyRef.current = onReply
+  }, [onReply])
+
+  useEffect(() => {
+    mineRoleRef.current = mineRole
+  }, [mineRole])
+
+  useEffect(() => {
+    tRef.current = t
+  }, [t])
 
   useEffect(() => {
     const root = threadRef.current

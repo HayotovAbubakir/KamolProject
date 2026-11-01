@@ -24,7 +24,12 @@ export default function ProfileCompleteModal() {
     logout,
     locale,
   } = useApp()
-  const [form, setForm] = useState({ firstName: '', lastName: '', phone: '', country: '' })
+  const [form, setForm] = useState(() => ({
+    firstName: user?.firstName || '',
+    lastName: user?.lastName || '',
+    phone: user?.phone || '',
+    country: user?.country || (String(user?.phone || '').startsWith('+998') ? 'UZ' : browserCountryHint()),
+  }))
   const [phoneCode, setPhoneCode] = useState('')
   const [phoneCodeSent, setPhoneCodeSent] = useState(false)
   const [error, setError] = useState('')
@@ -36,19 +41,6 @@ export default function ProfileCompleteModal() {
     document.body.classList.add('modal-open')
     return () => document.body.classList.remove('modal-open')
   }, [phonePromptOpen])
-
-  useEffect(() => {
-    if (!phonePromptOpen || !user) return
-    setForm({
-      firstName: user.firstName || '',
-      lastName: user.lastName || '',
-      phone: user.phone || '',
-      country: user.country || (String(user.phone || '').startsWith('+998') ? 'UZ' : browserCountryHint()),
-    })
-    setPhoneCode('')
-    setPhoneCodeSent(false)
-    setError('')
-  }, [phonePromptOpen, user])
 
   if (!phonePromptOpen || !user) return null
   const normalizedPhone = normalizePhone(form.phone)

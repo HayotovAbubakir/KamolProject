@@ -22,17 +22,6 @@ function formatMoney(value) {
   }).format(value)
 }
 
-function useConfirmWait(active) {
-  const [wait, setWait] = useState(3)
-  useEffect(() => {
-    if (!active) return undefined
-    setWait(3)
-    const timer = window.setInterval(() => setWait((n) => Math.max(0, n - 1)), 1000)
-    return () => window.clearInterval(timer)
-  }, [active])
-  return wait
-}
-
 function DetailView({ user, projects, locale }) {
   const {
     t,
@@ -44,13 +33,15 @@ function DetailView({ user, projects, locale }) {
   const [grantingId, setGrantingId] = useState('')
   const [pending, setPending] = useState(null)
   const [busyRevoke, setBusyRevoke] = useState(false)
-  const wait = useConfirmWait(Boolean(pending))
+  const [wait, setWait] = useState(3)
 
-  const owned = user.purchases || []
-  const ownedIds = new Set(owned.map((item) => item.projectId))
+  const owned = useMemo(() => user.purchases || [], [user.purchases])
   const catalog = useMemo(
-    () => projects.filter((p) => p.category !== 'technical' && !ownedIds.has(p.id)),
-    [projects, ownedIds],
+    () => {
+      const ownedIds = new Set(owned.map((item) => item.projectId))
+      return projects.filter((p) => p.category !== 'technical' && !ownedIds.has(p.id))
+    },
+    [owned, projects],
   )
   const grantPool = useMemo(
     () => filterProjectsBySearch(catalog, query, locale, copy),
@@ -59,16 +50,18 @@ function DetailView({ user, projects, locale }) {
 
   useEffect(() => {
     if (!pending) return undefined
+    const timer = window.setInterval(() => setWait((n) => Math.max(0, n - 1)), 1000)
     document.body.classList.add('modal-open')
     const onKey = (e) => {
       if (e.key === 'Escape' && !busyRevoke) setPending(null)
     }
     window.addEventListener('keydown', onKey)
     return () => {
+      window.clearInterval(timer)
       document.body.classList.remove('modal-open')
       window.removeEventListener('keydown', onKey)
     }
-  }, [pending, busyRevoke])
+  }, [busyRevoke, pending])
 
   const grant = async (projectId) => {
     setGrantingId(projectId)
@@ -141,7 +134,10 @@ function DetailView({ user, projects, locale }) {
                       type="button"
                       className="owner-icon-btn is-danger"
                       aria-label={t('owner.revokeTitle')}
-                      onClick={() => setPending({ projectId: item.projectId, name })}
+                      onClick={() => {
+                        setPending({ projectId: item.projectId, name })
+                        setWait(3)
+                      }}
                     >
                       ×
                     </button>
@@ -199,7 +195,12 @@ function DetailView({ user, projects, locale }) {
 
       {pending ? (
         <ModalPortal>
-          <div className="modal-backdrop confirm-backdrop" onClick={() => !busyRevoke && setPending(null)}>
+          <div className="modal-backdrop confirm-backdrop" onClick={() => {
+            if (!busyRevoke) {
+              setPending(null)
+              setWait(3)
+            }
+          }}>
             <div
               className="confirm-dialog"
               role="dialog"
@@ -214,7 +215,10 @@ function DetailView({ user, projects, locale }) {
                 {t('owner.revokeConfirm')} <strong>{pending.name}</strong>
               </p>
               <div className="confirm-actions">
-                <button type="button" className="btn btn-secondary" disabled={busyRevoke} onClick={() => setPending(null)}>
+                <button type="button" className="btn btn-secondary" disabled={busyRevoke} onClick={() => {
+                  setPending(null)
+                  setWait(3)
+                }}>
                   {t('owner.dismiss')}
                 </button>
                 <button

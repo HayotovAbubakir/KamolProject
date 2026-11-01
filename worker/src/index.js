@@ -2088,7 +2088,7 @@ async function handleApi(request, env) {
       return Math.max(min, Number(body[key]) || min)
     }
     const stories = num('stories', row.stories, 1)
-    let savedFloors = []
+    let savedFloors
     try {
       savedFloors = JSON.parse(row.floor_details || '[]')
     } catch {
@@ -3142,8 +3142,8 @@ async function handleApi(request, env) {
     if (denied) return denied
 
     const contentType = request.headers.get('content-type') || ''
-    let text = ''
-    let threadUserId = ''
+    let text
+    let threadUserId
     let uploadFile = null
 
     if (contentType.includes('multipart/form-data')) {

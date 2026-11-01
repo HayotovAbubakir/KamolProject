@@ -24,6 +24,9 @@ export default function PhoneField({
   const [query, setQuery] = useState('')
   const rootRef = useRef(null)
   const searchRef = useRef(null)
+  const activeCountryId = value
+    ? splitPhone(value, countryId || defaultCountryId).countryId
+    : (countryId || defaultCountryId)
 
   const options = useMemo(() => {
     const collator = new Intl.Collator(locale || 'uz')
@@ -38,21 +41,18 @@ export default function PhoneField({
   }, [locale])
 
   useEffect(() => {
-    if (!value) {
-      setCountryId(defaultCountryId)
-      return
-    }
-    setCountryId((current) => splitPhone(value, current || defaultCountryId).countryId)
-  }, [defaultCountryId, value])
-
-  useEffect(() => {
     if (!open || !rootRef.current) return undefined
-    setOpensUp(placeMenu(rootRef.current))
     const close = (event) => {
-      if (!rootRef.current?.contains(event.target)) setOpen(false)
+      if (!rootRef.current?.contains(event.target)) {
+        setOpen(false)
+        setOpensUp(false)
+      }
     }
     const onKey = (event) => {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key === 'Escape') {
+        setOpen(false)
+        setOpensUp(false)
+      }
     }
     document.addEventListener('pointerdown', close)
     window.addEventListener('keydown', onKey)
@@ -68,9 +68,9 @@ export default function PhoneField({
     return () => window.cancelAnimationFrame(frame)
   }, [open])
 
-  const country = phoneCountry(countryId)
+  const country = phoneCountry(activeCountryId)
   const label = countryLabel(country.id, locale)
-  const national = value ? splitPhone(value, countryId).national : ''
+  const national = value ? splitPhone(value, activeCountryId).national : ''
   const needle = foldName(query.trim())
   const matches = options.filter((item) => {
     if (!needle) return true
@@ -91,7 +91,9 @@ export default function PhoneField({
         aria-label={label}
         onClick={() => {
           setQuery('')
-          setOpen((current) => !current)
+          const nextOpen = !open
+          setOpen(nextOpen)
+          setOpensUp(nextOpen && rootRef.current ? placeMenu(rootRef.current) : false)
         }}
       >
         <span className="phone-field-flag" aria-hidden="true">{country.flag}</span>
@@ -126,6 +128,7 @@ export default function PhoneField({
                     setCountryId(item.id)
                     emit(item.id, national)
                     setOpen(false)
+                    setOpensUp(false)
                   }}
                 >
                   <span className="phone-field-flag" aria-hidden="true">{item.flag}</span>

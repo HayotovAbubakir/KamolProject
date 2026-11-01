@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/useApp'
 import { replyPreview } from '../lib/chatReply'
 
@@ -77,8 +77,11 @@ export default function ChatCompose({
 }) {
   const [draft, setDraft] = useState('')
   const [pendingFile, setPendingFile] = useState(null)
-  const [previewUrl, setPreviewUrl] = useState('')
   const [recording, setRecording] = useState(false)
+  const previewUrl = useMemo(() => {
+    if (!pendingFile || !(pendingFile.type || '').startsWith('image/')) return ''
+    return URL.createObjectURL(pendingFile)
+  }, [pendingFile])
   const [seconds, setSeconds] = useState(0)
   const fileRef = useRef(null)
   const inputRef = useRef(null)
@@ -97,18 +100,10 @@ export default function ChatCompose({
   const { showToast } = useApp()
 
   useEffect(() => {
-    if (!pendingFile) {
-      setPreviewUrl('')
-      return undefined
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
     }
-    if ((pendingFile.type || '').startsWith('image/')) {
-      const url = URL.createObjectURL(pendingFile)
-      setPreviewUrl(url)
-      return () => URL.revokeObjectURL(url)
-    }
-    setPreviewUrl('')
-    return undefined
-  }, [pendingFile])
+  }, [previewUrl])
 
   useEffect(() => {
     if (reply) inputRef.current?.focus()

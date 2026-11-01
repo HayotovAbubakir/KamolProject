@@ -48,10 +48,6 @@ export default function MobileDock() {
   const [moreOpen, setMoreOpen] = useState(false)
 
   useEffect(() => {
-    setMoreOpen(false)
-  }, [location.pathname])
-
-  useEffect(() => {
     document.body.classList.toggle('modal-open', moreOpen)
     return () => document.body.classList.remove('modal-open')
   }, [moreOpen])

@@ -13,13 +13,14 @@
  * /help — Yordam
  */
 
-const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
-const API_BASE = process.env.API_BASE || 'http://localhost:4028';
+const env = globalThis.process?.env ?? {};
+const BOT_TOKEN = env.TELEGRAM_BOT_TOKEN;
+const API_BASE = env.API_BASE || 'http://localhost:4028';
 
 if (!BOT_TOKEN) {
   console.error('❌ TELEGRAM_BOT_TOKEN o\'rnatilmagan!');
   console.log('   .env fayl yarating: TELEGRAM_BOT_TOKEN=your_token_here');
-  process.exit(1);
+  if (typeof globalThis.process !== 'undefined') globalThis.process.exit(1);
 }
 
 const TG_API = `https://api.telegram.org/bot${BOT_TOKEN}`;

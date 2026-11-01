@@ -1,5 +1,5 @@
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Reveal from '../components/Reveal'
 import ProjectVisual from '../components/ProjectVisual'
 import ModalPortal from '../components/ModalPortal'
@@ -54,19 +54,37 @@ export default function Cart() {
   const [payOpen, setPayOpen] = useState(false)
   const [pendingRemove, setPendingRemove] = useState(null)
   const [deleteWait, setDeleteWait] = useState(3)
+  const deleteTimerRef = useRef(null)
   const canceled = searchParams.get('canceled') === '1'
 
   const subtotal = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
   const isEmpty = cartItems.length === 0
 
-  useEffect(() => {
-    if (!pendingRemove) return undefined
+  const stopDeleteWait = () => {
+    if (deleteTimerRef.current) {
+      window.clearInterval(deleteTimerRef.current)
+      deleteTimerRef.current = null
+    }
+  }
+
+  const prepareRemove = (payload) => {
+    stopDeleteWait()
+    setPendingRemove(payload)
     setDeleteWait(3)
-    const timer = window.setInterval(() => {
-      setDeleteWait((current) => Math.max(0, current - 1))
+    deleteTimerRef.current = window.setInterval(() => {
+      setDeleteWait((current) => {
+        const next = Math.max(0, current - 1)
+        if (next === 0) {
+          stopDeleteWait()
+        }
+        return next
+      })
     }, 1000)
-    return () => window.clearInterval(timer)
-  }, [pendingRemove?.id])
+  }
+
+  useEffect(() => {
+    return () => stopDeleteWait()
+  }, [])
 
   useEffect(() => {
     if (!pendingRemove && !payOpen) return undefined
@@ -190,7 +208,7 @@ export default function Cart() {
                           className="cart-remove"
                           aria-label={copy.remove}
                           title={copy.remove}
-                          onClick={() => setPendingRemove({ id: item.id, name: item.name })}
+                          onClick={() => prepareRemove({ id: item.id, name: item.name })}
                         >
                           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                             <path
@@ -289,7 +307,7 @@ export default function Cart() {
                   <button
                     type="button"
                     className="btn btn-secondary btn-block"
-                    onClick={() => setPendingRemove({ id: 'all', name: '' })}
+                    onClick={() => prepareRemove({ id: 'all', name: '' })}
                   >
                     {t('cart.clear')}
                   </button>
@@ -348,7 +366,10 @@ export default function Cart() {
         <ModalPortal>
         <div
           className="modal-backdrop confirm-backdrop"
-          onClick={() => setPendingRemove(null)}
+          onClick={() => {
+            stopDeleteWait()
+            setPendingRemove(null)
+          }}
         >
           <div
             className="confirm-dialog"
@@ -376,7 +397,10 @@ export default function Cart() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => setPendingRemove(null)}
+                onClick={() => {
+                  stopDeleteWait()
+                  setPendingRemove(null)
+                }}
               >
                 {t('owner.dismiss')}
               </button>
@@ -385,6 +409,7 @@ export default function Cart() {
                 className="btn btn-danger"
                 disabled={deleteWait > 0}
                 onClick={async () => {
+                  stopDeleteWait()
                   if (pendingRemove.id === 'all') await clearCart()
                   else await removeItem(pendingRemove.id)
                   setPendingRemove(null)

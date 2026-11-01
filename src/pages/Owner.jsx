@@ -104,14 +104,9 @@ export default function Owner() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const tabParam = searchParams.get('tab')
-  const [tab, setTab] = useState(OWNER_TABS.includes(tabParam) ? tabParam : 'overview')
-
-  useEffect(() => {
-    setTab(OWNER_TABS.includes(tabParam) ? tabParam : 'overview')
-  }, [tabParam])
+  const tab = OWNER_TABS.includes(tabParam) ? tabParam : 'overview'
 
   const goTab = (id) => {
-    setTab(id)
     if (id === 'overview') setSearchParams({})
     else setSearchParams({ tab: id })
   }
@@ -146,9 +141,6 @@ export default function Owner() {
   const [activeUserId, setActiveUserId] = useState('')
   const [chatFullscreen, setChatFullscreen] = useChatFullscreen()
   const chatUserParam = searchParams.get('user')
-  useEffect(() => {
-    if (chatUserParam) setActiveUserId(chatUserParam)
-  }, [chatUserParam])
   const [pendingDelete, setPendingDelete] = useState(null)
   const [eskizPhone, setEskizPhone] = useState('')
   const [eskizAuthStatus, setEskizAuthStatus] = useState(null)
@@ -156,18 +148,17 @@ export default function Owner() {
   const [eskizBusy, setEskizBusy] = useState(false)
   const [eskizAttempted, setEskizAttempted] = useState(false)
   const users = listUsers()
-  const resolvedUserId =
+  const validChatUserParam = chatUserParam && users.some((item) => item.id === chatUserParam)
+    ? chatUserParam
+    : ''
+  const resolvedUserId = validChatUserParam || (
     activeUserId && users.some((item) => item.id === activeUserId)
       ? activeUserId
       : users[0]?.id || ''
+  )
   const thread = resolvedUserId ? getThread(resolvedUserId) : []
   const [chatReply, setChatReply] = useState(null)
   const activeUser = users.find((item) => item.id === resolvedUserId)
-
-  useEffect(() => {
-    if (resolvedUserId) openChatThread(resolvedUserId)
-    setChatReply(null)
-  }, [resolvedUserId, openChatThread])
 
   useEffect(() => {
     if (tab !== 'chat' || !resolvedUserId) return undefined

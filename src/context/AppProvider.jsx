@@ -1532,11 +1532,6 @@ export function AppProvider({ children }) {
     })
   }, [isOwner, locale, runBusy, showToast])
 
-  useEffect(() => {
-    if (!isOwner) return
-    refreshOwnerData()
-  }, [isOwner, refreshOwnerData, projects.length])
-
   const value = useMemo(() => ({
     projects,
     socialContent,

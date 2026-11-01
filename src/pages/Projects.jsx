@@ -186,15 +186,28 @@ export default function Projects() {
   const navigate = useNavigate()
   const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
   const [searchParams, setSearchParams] = useSearchParams()
+  const requestedOrder = searchParams.get('order')
+  const requestedCategory = searchParams.get('category')
+  const validServices = ['interior', 'exterior', 'technical']
   const [query, setQuery] = useState('')
-  const [category, setCategory] = useState('all')
+  const [category, setCategory] = useState(() => (
+    validServices.includes(requestedCategory) ? requestedCategory : 'all'
+  ))
   const [beds, setBeds] = useState('all')
   const [areaBand, setAreaBand] = useState('all')
   const [stories, setStories] = useState('all')
   const [style, setStyle] = useState('all')
-  const [service, setService] = useState('interior')
-  const [orderOpen, setOrderOpen] = useState(false)
-  const [orderService, setOrderService] = useState('interior')
+  const [service, setService] = useState(() => (
+    validServices.includes(requestedCategory) ? requestedCategory : (
+      validServices.includes(requestedOrder) ? requestedOrder : 'interior'
+    )
+  ))
+  const [orderOpen, setOrderOpen] = useState(() => (
+    Boolean(requestedOrder) && requestedOrder !== 'technical' && validServices.includes(requestedOrder) && !isOwner
+  ))
+  const [orderService, setOrderService] = useState(() => (
+    validServices.includes(requestedOrder) ? requestedOrder : 'interior'
+  ))
   const [orderPlan, setOrderPlan] = useState('basic')
   const [area, setArea] = useState('100')
   const [orderName, setOrderName] = useState('')
@@ -311,52 +324,15 @@ export default function Projects() {
   const technicalOnly = category === 'technical'
 
   useEffect(() => {
-    const requestedOrder = searchParams.get('order')
-    const requestedCategory = searchParams.get('category')
-    const valid = ['interior', 'exterior', 'technical']
-
-    if (valid.includes(requestedCategory)) {
-      setCategory(requestedCategory)
-      setService(requestedCategory)
-    }
-
-    if (requestedOrder === 'technical') {
-      setCategory('technical')
-      setService('technical')
-      setSearchParams((current) => {
-        const next = new URLSearchParams(current)
-        next.delete('order')
-        next.set('category', 'technical')
-        return next
-      }, { replace: true })
-      navigate(contactTo, { replace: true })
-      return
-    }
-
-    if (!valid.includes(requestedOrder)) return
-    if (isOwner) {
-      navigate('/owner?tab=projects', { replace: true })
-      return
-    }
-
-    setCategory(requestedOrder)
-    setService(requestedOrder)
-    setOrderService(requestedOrder)
-    setOrderPlan('basic')
-    setOrderError('')
-    setOrderSuccess(false)
-    setOrderName(user ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : '')
-    setOrderPhone(user?.phone || '')
-    setOrderOpen(true)
+    if (requestedOrder !== 'technical') return
     setSearchParams((current) => {
       const next = new URLSearchParams(current)
       next.delete('order')
-      next.set('category', requestedOrder)
+      next.set('category', 'technical')
       return next
     }, { replace: true })
-    // Mount-only: apply deep links once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    navigate(contactTo, { replace: true })
+  }, [contactTo, navigate, requestedOrder, setSearchParams])
 
   return (
     <div className="projects-page">
