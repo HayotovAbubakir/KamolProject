@@ -4,7 +4,12 @@ import Spinner from './Spinner'
 import ModalPortal from './ModalPortal'
 import PhoneField from './PhoneField'
 import SuggestField from './SuggestField'
-import { browserCountryHint, isUzbekCountry, listCountryOptions } from '../lib/countries'
+import {
+  browserCountryHint,
+  countryLabel,
+  isUzbekCountry,
+  listCountryOptions,
+} from '../lib/countries'
 import { phoneAuthErrorMessage } from '../lib/firebasePhoneAuth'
 import { smsErrorMessage } from '../lib/smsErrorMessage'
 
@@ -58,6 +63,7 @@ export default function AuthModal() {
     completeRegister,
     loginWithGoogle,
     googleEnabled,
+    detectedCountry,
     locale,
     t,
     showToast,
@@ -96,11 +102,17 @@ export default function AuthModal() {
   const isLogin = authMode === 'login'
   const isReset = isLogin && resetStep !== 'closed'
   const isPhoneLogin = isLogin && phoneLoginStep !== 'closed'
-  const requiresPhone = isUzbekCountry(form.country)
+  const requiresPhone = isUzbekCountry(detectedCountry || form.country)
+  const canUseUzbekSms = isUzbekCountry(detectedCountry || browserCountryHint())
+  const registerPayload = {
+    ...form,
+    country: detectedCountry || form.country,
+    phone: isUzbekCountry(detectedCountry || form.country) ? form.phone : '',
+  }
 
   const resetFields = () => {
     setError('')
-    setForm({ ...emptyForm, country: browserCountryHint() })
+    setForm({ ...emptyForm, country: detectedCountry || browserCountryHint() })
     setAutofillGuard(true)
     setResetStep('closed')
     setResetPhone('')
@@ -134,6 +146,7 @@ export default function AuthModal() {
     const phoneError = phoneAuthErrorMessage(code, t)
     if (phoneError) return phoneError
     if (code === 'phone') return t('auth.errorPhone')
+    if (code === 'phone_country_not_supported') return t('auth.errorPhoneCountryNotSupported')
     if (code === 'country_required') return t('auth.errorCountryRequired')
     if (code === 'phone_exists') return t('auth.errorPhoneExists')
     if (code === 'phone_verification_required') return t('auth.errorPhoneVerificationRequired')
@@ -149,6 +162,7 @@ export default function AuthModal() {
     if (smsError) return smsError
     if (code === 'invalid_phone_account') return t('auth.errorPhoneAccountNotFound')
     if (code === 'rate_limited') return t('auth.errorRateLimited')
+    if (code === 'service_unavailable') return t('auth.errorServiceUnavailable')
     return t('auth.errorValidation')
   }
 
@@ -224,6 +238,9 @@ export default function AuthModal() {
           setError(t('auth.errorOwnerPasswordRotation'))
         }
         else if (result.error === 'rate_limited') setError(t('auth.errorRateLimited'))
+        else if (result.error === 'service_unavailable') {
+          setError(t('auth.errorServiceUnavailable'))
+        }
         else setError(t('auth.errorValidation'))
       }
       return
@@ -240,14 +257,14 @@ export default function AuthModal() {
       return
     }
 
-    const result = await startRegister(form)
+    const result = await startRegister(registerPayload)
     setBusy(false)
     if (!result.ok) {
       setError(mapRegisterError(result.error))
       return
     }
     setPendingEmail(String(form.email || '').trim().toLowerCase())
-    setPendingPhone(form.phone)
+    setPendingPhone(registerPayload.phone)
     setRegisterStep('verify')
     setForm((prev) => ({ ...prev, code: '', phoneCode: '' }))
   }
@@ -255,7 +272,7 @@ export default function AuthModal() {
   const resendCode = async () => {
     setBusy(true)
     setError('')
-    const result = await startRegister(form)
+    const result = await startRegister(registerPayload)
     setBusy(false)
     if (!result.ok) setError(mapRegisterError(result.error))
   }
@@ -302,19 +319,19 @@ export default function AuthModal() {
               ? t('auth.phoneLogin')
               : isLogin ? t('auth.welcome') : t('auth.create')}
         </h2>
-        <p className="modal-subtitle">
+        {!isPhoneLogin ? (
+          <p className="modal-subtitle">
           {isReset
             ? resetStep === 'phone'
               ? t('auth.resetSubtitle')
               : t('auth.resetCodeSubtitle')
-            : isPhoneLogin
-              ? t('auth.phoneNeedsVerification')
-              : isLogin
+            : isLogin
             ? t('auth.loginSubtitle')
             : registerStep === 'verify'
-                ? `${t('auth.verifySubtitle').replace('{email}', pendingEmail)}${pendingPhone ? ` ${t('auth.phoneNeedsVerification')}` : ''}`
+                ? t('auth.verifySubtitle').replace('{email}', pendingEmail)
               : t('auth.registerSubtitle')}
-        </p>
+          </p>
+        ) : null}
 
         {!isReset && !isPhoneLogin && googleEnabled && (isLogin || registerStep === 'details') ? (
           <>
@@ -356,7 +373,8 @@ export default function AuthModal() {
                 id={isReset ? 'reset-phone' : 'login-phone'}
                 value={isReset ? resetPhone : phoneLoginPhone}
                 required
-                defaultCountryId={browserCountryHint()}
+                defaultCountryId="UZ"
+                countryLocked
                 onChange={isReset ? setResetPhone : setPhoneLoginPhone}
               />
             </div>
@@ -527,30 +545,36 @@ export default function AuthModal() {
               </div>
               <label className="field">
                 <span>{t('profile.country')}</span>
-                <SuggestField
-                  value={form.country}
-                  options={countries}
-                  placeholder={t('profile.countryPlaceholder')}
-                  required
-                  onChange={(country) => setForm((prev) => ({
-                    ...prev,
-                    country,
-                    phoneCode: '',
-                  }))}
-                />
+                {detectedCountry ? (
+                  <input value={countryLabel(detectedCountry, locale)} readOnly aria-readonly="true" />
+                ) : (
+                  <SuggestField
+                    value={form.country}
+                    options={countries}
+                    placeholder={t('profile.countryPlaceholder')}
+                    required
+                    onChange={(country) => setForm((prev) => ({
+                      ...prev,
+                      country,
+                      phone: '',
+                      phoneCode: '',
+                    }))}
+                  />
+                )}
               </label>
-              <div className="field">
-                <label htmlFor="phone">
-                  {requiresPhone ? t('auth.phone') : t('auth.phoneOptional')}
-                </label>
-                <PhoneField
-                  id="phone"
-                  value={form.phone}
-                  required={requiresPhone}
-                  defaultCountryId={form.country || 'UZ'}
-                  onChange={(phone) => setForm((prev) => ({ ...prev, phone }))}
-                />
-              </div>
+              {requiresPhone ? (
+                <div className="field">
+                  <label htmlFor="phone">{t('auth.phone')}</label>
+                  <PhoneField
+                    id="phone"
+                    value={form.phone}
+                    required
+                    defaultCountryId="UZ"
+                    countryLocked
+                    onChange={(phone) => setForm((prev) => ({ ...prev, phone }))}
+                  />
+                </div>
+              ) : null}
               <div className="field">
                 <label htmlFor="auth-email">{t('auth.email')}</label>
                 <input
@@ -618,7 +642,7 @@ export default function AuthModal() {
               />
             </div>
           ) : null}
-          {isLogin && !isReset && !isPhoneLogin ? (
+          {isLogin && !isReset && canUseUzbekSms ? (
             <button
               type="button"
               className="auth-resend-link"
@@ -631,7 +655,7 @@ export default function AuthModal() {
               {t('auth.forgotPassword')}
             </button>
           ) : null}
-          {isLogin && !isReset && !isPhoneLogin ? (
+          {!isReset && !isPhoneLogin && isLogin && canUseUzbekSms ? (
             <button
               type="button"
               className="auth-phone-login-trigger"

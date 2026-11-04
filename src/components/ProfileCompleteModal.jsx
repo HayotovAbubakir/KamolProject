@@ -171,6 +171,7 @@ export default function ProfileCompleteModal() {
                 options={countries}
                 placeholder={t('profile.countryPlaceholder')}
                 required
+                disabled={requiresUzbekPhone(user.country, user.phone)}
                 onChange={(country) => {
                   setForm((prev) => ({ ...prev, country }))
                   setPhoneCode('')
@@ -190,6 +191,7 @@ export default function ProfileCompleteModal() {
                 value={form.phone}
                 required={requiresUzbekPhone(form.country, user.phone)}
                 defaultCountryId={form.country || 'UZ'}
+                countryLocked={requiresUzbekPhone(user.country, user.phone)}
                 onChange={(phone) => {
                   setForm((prev) => ({ ...prev, phone }))
                   setPhoneCode('')

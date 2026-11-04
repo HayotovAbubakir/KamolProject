@@ -1,10 +1,5 @@
 const ESKIZ_API = 'https://notify.eskiz.uz/api'
-const ESKIZ_TEST_MESSAGE = 'Bu Eskiz dan test'
 const MAX_LOGGED_RESPONSE_LENGTH = 2000
-
-export function isEskizTestMode(env) {
-  return String(env.ESKIZ_TEST_MODE || '').trim().toLowerCase() === 'true'
-}
 
 function redactResponseValue(value, secrets, key = '') {
   if (/token|password|authorization|phone|mobile|email|otp|code/i.test(key)) {
@@ -101,25 +96,14 @@ async function requestEskizToken(env, fetchImpl) {
   }
 }
 
-export async function checkEskizAuthentication(env, fetchImpl = fetch) {
-  const result = await requestEskizToken(env, fetchImpl)
-  return { ok: result.ok, httpStatus: result.httpStatus, error: result.error || null }
-}
-
-export async function sendUserSms(env, phone, message, fetchImpl = fetch, beforeSend) {
+export async function sendUserSms(env, phone, message, fetchImpl = fetch) {
   const mobile = String(phone || '').replace(/\D/g, '')
-  const text = isEskizTestMode(env)
-    ? ESKIZ_TEST_MESSAGE
-    : String(message || '').trim().slice(0, 1000)
+  const text = String(message || '').trim().slice(0, 1000)
   if (!mobile || !text) return { ok: false, error: 'sms_not_configured' }
 
   const auth = await requestEskizToken(env, fetchImpl)
   if (!auth.ok) {
     return { ok: false, error: auth.error, authHttpStatus: auth.httpStatus }
-  }
-
-  if (beforeSend && !(await beforeSend())) {
-    return { ok: false, error: 'eskiz_test_already_sent', authHttpStatus: auth.httpStatus }
   }
 
   try {

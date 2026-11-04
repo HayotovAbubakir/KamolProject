@@ -14,8 +14,7 @@
    npx wrangler secret put ESKIZ_PASSWORD
    npx wrangler secret put ESKIZ_FROM
    ```
-   `ESKIZ_FROM` is optional; use a sender name approved by Eskiz or leave it unset to use `4546`. Activate the Eskiz SMS account and ensure it has balance. Never put Eskiz credentials in GitHub or frontend `.env` files.
-   Set the Worker variable `ESKIZ_TEST_MODE` to `true` only for transport diagnostics. In that mode, OTP flows are disabled; sign in as the owner, open `/owner`, and use the Eskiz authentication check before sending the single test SMS. The backend blocks repeat attempts and sends exactly `Bu Eskiz dan test`. A `200` response only means Eskiz accepted the request, not that the carrier delivered it. Check the Eskiz report and phone, then set `ESKIZ_TEST_MODE` to `false` and deploy before using any OTP flow.
+   `ESKIZ_FROM` is optional; use the sender name approved in the Eskiz contract or leave it unset to use `4546`. Activate the Eskiz SMS account and ensure it has balance. The Worker uses these credentials only for Uzbekistan (`+998`) verification SMS. Registration country is taken from Cloudflare's request location: people in Uzbekistan must verify a fixed `+998` number; people elsewhere verify their required email instead, with no SMS sent. Never put Eskiz credentials in GitHub or frontend `.env` files.
 Copy the D1 **database_id** into [`wrangler.toml`](wrangler.toml) (`database_id = "..."`).
 
 ## 2. Migrate schema

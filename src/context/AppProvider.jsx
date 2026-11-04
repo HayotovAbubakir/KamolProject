@@ -164,6 +164,7 @@ export function AppProvider({ children }) {
   const [googleClientId, setGoogleClientId] = useState(() =>
     String(import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim(),
   )
+  const [detectedCountry, setDetectedCountry] = useState('')
   const [locale, setLocale] = useState(() => {
     try {
       return localStorage.getItem('kamol-locale') || 'uz'
@@ -371,6 +372,8 @@ export function AppProvider({ children }) {
         if (data.publicConfig?.googleClientId) {
           setGoogleClientId(String(data.publicConfig.googleClientId).trim())
         }
+        const country = String(data.publicConfig?.country || '').trim().toUpperCase()
+        if (/^[A-Z]{2}$/.test(country) && country !== 'XX') setDetectedCountry(country)
         if (Array.isArray(data.savedIds) || data.cartItems) {
           setUser(withRole(data.user))
           applyWorkspace(data)
@@ -389,14 +392,18 @@ export function AppProvider({ children }) {
         const knownClientId =
           String(import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim() ||
           String(data?.publicConfig?.googleClientId || '').trim()
-        if (!knownClientId) {
+        if (!knownClientId || !data?.publicConfig?.country) {
           try {
             const cfg = await api.config()
             if (alive && cfg?.googleClientId) {
               setGoogleClientId(String(cfg.googleClientId).trim())
             }
+            const country = String(cfg?.country || '').trim().toUpperCase()
+            if (alive && /^[A-Z]{2}$/.test(country) && country !== 'XX') {
+              setDetectedCountry(country)
+            }
           } catch {
-            /* worker may not have /api/config yet */
+            /* The boot response remains the location source when config is unavailable. */
           }
         }
         if (alive) setReady(true)
@@ -477,7 +484,8 @@ export function AppProvider({ children }) {
     const selectedCountry = String(country || '').trim().toUpperCase()
     if (!/^[A-Z]{2}$/.test(selectedCountry)) return { ok: false, error: 'country_required' }
     const requiresPhone = isUzbekCountry(selectedCountry)
-    const cleanPhone = phone ? normalizePhone(phone) : null
+    if (phone && !requiresPhone) return { ok: false, error: 'phone_country_not_supported' }
+    const cleanPhone = phone ? normalizeUzPhone(phone) : null
     if (requiresPhone && !normalizeUzPhone(phone)) return { ok: false, error: 'phone' }
     if (phone && !cleanPhone) return { ok: false, error: 'phone' }
     return runBusy(async () => {
@@ -581,7 +589,7 @@ export function AppProvider({ children }) {
   }, [closeAuth, hydrateUserData, locale, runBusy, showToast])
 
   const startPhoneVerification = useCallback(async (phone) => {
-    const normalizedPhone = normalizePhone(phone)
+    const normalizedPhone = normalizeUzPhone(phone)
     if (!normalizedPhone) return { ok: false, error: 'phone' }
     return runBusy(async () => {
       try {
@@ -608,7 +616,11 @@ export function AppProvider({ children }) {
         const result = await signInWithGoogleAccount(googleClientId)
         if (!result.ok) return result
         if (!result.accessToken) return { ok: false, error: 'google' }
-        const data = await api.loginGoogle(result.accessToken, locale, browserCountryHint())
+        const data = await api.loginGoogle(
+          result.accessToken,
+          locale,
+          detectedCountry || browserCountryHint(),
+        )
         await hydrateUserData(data.user)
         closeAuth()
         if (data.needsPassword) {
@@ -627,7 +639,7 @@ export function AppProvider({ children }) {
         return { ok: false, error: err.code || 'google' }
       }
     })
-  }, [closeAuth, googleClientId, hydrateUserData, locale, runBusy, showToast])
+  }, [closeAuth, detectedCountry, googleClientId, hydrateUserData, locale, runBusy, showToast])
 
   const logout = useCallback(async () => {
     try {
@@ -662,10 +674,16 @@ export function AppProvider({ children }) {
     if (patch.country != null && !/^[A-Z]{2}$/.test(nextCountry)) {
       return { ok: false, error: 'country_required' }
     }
+    if (requiresUzbekPhone(user.country, user.phone) && !isUzbekCountry(nextCountry)) {
+      return { ok: false, error: 'country_locked' }
+    }
     if (patch.country != null) next.country = nextCountry
     let phoneChanged = false
     if (patch.phone != null) {
-      const cleanPhone = patch.phone ? normalizePhone(patch.phone) : null
+      if (patch.phone && !isUzbekCountry(nextCountry)) {
+        return { ok: false, error: 'phone_country_not_supported' }
+      }
+      const cleanPhone = patch.phone ? normalizeUzPhone(patch.phone) : null
       if (patch.phone && !cleanPhone) return { ok: false, error: 'phone' }
       if (requiresPhone && !normalizeUzPhone(patch.phone)) {
         return { ok: false, error: 'phone' }
@@ -1569,6 +1587,7 @@ export function AppProvider({ children }) {
       }
     },
     weakPassword,
+    detectedCountry,
     phonePromptOpen,
     emailPromptOpen,
     sendEmailCode: (force = false) => api.sendEmailCode(locale, force),
@@ -1661,6 +1680,7 @@ export function AppProvider({ children }) {
     updateProfile,
     changePassword,
     weakPassword,
+    detectedCountry,
     phonePromptOpen,
     emailPromptOpen,
     googleClientId,

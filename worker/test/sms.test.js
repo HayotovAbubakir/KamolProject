@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  checkEskizAuthentication,
   formatSmsVerificationMessage,
-  isEskizTestMode,
   sendUserSms,
 } from '../src/sms.js'
 
@@ -47,34 +45,6 @@ test('Eskiz sends the SMS to the requested phone with multipart fields and a Bea
     'Kamol Project verification code: 123456',
   )
   assert.equal(requests[1].options.body.get('from'), '4546')
-})
-
-test('Eskiz test mode forces the exact transport-test message', async () => {
-  const requests = []
-  const fetchImpl = async (url, options) => {
-    requests.push({ url, options })
-    return requests.length === 1
-      ? jsonResponse({ data: { token: 'temporary-token' } })
-      : jsonResponse({ id: 'sms-request-id', status: 'waiting' })
-  }
-
-  assert.equal(isEskizTestMode({ ESKIZ_TEST_MODE: 'true' }), true)
-  const result = await sendUserSms({
-    ESKIZ_EMAIL: 'account@example.com',
-    ESKIZ_PASSWORD: 'secret',
-    ESKIZ_TEST_MODE: 'true',
-  }, '+998 90 123 45 67', 'Verification code: 123456', fetchImpl)
-
-  assert.deepEqual(result, {
-    ok: true,
-    delivery: 'accepted_by_eskiz',
-    authHttpStatus: 200,
-    httpStatus: 200,
-    providerStatus: 'waiting',
-    responseBody: '{"id":"sms-request-id","status":"waiting"}',
-  })
-  assert.equal(requests[1].options.body.get('message'), 'Bu Eskiz dan test')
-  assert.equal(requests[1].options.body.get('message').length, 17)
 })
 
 test('Eskiz verification messages are localized', () => {
@@ -137,13 +107,6 @@ test('Eskiz auth failures include HTTP status, sanitize logs, and prevent SMS se
     assert.doesNotMatch(logs, /private-password|account@example\.com|\+998901234567|123456/)
     assert.match(logs, /\[redacted\]/)
 
-    const auth = await checkEskizAuthentication({
-      ESKIZ_EMAIL: 'account@example.com',
-      ESKIZ_PASSWORD: 'private-password',
-    }, async () => jsonResponse({ data: { token: 'secret-token' } }))
-    assert.deepEqual(auth, { ok: true, httpStatus: 200, error: null })
-    assert.doesNotMatch(JSON.stringify(auth), /secret-token/)
-    assert.doesNotMatch(logged.join('\n'), /secret-token/)
   } finally {
     console.error = originalError
     console.log = originalLog
@@ -194,23 +157,4 @@ test('SMS response body returned to the owner redacts sensitive fields', async (
     '{"status":"waiting","phone":"[redacted]","code":"[redacted]","token":"[redacted]"}',
   )
   assert.doesNotMatch(result.responseBody, /998901234567|123456|secret-token/)
-})
-
-test('one-time guard prevents the Eskiz SMS request after authentication', async () => {
-  let calls = 0
-  const result = await sendUserSms({
-    ESKIZ_EMAIL: 'account@example.com',
-    ESKIZ_PASSWORD: 'secret',
-    ESKIZ_TEST_MODE: 'true',
-  }, '+998901234567', 'ignored by test mode', async () => {
-    calls += 1
-    return jsonResponse({ data: { token: 'temporary-token' } })
-  }, async () => false)
-
-  assert.deepEqual(result, {
-    ok: false,
-    error: 'eskiz_test_already_sent',
-    authHttpStatus: 200,
-  })
-  assert.equal(calls, 1)
 })

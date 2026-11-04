@@ -1463,6 +1463,10 @@ html[data-theme='dark'] .nav-cart:hover {
   gap: 0.75rem;
 }
 
+.profile-contact-email-only .field {
+  grid-column: 1 / -1;
+}
+
 .field {
   display: grid;
   gap: 0.4rem;
@@ -1624,6 +1628,10 @@ html[data-theme='dark'] .style-picker-options {
   border-radius: 12px;
   background: var(--surface);
   color: var(--ink);
+}
+
+.field .phone-field-code.is-locked {
+  cursor: default;
 }
 
 .phone-field-flag {
@@ -10894,7 +10902,7 @@ body.chat-drag-select * {
 .project-detail-media img {
   width: 100%;
   height: min(62vh, 560px);
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 22px;
   border: 1px solid var(--line);
   transition: transform 280ms cubic-bezier(0.2, 0.75, 0.25, 1);
@@ -11120,48 +11128,6 @@ body.chat-drag-select * {
   flex-wrap: wrap;
   gap: 0.65rem;
   margin-top: 1.15rem;
-}
-
-.owner-eskiz-test {
-  display: grid;
-  gap: 0.8rem;
-  width: 100%;
-  max-width: 760px;
-}
-
-.owner-eskiz-test h2,
-.owner-eskiz-test p {
-  margin: 0;
-}
-
-.owner-eskiz-test-form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 0.8rem;
-}
-
-.owner-eskiz-result {
-  display: grid;
-  gap: 0.25rem;
-}
-
-.owner-eskiz-response {
-  max-width: 100%;
-  margin: 0;
-  padding: 0.7rem;
-  overflow: auto;
-  border-radius: 8px;
-  background: var(--surface);
-  font-size: 0.78rem;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-@media (max-width: 560px) {
-  .owner-eskiz-test-form {
-    grid-template-columns: 1fr;
-  }
 }
 
 .owner-projects-layout {

@@ -16,6 +16,7 @@ export default function PhoneField({
   onChange,
   required = false,
   defaultCountryId = 'UZ',
+  countryLocked = false,
 }) {
   const { locale, t } = useApp()
   const [countryId, setCountryId] = useState(() => splitPhone(value, defaultCountryId).countryId)
@@ -24,9 +25,11 @@ export default function PhoneField({
   const [query, setQuery] = useState('')
   const rootRef = useRef(null)
   const searchRef = useRef(null)
-  const activeCountryId = value
-    ? splitPhone(value, countryId || defaultCountryId).countryId
-    : (countryId || defaultCountryId)
+  const activeCountryId = countryLocked
+    ? defaultCountryId
+    : value
+      ? splitPhone(value, countryId || defaultCountryId).countryId
+      : (countryId || defaultCountryId)
 
   const options = useMemo(() => {
     const collator = new Intl.Collator(locale || 'uz')
@@ -70,7 +73,8 @@ export default function PhoneField({
 
   const country = phoneCountry(activeCountryId)
   const label = countryLabel(country.id, locale)
-  const national = value ? splitPhone(value, activeCountryId).national : ''
+  const parsedValue = value ? splitPhone(value, activeCountryId) : null
+  const national = parsedValue?.countryId === activeCountryId ? parsedValue.national : ''
   const needle = foldName(query.trim())
   const matches = options.filter((item) => {
     if (!needle) return true
@@ -84,22 +88,29 @@ export default function PhoneField({
 
   return (
     <div className={`phone-field ${open ? 'is-open' : ''} ${opensUp ? 'is-up' : ''}`} ref={rootRef}>
-      <button
-        type="button"
-        className="phone-field-code"
-        aria-expanded={open}
-        aria-label={label}
-        onClick={() => {
-          setQuery('')
-          const nextOpen = !open
-          setOpen(nextOpen)
-          setOpensUp(nextOpen && rootRef.current ? placeMenu(rootRef.current) : false)
-        }}
-      >
-        <span className="phone-field-flag" aria-hidden="true">{country.flag}</span>
-        <span>+{country.dial}</span>
-      </button>
-      {open ? (
+      {countryLocked ? (
+        <span className="phone-field-code is-locked" aria-label={label}>
+          <span className="phone-field-flag" aria-hidden="true">{country.flag}</span>
+          <span>+{country.dial}</span>
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="phone-field-code"
+          aria-expanded={open}
+          aria-label={label}
+          onClick={() => {
+            setQuery('')
+            const nextOpen = !open
+            setOpen(nextOpen)
+            setOpensUp(nextOpen && rootRef.current ? placeMenu(rootRef.current) : false)
+          }}
+        >
+          <span className="phone-field-flag" aria-hidden="true">{country.flag}</span>
+          <span>+{country.dial}</span>
+        </button>
+      )}
+      {!countryLocked && open ? (
         <div className="suggest-field-list phone-code-list">
           <input
             ref={searchRef}
@@ -146,11 +157,11 @@ export default function PhoneField({
         inputMode="numeric"
         autoComplete="tel-national"
         placeholder={country.id === 'UZ' ? '90 123 45 67' : '202 555 0143'}
-        value={formatNational(countryId, national)}
+        value={formatNational(activeCountryId, national)}
         required={required}
         onChange={(event) => {
           const digits = event.target.value.replace(/\D/g, '').slice(0, country.max)
-          emit(countryId, digits)
+          emit(activeCountryId, digits)
         }}
       />
     </div>

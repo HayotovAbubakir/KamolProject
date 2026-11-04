@@ -7,24 +7,32 @@ async function request(path, options = {}) {
   }
 
   const timeout = AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined
-  const res = await fetch(`${API_BASE}${path}`, {
-    credentials: 'include',
-    ...options,
-    headers,
-    signal: options.signal || timeout,
-    body:
-      options.body && !(options.body instanceof FormData) && typeof options.body !== 'string'
-        ? JSON.stringify(options.body)
-        : options.body,
-  })
+  let res
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      credentials: 'include',
+      ...options,
+      headers,
+      signal: options.signal || timeout,
+      body:
+        options.body && !(options.body instanceof FormData) && typeof options.body !== 'string'
+          ? JSON.stringify(options.body)
+          : options.body,
+    })
+  } catch {
+    const err = new Error('service_unavailable')
+    err.code = 'service_unavailable'
+    throw err
+  }
 
   const contentType = res.headers.get('content-type') || ''
   const data = contentType.includes('application/json') ? await res.json() : null
 
   if (!res.ok) {
-    const err = new Error(data?.error || 'request_failed')
+    const code = data?.error || (res.status >= 500 ? 'service_unavailable' : 'request_failed')
+    const err = new Error(code)
     err.status = res.status
-    err.code = data?.error || 'request_failed'
+    err.code = code
     err.data = data
     throw err
   }
@@ -155,9 +163,6 @@ export const api = {
       { method: 'DELETE' },
     ),
   adminStats: () => request('/api/admin/stats'),
-  checkEskizAuth: () => request('/api/admin/sms/auth-check', { method: 'POST' }),
-  sendEskizTestSms: (phone) =>
-    request('/api/admin/sms/test', { method: 'POST', body: { phone } }),
 }
 
 export function fileDownloadUrl(fileId) {

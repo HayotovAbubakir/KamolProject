@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
-import { Crown, Trophy } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ChevronDown, Crown, Trophy } from 'lucide-react';
 import { PlaceMedal } from '@/components/icons/RankIcons';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState } from '@/components/EmptyState';
@@ -36,6 +36,7 @@ export function LeaderboardView({
   onSelectWorker,
 }: LeaderboardViewProps) {
   const { t, locale } = useAppSettings();
+  const [scoringRulesOpen, setScoringRulesOpen] = useState(true);
   const parsed = parseMonthKey(month);
   const monthLabel = useMemo(() => formatMonthLabel(month, locale), [month, locale]);
 
@@ -95,6 +96,39 @@ export function LeaderboardView({
           </div>
         }
       />
+
+      <section className="mb-4 overflow-hidden rounded-2xl border border-app-border bg-app-card shadow-sm dark:ring-1 dark:ring-metallic-green/15">
+        <button
+          type="button"
+          className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left font-semibold text-app-text sm:px-5"
+          aria-expanded={scoringRulesOpen}
+          aria-controls="leaderboard-scoring-rules"
+          onClick={() => setScoringRulesOpen((open) => !open)}
+        >
+          <span>{t('leaderboard.scoringTitle')}</span>
+          <ChevronDown
+            aria-hidden="true"
+            className={cn(
+              'h-4 w-4 shrink-0 text-app-muted transition-transform',
+              scoringRulesOpen && 'rotate-180',
+            )}
+          />
+        </button>
+        {scoringRulesOpen && (
+          <div
+            id="leaderboard-scoring-rules"
+            className="grid gap-x-6 gap-y-2 border-t border-app-border px-4 py-3 text-sm text-app-muted sm:grid-cols-2 sm:px-5"
+          >
+            <p>{t('leaderboard.scoringSameDay')}</p>
+            <p>{t('leaderboard.scoringSameDayMulti')}</p>
+            <p>{t('leaderboard.scoringTwoDays')}</p>
+            <p>{t('leaderboard.scoringThreeDays')}</p>
+            <p>{t('leaderboard.scoringFourDays')}</p>
+            <p>{t('leaderboard.scoringReturned')}</p>
+            <p className="sm:col-span-2">{t('leaderboard.scoringAdminComment')}</p>
+          </div>
+        )}
+      </section>
 
       {!loading && hallOfFame.length > 0 && (
         <LeaderboardHallOfFame entries={hallOfFame} onSelectWorker={onSelectWorker} />

@@ -1,44 +1,6 @@
 export const UPLOAD_CHUNK_SIZE = 16 * 1024 * 1024
 const PART_CONCURRENCY = 3
 
-async function optimizeGalleryImage(file) {
-  if (
-    typeof createImageBitmap !== 'function'
-    || !file.type.startsWith('image/')
-    || file.type === 'image/svg+xml'
-    || file.type === 'image/gif'
-  ) return file
-
-  const bitmap = await createImageBitmap(file)
-  try {
-    const longestSide = Math.max(bitmap.width, bitmap.height)
-    if (longestSide <= 2400 && file.size <= 1_500_000) return file
-
-    const scale = Math.min(1, 2400 / longestSide)
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error('gallery_image_optimization_failed')
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    const optimized = await new Promise((resolve, reject) => {
-      canvas.toBlob((blob) => {
-        if (blob) resolve(blob)
-        else reject(new Error('gallery_image_optimization_failed'))
-      }, 'image/webp', 0.88)
-    })
-    if (optimized.type !== 'image/webp' || optimized.size >= file.size) return file
-
-    const name = file.name.replace(/\.[^.]+$/, '') || 'gallery-image'
-    return new File([optimized], `${name}.webp`, {
-      type: optimized.type,
-      lastModified: file.lastModified,
-    })
-  } finally {
-    bitmap.close()
-  }
-}
-
 function uploadPart(uploadId, partNumber, chunk, onProgress) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
@@ -88,7 +50,7 @@ export async function uploadProjectFile({
   onProgress,
 }) {
   if (!file) return null
-  const uploadFile = kind === 'gallery' ? await optimizeGalleryImage(file) : file
+  const uploadFile = file
 
   const initRes = await fetch('/api/uploads', {
     method: 'POST',

@@ -103,10 +103,12 @@ export default function Profile() {
   const email = accountEmail(user)
   const loginIsEmail = String(user.login || '').includes('@')
   const normalizedPhone = normalizePhone(form.phone)
-  const needsPhoneVerification =
+  const phoneRequired = requiresUzbekPhone(form.country, user.phone)
+  const needsPhoneVerification = phoneRequired && (
     (Boolean(normalizedPhone)
       && (!user.phoneVerified || normalizedPhone !== normalizePhone(user.phone || '')))
-    || (requiresUzbekPhone(form.country, user.phone) && !user.phoneVerified)
+    || !user.phoneVerified
+  )
 
   const saveProfile = async (event) => {
     event.preventDefault()
@@ -158,7 +160,7 @@ export default function Profile() {
 
     const result = await updateProfile({
       ...form,
-      phone: normalizedPhone || '',
+      phone: phoneRequired ? normalizedPhone || '' : undefined,
       phoneCode: phoneCodeValue,
     })
     if (!result?.ok) {
@@ -252,26 +254,25 @@ export default function Profile() {
               />
             </label>
           </div>
-          <div className="field-row">
-            <label className="field">
-              <span>
-                {requiresUzbekPhone(form.country, user.phone)
-                  ? t('auth.phone')
-                  : t('auth.phoneOptional')}
-              </span>
-              <PhoneField
-                id="profile-phone"
-                value={form.phone}
-                required={requiresUzbekPhone(form.country, user.phone)}
-                defaultCountryId={form.country || 'UZ'}
-                onChange={(phone) => {
-                  setForm((prev) => ({ ...prev, phone }))
-                  setPhoneCode('')
-                  setPhoneCodeSent(false)
-                  setError('')
-                }}
-              />
-            </label>
+          <div className={`field-row${phoneRequired ? '' : ' profile-contact-email-only'}`}>
+            {phoneRequired ? (
+              <label className="field">
+                <span>{t('auth.phone')}</span>
+                <PhoneField
+                  id="profile-phone"
+                  value={form.phone}
+                  required
+                  defaultCountryId="UZ"
+                  countryLocked
+                  onChange={(phone) => {
+                    setForm((prev) => ({ ...prev, phone }))
+                    setPhoneCode('')
+                    setPhoneCodeSent(false)
+                    setError('')
+                  }}
+                />
+              </label>
+            ) : null}
             <label className="field">
               <span>{t('settings.email')}</span>
               <input value={email || '—'} readOnly tabIndex={-1} />
@@ -325,6 +326,7 @@ export default function Profile() {
                 options={countries}
                 placeholder={t('profile.countryPlaceholder')}
                 required
+                disabled={requiresUzbekPhone(user.country, user.phone)}
                 onChange={(country) => {
                   setForm((prev) => ({
                     ...prev,
