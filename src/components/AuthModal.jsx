@@ -48,6 +48,12 @@ const emptyForm = {
   phoneCode: '',
 }
 
+function maskPhone(phone) {
+  const digits = String(phone || '').replace(/\D/g, '')
+  if (digits.length < 4) return phone
+  return `+998 ** *** **${digits.slice(-2)}`
+}
+
 export default function AuthModal() {
   const {
     authOpen,
@@ -300,7 +306,12 @@ export default function AuthModal() {
       }}
     >
       <div
-        className={`modal-panel ${isLogin ? 'is-login' : 'is-register'}`}
+        className={[
+          'modal-panel',
+          isLogin ? 'is-login' : 'is-register',
+          isPhoneLogin ? 'is-phone-login' : '',
+          isPhoneLogin && phoneLoginStep === 'verify' ? 'is-phone-verify' : '',
+        ].filter(Boolean).join(' ')}
         role="dialog"
         aria-modal="true"
         aria-labelledby="auth-title"
@@ -330,6 +341,10 @@ export default function AuthModal() {
             : registerStep === 'verify'
                 ? t('auth.verifySubtitle').replace('{email}', pendingEmail)
               : t('auth.registerSubtitle')}
+          </p>
+        ) : phoneLoginStep === 'verify' ? (
+          <p className="modal-subtitle auth-phone-code-info" aria-live="polite">
+            {t('auth.phoneCodeInfo').replace('{phone}', maskPhone(phoneLoginPhone))}
           </p>
         ) : null}
 
@@ -380,7 +395,7 @@ export default function AuthModal() {
             </div>
           ) : null}
           {isPhoneLogin && phoneLoginStep === 'verify' ? (
-            <div className="field">
+            <div className="field auth-phone-code-field">
               <label htmlFor="phone-login-code">{t('auth.verifyPhoneCode')}</label>
               <input
                 id="phone-login-code"
@@ -394,20 +409,34 @@ export default function AuthModal() {
                 placeholder="123456"
                 required
               />
-              <button
-                type="button"
-                className="auth-resend-link"
-                onClick={async () => {
-                  setBusy(true)
-                  setError('')
-                  const result = await startPhoneLogin(phoneLoginPhone)
-                  setBusy(false)
-                  if (!result.ok) setError(mapRegisterError(result.error))
-                }}
-                disabled={busy}
-              >
-                {t('auth.resendPhoneCode')}
-              </button>
+              <div className="auth-phone-code-actions">
+                <button
+                  type="button"
+                  className="auth-phone-code-resend"
+                  onClick={async () => {
+                    setBusy(true)
+                    setError('')
+                    const result = await startPhoneLogin(phoneLoginPhone)
+                    setBusy(false)
+                    if (!result.ok) setError(mapRegisterError(result.error))
+                  }}
+                  disabled={busy}
+                >
+                  {t('auth.resendPhoneCode')}
+                </button>
+                <button
+                  type="button"
+                  className="auth-phone-code-change"
+                  onClick={() => {
+                    setError('')
+                    setPhoneLoginCode('')
+                    setPhoneLoginStep('phone')
+                  }}
+                  disabled={busy}
+                >
+                  {t('auth.changePhone')}
+                </button>
+              </div>
             </div>
           ) : null}
           {isReset && resetStep === 'verify' ? (
@@ -642,10 +671,10 @@ export default function AuthModal() {
               />
             </div>
           ) : null}
-          {isLogin && !isReset && canUseUzbekSms ? (
+          {isLogin && !isReset && !isPhoneLogin && canUseUzbekSms ? (
             <button
               type="button"
-              className="auth-resend-link"
+              className="auth-resend-link auth-forgot-link"
               onClick={() => {
                 setError('')
                 setResetStep('phone')
@@ -709,7 +738,7 @@ export default function AuthModal() {
           {(isReset || isPhoneLogin) ? (
             <button
               type="button"
-              className="auth-resend-link"
+              className="auth-resend-link auth-flow-back"
               onClick={() => {
                 setError('')
                 setResetStep('closed')

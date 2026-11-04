@@ -6616,6 +6616,94 @@ html[data-theme='dark'] .navbar.is-scrolled .navbar-inner {
   }
 }
 
+.modal-panel.is-phone-verify {
+  width: min(100%, 600px);
+  max-height: min(760px, calc(100svh - 2rem));
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 2rem 2.5rem;
+}
+
+.modal-panel.is-phone-verify .modal-title {
+  font-size: clamp(1.7rem, 3vw, 2.1rem);
+}
+
+.modal-panel.is-phone-verify .auth-logo {
+  width: 68px;
+}
+
+.modal-panel.is-phone-verify .btn-primary {
+  min-height: 56px;
+  font-size: 1.05rem;
+}
+
+.modal-panel.is-phone-verify .modal-subtitle {
+  line-height: 1.5;
+}
+
+.auth-phone-code-info {
+  margin: 0.75rem 0 1.5rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.auth-phone-code-field input {
+  min-height: 68px;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: 0.35em;
+  text-align: center;
+}
+
+.auth-phone-code-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+}
+
+.auth-phone-code-actions button {
+  min-height: 48px;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.auth-phone-code-actions button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.auth-phone-code-actions button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.auth-flow-back {
+  display: block;
+  margin: 1rem auto 0;
+}
+
+@media (max-width: 560px) {
+  .modal-panel.is-phone-verify {
+    width: 100%;
+    max-height: calc(100svh - 1rem);
+    padding: 1.5rem 1.25rem;
+  }
+
+  .auth-phone-code-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
 .auth-google-top {
   margin-top: 1.25rem;
 }
@@ -6909,6 +6997,10 @@ html[data-theme='dark'] .contact-map {
 
   .modal-panel.is-login {
     overflow: hidden;
+  }
+
+  .modal-panel.is-phone-verify.is-login {
+    overflow-y: auto;
   }
 
   .modal-backdrop:has(.modal-panel.is-login) {
