@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom'
 import ProjectVisual from './ProjectVisual'
 import { isPreviewable, projectAttachments, fileChipLabel } from '../lib/projectFiles'
+import { imageSrcSet, withImageWidth } from '../lib/imageVariants'
 import { styleLabel } from '../lib/styles'
 import { useApp } from '../context/useApp'
 
@@ -42,7 +43,9 @@ export default function PlanCard({
       <Link to={href} className={`plan-card-media${hasImage ? ' has-image' : ''}`}>
         {hasImage ? (
           <img
-            src={project.coverImage}
+            src={withImageWidth(project.coverImage, 1280)}
+            srcSet={imageSrcSet(project.coverImage)}
+            sizes="(max-width: 640px) 100vw, (max-width: 1100px) 50vw, 33vw"
             alt={project.name}
             loading="lazy"
             decoding="async"

@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { translate } from '../i18n/translations'
 import { AppContext } from './app-context'
 import { api, fileDownloadUrl, filePreviewUrl } from '../lib/api'
-import { uploadProjectFile, UPLOAD_CHUNK_SIZE } from '../lib/upload'
+import {
+  optimizeProjectImage,
+  uploadProjectFile,
+  UPLOAD_CHUNK_SIZE,
+} from '../lib/upload'
 import {
   listProjectUploads,
   removeProjectUpload,
@@ -20,6 +24,49 @@ import { playNotificationSound } from '../lib/notificationSound'
 
 const OWNER_LOGIN = 'owner'
 const PROJECTS_CACHE_KEY = 'kamol-projects'
+
+function sameChatMessages(left, right) {
+  if (left === right) return true
+  if (!left || left.length !== right.length) return false
+  return left.every((message, index) => {
+    const next = right[index]
+    if (
+      message.id !== next.id
+      || message.createdAt !== next.createdAt
+      || message.editedAt !== next.editedAt
+      || message.deletedAt !== next.deletedAt
+      || message.deleted !== next.deleted
+      || message.fromId !== next.fromId
+      || message.fromRole !== next.fromRole
+      || message.fromName !== next.fromName
+      || message.text !== next.text
+      || message.read !== next.read
+      || message.reply?.fromName !== next.reply?.fromName
+      || message.reply?.text !== next.reply?.text
+    ) return false
+
+    const attachment = message.attachment
+    const nextAttachment = next.attachment
+    if (
+      Boolean(attachment) !== Boolean(nextAttachment)
+      || attachment?.key !== nextAttachment?.key
+      || attachment?.name !== nextAttachment?.name
+      || attachment?.mime !== nextAttachment?.mime
+      || attachment?.size !== nextAttachment?.size
+      || attachment?.url !== nextAttachment?.url
+    ) return false
+
+    const reactions = message.reactions || []
+    const nextReactions = next.reactions || []
+    return reactions.length === nextReactions.length
+      && reactions.every((reaction, reactionIndex) => {
+        const nextReaction = nextReactions[reactionIndex]
+        return reaction.emoji === nextReaction.emoji
+          && reaction.count === nextReaction.count
+          && reaction.mine === nextReaction.mine
+      })
+  })
+}
 
 function readCachedProjects() {
   try {
@@ -146,7 +193,6 @@ export function AppProvider({ children }) {
     brand: { stories: [], highlights: [] },
     projects: {},
   })
-  const [chatTick, setChatTick] = useState(0)
   const [chatThreads, setChatThreads] = useState({})
   const [unreadChatCount, setUnreadChatCount] = useState(0)
   const [adminUsers, setAdminUsers] = useState([])
@@ -254,9 +300,10 @@ export function AppProvider({ children }) {
     }
     try {
       const data = await api.chatUnread()
-      setUnreadChatCount(Number(data.count || 0))
+      const count = Number(data.count || 0)
+      setUnreadChatCount((current) => current === count ? current : count)
     } catch {
-      setUnreadChatCount(0)
+      setUnreadChatCount((current) => current === 0 ? current : 0)
     }
   }, [user])
 
@@ -1190,13 +1237,48 @@ export function AppProvider({ children }) {
       garageCars: payload.garageCars,
       floorDetails: payload.floorDetails,
     }
-    const jobs = buildUploadJobs(payload).map((job) => ({
+    const requestId = crypto.randomUUID()
+    const imageJobs = buildUploadJobs(payload)
+    setProjectUploadProgress({
+      requestId,
+      status: 'queued',
+      percent: 0,
+      current: 0,
+      total: imageJobs.length,
+      name: fields.name,
+    })
+    try {
+      for (let index = 0; index < imageJobs.length; index += 1) {
+        const job = imageJobs[index]
+        job.file = await optimizeProjectImage(job.file, job.kind)
+        setProjectUploadProgress({
+          requestId,
+          status: 'queued',
+          percent: 0,
+          current: index + 1,
+          total: imageJobs.length,
+          name: job.file.name,
+        })
+      }
+    } catch (err) {
+      setProjectUploadProgress({
+        requestId,
+        status: 'paused',
+        percent: 0,
+        current: 0,
+        total: imageJobs.length,
+        name: fields.name,
+        error: err.message || 'image_optimization_failed',
+      })
+      return { ok: false, error: err.message || 'image_optimization_failed' }
+    }
+    const jobs = imageJobs.map((job) => ({
       ...job,
       uploadId: `up_${crypto.randomUUID()}`,
       completedParts: [],
     }))
     const task = {
-      requestId: crypto.randomUUID(),
+      requestId,
       fields,
       jobs,
       projectId: '',
@@ -1279,7 +1361,7 @@ export function AppProvider({ children }) {
           const uploaded = await uploadProjectFile({
             projectId,
             kind: jobs[index].kind,
-            file: jobs[index].file,
+            file: await optimizeProjectImage(jobs[index].file, jobs[index].kind),
             showBeforePurchase: jobs[index].showBeforePurchase,
           })
           if (uploaded?.project) project = uploaded.project
@@ -1452,9 +1534,11 @@ export function AppProvider({ children }) {
         if (!decoded.reply) return message
         return { ...message, text: decoded.text, reply: decoded.reply }
       })
-      setChatThreads((prev) => ({ ...prev, [userId]: messages }))
-      setChatTick((n) => n + 1)
-      await refreshChatUnread()
+      setChatThreads((prev) => {
+        if (sameChatMessages(prev[userId] || [], messages)) return prev
+        return { ...prev, [userId]: messages }
+      })
+      if (user.role !== 'owner') await refreshChatUnread()
       return messages
     } catch {
       return []
@@ -1508,14 +1592,23 @@ export function AppProvider({ children }) {
   const reactChatMessage = useCallback(async (messageId, emoji, threadUserId) => {
     if (!messageId || !emoji || !threadUserId) return { ok: false, error: 'validation' }
     try {
-      await api.reactChatMessage(messageId, emoji)
-      await openChatThread(threadUserId)
+      const data = await api.reactChatMessage(messageId, emoji)
+      const reactions = data.reactions || []
+      setChatThreads((prev) => {
+        const thread = prev[threadUserId]
+        if (!thread) return prev
+        const index = thread.findIndex((message) => message.id === messageId)
+        if (index < 0) return prev
+        const nextThread = [...thread]
+        nextThread[index] = { ...thread[index], reactions }
+        return { ...prev, [threadUserId]: nextThread }
+      })
       return { ok: true }
     } catch (err) {
       showToast(translate(locale, 'chat.reactFailed'), 'error')
       return { ok: false, error: err.code || 'validation' }
     }
-  }, [locale, openChatThread, showToast])
+  }, [locale, showToast])
 
   const grantProjectToUser = useCallback(async (userId, projectId) => {
     if (!isOwner) return { ok: false, error: 'forbidden' }
@@ -1649,7 +1742,6 @@ export function AppProvider({ children }) {
     openChatThread,
     unreadChatCount,
     ownerStats,
-    chatTick,
     locale,
     setLocale,
     theme,
@@ -1731,7 +1823,6 @@ export function AppProvider({ children }) {
     unreadChatCount,
     ownerStats,
     projects,
-    chatTick,
     locale,
     theme,
     toast,

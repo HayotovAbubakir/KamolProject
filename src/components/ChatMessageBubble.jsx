@@ -294,8 +294,12 @@ export default function ChatMessageBubble({
                   const width = Math.min(292, Math.max(168, limitRight - limitLeft))
                   let left = rect.left + rect.width / 2 - width / 2
                   left = Math.max(limitLeft, Math.min(left, limitRight - width))
-                  let top = rect.top - 58
-                  if (panel && top < panel.top + 8) top = rect.bottom + 8
+                  const height = 48
+                  const limitTop = (panel?.top ?? 8) + 8
+                  const limitBottom = (panel?.bottom ?? window.innerHeight) - 8
+                  let top = rect.top - height - 8
+                  if (top < limitTop) top = rect.bottom + 8
+                  if (top + height > limitBottom) top = Math.max(limitTop, limitBottom - height)
                   setReactStyle({ position: 'fixed', top, left, width, zIndex: 230 })
                   setMenuOpen(false)
                   setReactOpen((open) => !open)

@@ -156,10 +156,17 @@ export default function Owner() {
 
   useEffect(() => {
     if (tab !== 'chat' || !resolvedUserId) return undefined
-    const timer = window.setInterval(() => {
-      openChatThread(resolvedUserId)
-    }, 8000)
-    return () => window.clearInterval(timer)
+    let active = true
+    let timer
+    const poll = async () => {
+      await openChatThread(resolvedUserId)
+      if (active) timer = window.setTimeout(poll, 8000)
+    }
+    void poll()
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
   }, [tab, resolvedUserId, openChatThread])
 
   useEffect(() => {
@@ -346,7 +353,7 @@ export default function Owner() {
   const publishing = busy || ['uploading', 'queued'].includes(projectUploadProgress?.status)
 
   return (
-    <div className={`container page-hero owner-page${tab === 'users' ? ' owner-page-wide' : ''}`}>
+    <div className={`container page-hero owner-page${tab === 'users' ? ' owner-page-wide' : ''}${tab === 'chat' ? ' owner-page-chat' : ''}`}>
       <Reveal>
         <div className="projects-title-row">
           <div>
@@ -699,6 +706,7 @@ export default function Owner() {
             </div>
 
             <ChatThread
+              key={resolvedUserId}
               messages={thread}
               mineRole="owner"
               emptyLabel={t('owner.chatEmpty')}

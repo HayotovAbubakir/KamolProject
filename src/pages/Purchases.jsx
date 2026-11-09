@@ -132,11 +132,40 @@ export default function Purchases() {
                       <ProjectVisual tone={project.tone || 'teal'} />
                     )}
                   </div>
-                  <div>
+                  <div className="purchase-item-content">
                     <h3>
                       <Link to={`/projects/${project.id}`}>{project.name}</Link>
                     </h3>
+                    <div className="purchase-library-ready" role="status">
+                      <span className="purchase-library-check" aria-hidden="true">✓</span>
+                      <span>
+                        <strong>{t('projects.purchased')}</strong>
+                        <small>
+                          {(project.gallery?.length || 0) + Number(Boolean(project.imageFileId))}
+                          {' '}
+                          {t('projects.purchaseImages')}
+                          {' · '}
+                          {projectAttachments(project).length}
+                          {' '}
+                          {t('projects.purchaseFiles')}
+                        </small>
+                      </span>
+                    </div>
                     {description ? <p className="price">{description}</p> : null}
+                    <div className="plan-card-files">
+                      {projectAttachments(project).map((file) => (
+                        <button
+                          key={file.id}
+                          type="button"
+                          className="file-chip"
+                          onClick={() => downloadProjectFile(project, file)}
+                        >
+                          {fileChipLabel(file)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <aside className="purchase-item-actions">
                     <div className="purchase-meta">
                       {entry.price != null ? (
                         <strong className="purchase-paid">
@@ -154,21 +183,10 @@ export default function Purchases() {
                       </span>
                     </div>
                     <Link to={`/projects/${project.id}`} className="purchase-open-link">
-                      {t('purchases.openProject')}
+                      <span>{t('purchases.openProject')}</span>
+                      <span className="purchase-open-arrow" aria-hidden="true">→</span>
                     </Link>
-                    <div className="plan-card-files">
-                      {projectAttachments(project).map((file) => (
-                        <button
-                          key={file.id}
-                          type="button"
-                          className="file-chip"
-                          onClick={() => downloadProjectFile(project, file)}
-                        >
-                          {fileChipLabel(file)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  </aside>
                 </article>
               </Reveal>
             )

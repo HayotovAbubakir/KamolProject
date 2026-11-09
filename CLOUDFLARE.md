@@ -65,6 +65,12 @@ Vite proxies `/api` → `http://127.0.0.1:8787`.
 | Images, PDF, ZIP, cadastre | R2 (`kamol-files`) |
 | Language / theme | Browser localStorage only |
 
+Project cover and gallery images are resized to at most 1920 pixels and
+compressed to WebP during upload when that reduces the file size. Public
+pre-purchase previews are cached; purchased-only files remain private and
+uncached. Existing gallery images keep their original size until replaced with
+new uploads.
+
 Owner login: `owner` / value of `OWNER_PASSWORD` (set with `npx wrangler secret put OWNER_PASSWORD`; without it a random password is used). Change it later in Settings → Security.
 
 Use a unique strong secret (at least 20 characters). The known legacy password

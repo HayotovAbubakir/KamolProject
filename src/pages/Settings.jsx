@@ -82,6 +82,160 @@ function PasswordForm() {
   )
 }
 
+function PasswordResetForm() {
+  const {
+    t,
+    user,
+    startPasswordReset,
+    completePasswordReset,
+    showToast,
+    logout,
+  } = useApp()
+  const [open, setOpen] = useState(false)
+  const [codeSent, setCodeSent] = useState(false)
+  const [code, setCode] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const errorMessage = (codeValue) => {
+    const key = {
+      code_invalid: 'auth.errorCode',
+      code_expired: 'auth.errorCodeExpired',
+      password_short: 'settings.passwordShort',
+      password_weak: 'settings.passwordWeak',
+      rate_limited: 'auth.errorRateLimited',
+      sms_not_configured: 'auth.errorSmsNotConfigured',
+    }[codeValue]
+    return t(key || 'auth.errorValidation')
+  }
+
+  const sendCode = async () => {
+    setBusy(true)
+    setError('')
+    const result = await startPasswordReset(user.phone)
+    setBusy(false)
+    if (!result.ok) {
+      setError(errorMessage(result.error))
+      return
+    }
+    setCodeSent(true)
+  }
+
+  const resetPassword = async (event) => {
+    event.preventDefault()
+    if (newPassword.length < 8) {
+      setError(t('settings.passwordShort'))
+      return
+    }
+    setBusy(true)
+    setError('')
+    const result = await completePasswordReset({
+      phone: user.phone,
+      code,
+      newPassword,
+    })
+    setBusy(false)
+    if (!result.ok) {
+      setError(errorMessage(result.error))
+      return
+    }
+    setOpen(false)
+    setCodeSent(false)
+    setCode('')
+    setNewPassword('')
+    await logout()
+    showToast(t('auth.resetDone'))
+  }
+
+  return (
+    <div className="settings-password-reset">
+      {!open ? (
+        <button
+          type="button"
+          className="settings-password-reset-trigger"
+          onClick={() => {
+            setOpen(true)
+            setError('')
+          }}
+        >
+          <span>{t('auth.forgotPassword')}</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      ) : (
+        <form
+          className="settings-password-reset-form"
+          onSubmit={resetPassword}
+        >
+          <div className="settings-password-reset-copy">
+            <strong>{t('auth.resetTitle')}</strong>
+            <span>
+              {t('settings.passwordResetPhone').replace('{phone}', user.phone || '—')}
+            </span>
+          </div>
+          {!codeSent ? (
+            <button type="button" className="btn btn-secondary" onClick={sendCode} disabled={busy}>
+              {busy ? t('ui.loading') : t('auth.sendCode')}
+            </button>
+          ) : (
+            <>
+              <label className="field">
+                <span>{t('auth.verifyPhoneCode')}</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  placeholder="123456"
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>{t('auth.newPassword')}</span>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  maxLength={200}
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  required
+                />
+              </label>
+              <div className="settings-password-reset-actions">
+                <button type="submit" className="btn btn-primary" disabled={busy}>
+                  {busy ? t('ui.loading') : t('auth.resetPassword')}
+                </button>
+                <button type="button" className="auth-resend-link" onClick={sendCode} disabled={busy}>
+                  {t('auth.resendPhoneCode')}
+                </button>
+              </div>
+            </>
+          )}
+          {error ? <p className="form-error" role="alert">{error}</p> : null}
+          <button
+            type="button"
+            className="auth-resend-link"
+            onClick={() => {
+              setOpen(false)
+              setCodeSent(false)
+              setCode('')
+              setNewPassword('')
+              setError('')
+            }}
+            disabled={busy}
+          >
+            {t('settings.cancel')}
+          </button>
+        </form>
+      )}
+    </div>
+  )
+}
+
 export default function Settings() {
   const {
     t,
@@ -154,6 +308,7 @@ export default function Settings() {
         <Reveal>
           <h2 className="settings-heading">{t('settings.sectionSecurity')}</h2>
           <PasswordForm />
+          {user.phoneVerified && user.phone ? <PasswordResetForm /> : null}
         </Reveal>
       ) : null}
 

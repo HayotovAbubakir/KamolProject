@@ -1,5 +1,66 @@
 export const UPLOAD_CHUNK_SIZE = 16 * 1024 * 1024
 const PART_CONCURRENCY = 3
+const PROJECT_IMAGE_KINDS = new Set(['image', 'gallery'])
+const PROJECT_IMAGE_MAX_DIMENSION = 1920
+const PROJECT_IMAGE_MAX_BYTES = 1024 * 1024
+
+export async function optimizeProjectImage(file, kind) {
+  if (
+    !file
+    || !PROJECT_IMAGE_KINDS.has(kind)
+    || typeof createImageBitmap !== 'function'
+    || file.type === 'image/gif'
+    || /-optimized\.(?:jpe?g|png|webp)$/i.test(file.name)
+  ) return file
+
+  const image = await createImageBitmap(file)
+  let canvas
+  try {
+    if (
+      Math.max(image.width, image.height) <= PROJECT_IMAGE_MAX_DIMENSION
+      && file.size <= PROJECT_IMAGE_MAX_BYTES
+    ) return file
+
+    const scale = Math.min(
+      1,
+      PROJECT_IMAGE_MAX_DIMENSION / Math.max(image.width, image.height),
+    )
+    canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(image.width * scale))
+    canvas.height = Math.max(1, Math.round(image.height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('image_optimization_unavailable')
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+
+    const optimized = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => blob
+          ? resolve(blob)
+          : reject(new Error('image_optimization_failed')),
+        'image/webp',
+        0.82,
+      )
+    })
+    if (optimized.size >= file.size) return file
+
+    const extension = optimized.type === 'image/webp'
+      ? 'webp'
+      : optimized.type === 'image/png'
+        ? 'png'
+        : 'jpg'
+    const name = file.name.replace(/\.[^.]+$/, '') || 'image'
+    return new File([optimized], `${name}-optimized.${extension}`, {
+      type: optimized.type,
+      lastModified: file.lastModified,
+    })
+  } finally {
+    image.close()
+    if (canvas) {
+      canvas.width = 0
+      canvas.height = 0
+    }
+  }
+}
 
 function uploadPart(uploadId, partNumber, chunk, onProgress) {
   return new Promise((resolve, reject) => {
@@ -50,7 +111,9 @@ export async function uploadProjectFile({
   onProgress,
 }) {
   if (!file) return null
-  const uploadFile = file
+  const uploadFile = savedUploadId
+    ? file
+    : await optimizeProjectImage(file, kind)
 
   const initRes = await fetch('/api/uploads', {
     method: 'POST',

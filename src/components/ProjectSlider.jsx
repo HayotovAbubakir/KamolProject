@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import ProjectVisual from './ProjectVisual'
 import { useApp } from '../context/useApp'
+import { imageSrcSet, withImageWidth } from '../lib/imageVariants'
 
 const PLACEHOLDER_TONES = ['teal', 'blue', 'ember']
 
@@ -128,7 +129,15 @@ export default function ProjectSlider({ projects, locale, viewLabel, emptyTitle,
           >
             <div className="project-slide-media">
               {project.coverImage && !project.placeholder ? (
-                <img src={project.coverImage} alt={project.name} loading="lazy" />
+                <img
+                  src={withImageWidth(project.coverImage, 1280)}
+                  srcSet={imageSrcSet(project.coverImage)}
+                  sizes="(max-width: 760px) calc(100vw - 2rem), 60vw"
+                  alt={project.name}
+                  loading={index === selectedIndex ? 'eager' : 'lazy'}
+                  decoding="async"
+                  fetchPriority={index === selectedIndex ? 'high' : 'auto'}
+                />
               ) : (
                 <ProjectVisual tone={project.tone} />
               )}

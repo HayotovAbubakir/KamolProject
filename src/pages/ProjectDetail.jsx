@@ -112,6 +112,23 @@ export default function ProjectDetail() {
     const cover = project.coverImage ? [project.coverImage] : []
     return [...cover, ...extras.filter((url) => url !== project.coverImage)]
   }, [isOwner, project, purchased])
+  const purchaseImages = useMemo(() => {
+    if (!project || (!purchased && !isOwner)) return []
+    return [
+      ...(project.imageFileId
+        ? [{
+            id: project.imageFileId,
+            kind: 'image',
+            name: project.imageName || `${project.name} · cover`,
+            mime: project.imageMime || 'image/jpeg',
+          }]
+        : []),
+      ...(project.gallery || []).map((image) => ({
+        ...image,
+        kind: 'gallery',
+      })),
+    ]
+  }, [isOwner, project, purchased])
 
   const description = project?.description?.[locale] || project?.description?.uz || ''
   const current = gallery[active] || project?.coverImage || ''
@@ -217,6 +234,18 @@ export default function ProjectDetail() {
   }, [current, imageState])
 
   useEffect(() => {
+    if (!current || imageStatus !== 'loading') return undefined
+    const timer = window.setTimeout(() => {
+      setImageState((previous) => (
+        previous.src === current && previous.status === 'loading'
+          ? { ...previous, status: 'error' }
+          : previous
+      ))
+    }, 20000)
+    return () => window.clearTimeout(timer)
+  }, [current, imageStatus])
+
+  useEffect(() => {
     if (imageStatus !== 'loaded' || gallery.length < 2) return undefined
     const adjacent = [
       gallery[(active + 1) % gallery.length],
@@ -260,11 +289,15 @@ export default function ProjectDetail() {
       <div className="project-detail-layout">
         <Reveal>
           <div
+            id="project-gallery"
             className={`project-detail-media${isDragging ? ' is-dragging' : ''}`}
             onPointerDownCapture={handleGalleryPointerDown}
             onPointerMove={handleGalleryPointerMove}
             onPointerUp={finishGalleryPointer}
             onPointerCancel={(event) => finishGalleryPointer(event, true)}
+            onContextMenu={(event) => {
+              if (!purchased && !isOwner) event.preventDefault()
+            }}
             onClickCapture={(event) => {
               if (suppressClickRef.current) {
                 event.preventDefault()
@@ -310,6 +343,13 @@ export default function ProjectDetail() {
                     setImageState({ src: current, status: 'error', attempt: imageAttempt })
                   }}
                 />
+                {!purchased && !isOwner ? (
+                  <div className="project-preview-watermark" aria-hidden="true">
+                    {Array.from({ length: 12 }, (_, index) => (
+                      <span key={index}>KAMOL PROJECT · PREVIEW</span>
+                    ))}
+                  </div>
+                ) : null}
                 {imageStatus !== 'loaded' ? (
                   <div
                     className={`project-detail-image-status${imageStatus === 'error' ? ' is-error' : ''}`}
@@ -341,16 +381,17 @@ export default function ProjectDetail() {
             ) : null}
             {gallery.length > 1 ? (
               <div className="project-detail-thumbs">
+                <span className="project-detail-thumbs-label">{t('projects.gallery')}</span>
                 {gallery.map((_, index) => (
                   <button
                     key={`image-${index}`}
                     type="button"
                     className={index === active ? 'is-active' : ''}
                     onClick={() => goTo(index, index >= active ? 1 : -1)}
-                    aria-label={`Show image ${index + 1}`}
+                    aria-label={`${t('projects.gallery')} ${index + 1}`}
                     aria-current={index === active ? 'true' : undefined}
                   >
-                    <span />
+                    <span>{index + 1}</span>
                   </button>
                 ))}
               </div>
@@ -382,6 +423,32 @@ export default function ProjectDetail() {
             <strong className="project-detail-price">
               ${Number(project.price || 0).toLocaleString()}
             </strong>
+            {purchased ? (
+              <section className="purchase-success" role="status">
+                <div className="purchase-success-icon" aria-hidden="true">✓</div>
+                <div className="purchase-success-content">
+                  <span className="purchase-success-label">{t('projects.purchased')}</span>
+                  <h2>{t('projects.purchaseReadyTitle')}</h2>
+                  <p>{t('projects.purchaseReadyText')}</p>
+                  <div className="purchase-success-counts">
+                    <span><strong>{purchaseImages.length}</strong> {t('projects.purchaseImages')}</span>
+                    <span>
+                      <strong>{projectAttachments(project).length}</strong>
+                      {' '}
+                      {t('projects.purchaseFiles')}
+                    </span>
+                  </div>
+                  <div className="purchase-success-actions">
+                    <a className="btn btn-primary" href="#project-downloads">
+                      {t('projects.openFiles')}
+                    </a>
+                    <Link className="btn btn-secondary" to="/purchases">
+                      {t('account.purchases')}
+                    </Link>
+                  </div>
+                </div>
+              </section>
+            ) : null}
             <p>{description}</p>
 
             <div className="plan-specs">
@@ -474,24 +541,48 @@ export default function ProjectDetail() {
               </section>
             ) : null}
 
-            <div className="plan-card-files">
-              {projectAttachments(project)
+            <section id="project-downloads" className="purchase-downloads">
+              <h2>{t(purchased ? 'projects.purchaseFilesTitle' : 'projects.purchaseFiles')}</h2>
+              <div className="purchase-download-grid">
+                {projectAttachments(project)
                 .filter((file) => purchased || isOwner || (file.showBeforePurchase && isPreviewable(file)))
                 .map((file) => (
-                    <button
-                      key={file.id}
-                      type="button"
-                      className="file-chip"
-                      onClick={() => downloadProjectFile(project, file)}
-                    >
-                      {fileChipLabel(file)}
-                    </button>
-                  ))}
-            </div>
-
-            {purchased ? (
-              <p className="purchase-badge">{t('projects.purchasedHint')}</p>
-            ) : null}
+                  <button
+                    key={file.id}
+                    type="button"
+                    className="purchase-download-card"
+                    onClick={() => downloadProjectFile(project, file)}
+                  >
+                    <span className="purchase-download-icon" aria-hidden="true">
+                      {file.mime?.toLowerCase().includes('pdf')
+                        ? 'PDF'
+                        : String(file.kind || 'file').toUpperCase()}
+                    </span>
+                    <span className="purchase-download-name">{fileChipLabel(file)}</span>
+                    <span className="purchase-download-action">{t('projects.openDownload')} ↓</span>
+                  </button>
+                ))}
+                {purchaseImages.map((file, index) => (
+                  <button
+                    key={file.id}
+                    type="button"
+                    className="purchase-download-card"
+                    onClick={() => downloadProjectFile(project, file)}
+                  >
+                    <span className="purchase-download-icon purchase-image-icon" aria-hidden="true">
+                      {index + 1}
+                    </span>
+                    <span className="purchase-download-name">
+                      {file.name || `${t('projects.gallery')} ${index + 1}`}
+                    </span>
+                    <span className="purchase-download-action">{t('projects.openDownload')} ↓</span>
+                  </button>
+                ))}
+              </div>
+              {!projectAttachments(project).length && !purchaseImages.length ? (
+                <p className="purchase-download-empty">{t('projects.purchaseNoFiles')}</p>
+              ) : null}
+            </section>
 
             <div className="inline-actions">
               {isOwner ? (

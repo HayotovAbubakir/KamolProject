@@ -21,7 +21,7 @@ test('Eskiz sends the SMS to the requested phone with multipart fields and a Bea
   const result = await sendUserSms({
     ESKIZ_EMAIL: 'account@example.com',
     ESKIZ_PASSWORD: 'secret',
-  }, '+998 90 123 45 67', 'Kamol Project verification code: 123456', fetchImpl)
+  }, '+998 90 123 45 67', 'Kamol Project site sign-in code: 123456', fetchImpl)
 
   assert.deepEqual(result, {
     ok: true,
@@ -42,18 +42,46 @@ test('Eskiz sends the SMS to the requested phone with multipart fields and a Bea
   assert.equal(requests[1].options.body.get('mobile_phone'), '998901234567')
   assert.equal(
     requests[1].options.body.get('message'),
-    'Kamol Project verification code: 123456',
+    'Kamol Project site sign-in code: 123456',
   )
   assert.equal(requests[1].options.body.get('from'), '4546')
 })
 
-test('Eskiz verification messages are localized', () => {
-  assert.equal(
-    formatSmsVerificationMessage('123456', 'uz'),
-    'Kamol Project tasdiqlash kodi: 123456. Kod 10 daqiqa amal qiladi.',
+test('Eskiz verification messages exactly match all approved purpose and locale templates', () => {
+  const messages = {
+    login: {
+      uz: 'Kamol Project saytiga kirish kodi: 123456',
+      ru: 'Код входа на сайт Kamol Project: 123456',
+      en: 'Kamol Project site sign-in code: 123456',
+    },
+    register: {
+      uz: 'Kamol Project saytida ro\'yxatdan o\'tish kodi: 123456',
+      ru: 'Код регистрации на сайте Kamol Project: 123456',
+      en: 'Kamol Project site registration code: 123456',
+    },
+    reset: {
+      uz: 'Kamol Project saytida parolni tiklash kodi: 123456',
+      ru: 'Код сброса пароля на сайте Kamol Project: 123456',
+      en: 'Kamol Project site password reset code: 123456',
+    },
+    profile: {
+      uz: 'Kamol Project profiliga telefonni bog\'lash kodi: 123456',
+      ru: 'Код привязки телефона к профилю Kamol Project: 123456',
+      en: 'Kamol Project profile phone-linking code: 123456',
+    },
+  }
+  for (const [purpose, localized] of Object.entries(messages)) {
+    for (const [locale, expected] of Object.entries(localized)) {
+      const message = formatSmsVerificationMessage('123456', locale, purpose)
+      assert.equal(message, expected)
+    }
+  }
+  assert.equal(formatSmsVerificationMessage('123456', 'unknown', 'login'), messages.login.uz)
+  assert.equal(formatSmsVerificationMessage('123456', undefined, 'login'), messages.login.uz)
+  assert.throws(
+    () => formatSmsVerificationMessage('123456', 'uz', 'unknown'),
+    /Unsupported SMS verification purpose/,
   )
-  assert.match(formatSmsVerificationMessage('123456', 'ru'), /123456/)
-  assert.match(formatSmsVerificationMessage('123456', 'en'), /123456/)
 })
 
 test('SMS is not attempted when the recipient is missing', async () => {

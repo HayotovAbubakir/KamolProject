@@ -21,6 +21,9 @@ function dayLabel(value, locale, t) {
 export default function ChatThread({ messages, mineRole, emptyLabel, onEdit, onDelete, onReact, onReply }) {
   const { t, locale, showToast } = useApp()
   const threadRef = useRef(null)
+  const previousLastMessageRef = useRef(null)
+  const initializedScrollRef = useRef(false)
+  const nearBottomRef = useRef(true)
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState(() => new Set())
   const [pending, setPending] = useState(null)
@@ -29,7 +32,23 @@ export default function ChatThread({ messages, mineRole, emptyLabel, onEdit, onD
   useEffect(() => {
     const el = threadRef.current
     if (!el || selecting) return
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    const lastMessageId = messages.at(-1)?.id || null
+    if (!initializedScrollRef.current) {
+      initializedScrollRef.current = true
+      previousLastMessageRef.current = lastMessageId
+      el.scrollTop = el.scrollHeight
+      return
+    }
+    if (!previousLastMessageRef.current && lastMessageId) {
+      previousLastMessageRef.current = lastMessageId
+      el.scrollTop = el.scrollHeight
+      return
+    }
+    const hasNewMessage = lastMessageId && lastMessageId !== previousLastMessageRef.current
+    previousLastMessageRef.current = lastMessageId
+    if (hasNewMessage && nearBottomRef.current) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    }
   }, [messages, selecting])
 
   useEffect(() => {
@@ -315,7 +334,15 @@ export default function ChatThread({ messages, mineRole, emptyLabel, onEdit, onD
         </div>
       ) : null}
 
-      <div className="chat-thread" ref={threadRef}>
+      <div
+        className="chat-thread"
+        ref={threadRef}
+        onScroll={(event) => {
+          const element = event.currentTarget
+          nearBottomRef.current =
+            element.scrollHeight - element.scrollTop - element.clientHeight < 120
+        }}
+      >
         {!messages.length ? (
           <p className="chat-empty">{emptyLabel}</p>
         ) : (

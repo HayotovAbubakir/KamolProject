@@ -1,5 +1,7 @@
 const PRIVATE_FILE_FIELDS = [
   'imageFileId',
+  'imageName',
+  'imageMime',
   'pdfFileId',
   'pdfName',
   'zipFileId',

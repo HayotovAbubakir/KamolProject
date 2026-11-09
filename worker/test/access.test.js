@@ -11,6 +11,8 @@ const project = {
   cadastreFileId: 'project-1-cadastre-private',
   cadastreName: 'cadastre.dwg',
   imageFileId: 'project-1-image-private',
+  imageName: 'cover.webp',
+  imageMime: 'image/webp',
   gallery: [
     { id: 'public-image', showBeforePurchase: true },
     { id: 'private-image', showBeforePurchase: false },
@@ -32,6 +34,8 @@ test('hides private file identifiers and non-public files from non-purchasers', 
     'zipName',
     'cadastreFileId',
     'cadastreName',
+    'imageName',
+    'imageMime',
   ]) {
     assert.equal(Object.hasOwn(result, field), false)
   }

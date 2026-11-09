@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useApp } from '../context/useApp'
+import { imageSrcSet, withImageWidth } from '../lib/imageVariants'
 import { uploadProjectFile } from '../lib/upload'
 
 function SocialViewer({
@@ -89,7 +90,13 @@ function SocialViewer({
           {current.mime?.startsWith('video/') ? (
             <video key={current.id} src={current.url} controls autoPlay playsInline />
           ) : (
-            <img src={current.url} alt={current.caption || ''} />
+            <img
+              src={withImageWidth(current.url, 1280)}
+              srcSet={imageSrcSet(current.url)}
+              sizes="100vw"
+              alt={current.caption || ''}
+              decoding="async"
+            />
           )}
           <div className="social-viewer-progress" aria-label={`${index + 1} of ${items.length}`}>
             {items.map((item, itemIndex) => <i key={item.id} className={itemIndex === index ? 'is-active' : ''} />)}
@@ -378,7 +385,12 @@ export default function SocialRail({ content, scope, projectId = '', title }) {
           <div className="social-rail-item" key={group.id}>
             <button type="button" className="social-rail-circle" onClick={() => setViewer({ items: group.items, startAt: 0 })}>
               {group.coverUrl || !group.items[0].mime?.startsWith('video/') ? (
-                <img src={group.coverUrl || group.items[0].url} alt="" />
+                <img
+                  src={withImageWidth(group.coverUrl || group.items[0].url, 640)}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
               ) : (
                 <video
                   src={group.items[0].url}
@@ -444,7 +456,15 @@ export default function SocialRail({ content, scope, projectId = '', title }) {
                     aria-label={item.caption || item.title || t('social.title')}
                     tabIndex={index === selectedImageIndex ? 0 : -1}
                   >
-                    <img src={item.url} alt={item.caption || item.title || t('social.title')} loading="lazy" />
+                    <img
+                      src={withImageWidth(item.url, 1280)}
+                      srcSet={imageSrcSet(item.url)}
+                      sizes="(max-width: 760px) calc(100vw - 2rem), 60vw"
+                      alt={item.caption || item.title || t('social.title')}
+                      loading={index === imageSlideIndex ? 'eager' : 'lazy'}
+                      decoding="async"
+                      fetchPriority={index === imageSlideIndex ? 'high' : 'auto'}
+                    />
                   </button>
                   <div className="project-slide-grid" />
                   <span className="project-slide-number">

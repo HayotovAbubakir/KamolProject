@@ -160,11 +160,30 @@ export async function sendUserSms(env, phone, message, fetchImpl = fetch) {
   }
 }
 
-export function formatSmsVerificationMessage(code, locale = 'uz') {
+export function formatSmsVerificationMessage(code, locale = 'uz', purpose) {
   const messages = {
-    uz: `Kamol Project tasdiqlash kodi: ${code}. Kod 10 daqiqa amal qiladi.`,
-    ru: `Код подтверждения Kamol Project: ${code}. Код действует 10 минут.`,
-    en: `Kamol Project verification code: ${code}. It expires in 10 minutes.`,
+    login: {
+      uz: `Kamol Project saytiga kirish kodi: ${code}`,
+      ru: `Код входа на сайт Kamol Project: ${code}`,
+      en: `Kamol Project site sign-in code: ${code}`,
+    },
+    register: {
+      uz: `Kamol Project saytida ro'yxatdan o'tish kodi: ${code}`,
+      ru: `Код регистрации на сайте Kamol Project: ${code}`,
+      en: `Kamol Project site registration code: ${code}`,
+    },
+    reset: {
+      uz: `Kamol Project saytida parolni tiklash kodi: ${code}`,
+      ru: `Код сброса пароля на сайте Kamol Project: ${code}`,
+      en: `Kamol Project site password reset code: ${code}`,
+    },
+    profile: {
+      uz: `Kamol Project profiliga telefonni bog'lash kodi: ${code}`,
+      ru: `Код привязки телефона к профилю Kamol Project: ${code}`,
+      en: `Kamol Project profile phone-linking code: ${code}`,
+    },
   }
-  return messages[locale] || messages.uz
+  const purposeMessages = messages[purpose]
+  if (!purposeMessages) throw new Error(`Unsupported SMS verification purpose: ${purpose}`)
+  return purposeMessages[['uz', 'ru', 'en'].includes(locale) ? locale : 'uz']
 }

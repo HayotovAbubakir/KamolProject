@@ -27,7 +27,10 @@ const uiCopy = {
     technical: 'Texnik loyiha',
     newOrder: 'Yangi loyiha buyurtma qilish',
     found: 'ta loyiha topildi',
-    empty: 'Bu filter bo‘yicha loyiha topilmadi.',
+    empty: 'Bu tanlovga mos loyiha topilmadi',
+    emptyEyebrow: 'Qidiruv natijasi',
+    emptyDescription: 'Uslub yoki maydon filtrlarini o‘zgartirib ko‘ring — sizga mos loyiha shu yerda bo‘lishi mumkin.',
+    emptyAction: 'Filtrlarni tozalash',
     tariffs: 'Xizmat tariflari',
     tariffCopy: 'Maydoningiz va maqsadingizga mos paketni tanlang. Narxlar 1 m² uchun.',
     popular: 'Eng ko‘p tanlanadi',
@@ -75,7 +78,10 @@ const uiCopy = {
     technical: 'Технический проект',
     newOrder: 'Заказать новый проект',
     found: 'проектов найдено',
-    empty: 'По этому фильтру проектов не найдено.',
+    empty: 'Подходящих проектов не найдено',
+    emptyEyebrow: 'Результаты поиска',
+    emptyDescription: 'Попробуйте изменить стиль или площадь — подходящий проект может быть совсем рядом.',
+    emptyAction: 'Сбросить фильтры',
     tariffs: 'Тарифы услуг',
     tariffCopy: 'Выберите пакет под площадь и задачу. Цены указаны за 1 м².',
     popular: 'Популярный выбор',
@@ -123,7 +129,10 @@ const uiCopy = {
     technical: 'Technical design',
     newOrder: 'Order a new project',
     found: 'projects found',
-    empty: 'No projects match this filter.',
+    empty: 'No projects match this selection',
+    emptyEyebrow: 'Search results',
+    emptyDescription: 'Try adjusting the style or area filters — the right project may be just one step away.',
+    emptyAction: 'Clear filters',
     tariffs: 'Service pricing',
     tariffCopy: 'Choose a package for your space and goals. Prices are per 1 m².',
     popular: 'Most popular',
@@ -301,6 +310,15 @@ export default function Projects() {
   const selectCategory = (nextCategory) => {
     setCategory(nextCategory)
     if (nextCategory !== 'all') setService(nextCategory)
+  }
+
+  const clearFilters = () => {
+    setQuery('')
+    setCategory('all')
+    setStyle('all')
+    setBeds('all')
+    setStories('all')
+    setAreaBand('all')
   }
 
   const openOrder = (nextService = 'interior', nextPlan = 'basic') => {
@@ -482,30 +500,29 @@ export default function Projects() {
         </div>
       ) : filteredProjects.length ? (
         <div className="plan-grid">
-          {filteredProjects.map((project, index) => (
-            <Reveal key={project.id} delay={(index % 4) + 1} className="plan-card-reveal">
-              <PlanCard
-                project={project}
-                locale={locale}
-                t={t}
-                copy={copy}
-                saved={savedIds.includes(project.id)}
-                purchased={hasPurchased(project.id)}
-                isOwner={isOwner}
-                onAddCart={() =>
-                  addToCart({
-                    id: project.id,
-                    name: project.name,
-                    price: project.price || 1800,
-                    quantity: 1,
-                    tone: project.tone,
-                    coverImage: project.coverImage || '',
-                  })
-                }
-                onToggleSave={() => toggleSaved(project.id)}
-                onDownloadFile={(file) => downloadProjectFile(project, file)}
-              />
-            </Reveal>
+          {filteredProjects.map((project) => (
+            <PlanCard
+              key={project.id}
+              project={project}
+              locale={locale}
+              t={t}
+              copy={copy}
+              saved={savedIds.includes(project.id)}
+              purchased={hasPurchased(project.id)}
+              isOwner={isOwner}
+              onAddCart={() =>
+                addToCart({
+                  id: project.id,
+                  name: project.name,
+                  price: project.price || 1800,
+                  quantity: 1,
+                  tone: project.tone,
+                  coverImage: project.coverImage || '',
+                })
+              }
+              onToggleSave={() => toggleSaved(project.id)}
+              onDownloadFile={(file) => downloadProjectFile(project, file)}
+            />
           ))}
         </div>
       ) : catalogProjects.length === 0 ? (
@@ -520,7 +537,24 @@ export default function Projects() {
           ))}
         </div>
       ) : (
-        <div className="project-empty-state">{copy.empty}</div>
+        <section className="project-empty-state" aria-labelledby="project-empty-title">
+          <div className="project-empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 48 48" fill="none">
+              <circle cx="21.5" cy="21.5" r="11.5" />
+              <path d="m30 30 8 8M18 21h7" />
+              <path className="project-empty-spark" d="m35 8 1.4 3.6L40 13l-3.6 1.4L35 18l-1.4-3.6L30 13l3.6-1.4L35 8Z" />
+            </svg>
+          </div>
+          <div className="project-empty-copy">
+            <span className="project-empty-eyebrow">{copy.emptyEyebrow}</span>
+            <h2 id="project-empty-title">{copy.empty}</h2>
+            <p>{copy.emptyDescription}</p>
+          </div>
+          <button type="button" className="project-empty-reset" onClick={clearFilters}>
+            {copy.emptyAction}
+            <span aria-hidden="true">↗</span>
+          </button>
+        </section>
       )}
 
       <section className="pricing-section">

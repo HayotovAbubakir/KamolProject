@@ -771,6 +771,8 @@ function assembleProject(row, translationRows, fileRows) {
   }
 
   let imageFileId = ''
+  let imageName = ''
+  let imageMime = ''
   let pdfFileId = ''
   let pdfName = ''
   let zipFileId = ''
@@ -782,7 +784,11 @@ function assembleProject(row, translationRows, fileRows) {
   const DOWNLOAD_KINDS = new Set(['pdf', 'zip', 'cadastre', 'file'])
 
   for (const f of fileRows || []) {
-    if (f.kind === 'image') imageFileId = f.id
+    if (f.kind === 'image') {
+      imageFileId = f.id
+      imageName = f.file_name || ''
+      imageMime = f.mime || ''
+    }
     if (f.kind === 'pdf' && !pdfFileId) {
       pdfFileId = f.id
       pdfName = f.file_name || ''
@@ -803,6 +809,7 @@ function assembleProject(row, translationRows, fileRows) {
       gallery.push({
         id: f.id,
         name: f.file_name || '',
+        mime: f.mime || '',
         url: `/api/files/${encodeURIComponent(f.id)}?inline=1`,
         showBeforePurchase,
         sortOrder: Number(f.sort_order || 0),
@@ -849,6 +856,8 @@ function assembleProject(row, translationRows, fileRows) {
     style: row.style,
     coverImage: coverUrl(row.cover_image_key),
     imageFileId,
+    imageName,
+    imageMime,
     pdfFileId,
     pdfName,
     zipFileId,

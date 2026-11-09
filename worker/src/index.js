@@ -43,6 +43,7 @@ import {
   usdToPaynetTiyin,
 } from './paynet.js'
 import { getUsdToUzsRate } from './exchange.js'
+import { getImageVariantWidth, getPublicImageVariant } from './image-variants.js'
 import {
   ACCENT_BY_CATEGORY,
   OWNER_LOGIN,
@@ -349,7 +350,13 @@ function clientIp(request) {
   return request.headers.get('CF-Connecting-IP') || 'unknown'
 }
 
-async function issueSmsCode(env, { phone, purpose, userId = null, locale = 'uz' }) {
+async function issueSmsCode(env, {
+  phone,
+  purpose,
+  messagePurpose,
+  userId = null,
+  locale = 'uz',
+}) {
   const code = randomVerificationCode()
   const smsPepper = String(env.ESKIZ_PASSWORD || '')
   const codeHash = await hashVerificationCode(code, `${purpose}:${phone}:${smsPepper}`)
@@ -367,7 +374,11 @@ async function issueSmsCode(env, { phone, purpose, userId = null, locale = 'uz' 
     .bind(phone, purpose, userId, codeHash, expiresAt, nowIso())
     .run()
 
-  const sent = await sendUserSms(env, phone, formatSmsVerificationMessage(code, locale))
+  const sent = await sendUserSms(
+    env,
+    phone,
+    formatSmsVerificationMessage(code, locale, messagePurpose),
+  )
   if (!sent.ok) {
     await env.DB.prepare('DELETE FROM auth_sms_codes WHERE phone = ? AND purpose = ?')
       .bind(phone, purpose)
@@ -452,7 +463,7 @@ async function createPendingOrder(env, user, items, type) {
   return { orderId, total }
 }
 
-async function handleApi(request, env) {
+async function handleApi(request, env, executionContext) {
   await ensureSchema(env)
 
   const url = new URL(request.url)
@@ -497,6 +508,7 @@ async function handleApi(request, env) {
     const sent = await issueSmsCode(env, {
       phone,
       purpose: 'profile',
+      messagePurpose: 'profile',
       userId: user.id,
       locale: String(body.locale || 'uz').slice(0, 2),
     })
@@ -627,6 +639,7 @@ async function handleApi(request, env) {
       const sms = await issueSmsCode(env, {
         phone,
         purpose: 'register',
+        messagePurpose: 'register',
         locale,
       })
       if (!sms.ok) {
@@ -760,6 +773,7 @@ async function handleApi(request, env) {
       const sent = await issueSmsCode(env, {
         phone,
         purpose: 'password_reset',
+        messagePurpose: 'reset',
         userId: matches[0].id,
         locale,
       })
@@ -873,6 +887,7 @@ async function handleApi(request, env) {
       const sent = await issueSmsCode(env, {
         phone,
         purpose: 'phone_login',
+        messagePurpose: 'login',
         userId: matches[0].id,
         locale: String(body.locale || 'uz').slice(0, 2),
       })
@@ -1311,6 +1326,16 @@ async function handleApi(request, env) {
     if (!item) return error(404, 'not_found')
     if (item.content_type === 'story' && item.expires_at <= nowIso()) {
       return error(404, 'not_found')
+    }
+    const imageWidth = getImageVariantWidth(url)
+    if (imageWidth === null) return error(400, 'validation')
+    if (
+      imageWidth
+      && !request.headers.has('range')
+      && String(item.mime || '').toLowerCase().startsWith('image/')
+    ) {
+      const variant = await getPublicImageVariant(request, imageWidth, executionContext)
+      if (variant) return variant
     }
     const ranged = request.headers.has('range')
     const object = await env.FILES.get(item.r2_key, ranged ? { range: request.headers } : undefined)
@@ -2128,16 +2153,22 @@ async function handleApi(request, env) {
   // ---- Files ----
   if (path === '/api/files/cover' && method === 'GET') {
     const key = url.searchParams.get('key')
+    const imageWidth = getImageVariantWidth(url)
     if (
       !key
       || key.startsWith('/')
       || key.includes('..')
       || key.includes('\\')
       || !key.startsWith('projects/')
+      || imageWidth === null
     ) {
       return error(400, 'validation')
     }
     if (!(await isRegisteredProjectCover(env, key))) return error(404, 'not_found')
+    if (imageWidth) {
+      const variant = await getPublicImageVariant(request, imageWidth, executionContext)
+      if (variant) return variant
+    }
     const obj = await env.FILES.get(key)
     if (!obj) return error(404, 'not_found')
     const headers = new Headers()
@@ -2145,7 +2176,7 @@ async function handleApi(request, env) {
     if (!/^image\/(jpeg|png|webp|gif|avif)$/i.test(String(headers.get('content-type') || ''))) {
       return error(404, 'not_found')
     }
-    headers.set('cache-control', 'public, max-age=86400')
+    headers.set('cache-control', 'public, max-age=31536000, immutable')
     headers.set('x-content-type-options', 'nosniff')
     return new Response(obj.body, { headers })
   }
@@ -2176,12 +2207,39 @@ async function handleApi(request, env) {
     }
 
     const wantsRange = request.headers.has('range')
+    const imageWidth = getImageVariantWidth(url)
+    if (imageWidth === null) return error(400, 'validation')
+    if (
+      imageWidth
+      && publicPreview
+      && !wantsRange
+      && mime.startsWith('image/')
+    ) {
+      const variant = await getPublicImageVariant(request, imageWidth, executionContext)
+      if (variant) return variant
+    }
+    const imageCache = publicPreview && !wantsRange
+      ? globalThis.caches?.default
+      : null
+    const cacheKey = imageCache ? new Request(request.url, { method: 'GET' }) : null
+    if (cacheKey) {
+      try {
+        const cached = await imageCache.match(cacheKey)
+        if (cached) return cached
+      } catch (cacheError) {
+        console.error(
+          'public_image_cache_read_failed',
+          cacheError instanceof Error ? cacheError.name : 'cache_error',
+        )
+      }
+    }
     const obj = await env.FILES.get(meta.r2_key, wantsRange ? { range: request.headers } : undefined)
     if (!obj) return error(404, 'not_found')
     const headers = new Headers()
     obj.writeHttpMetadata(headers)
     headers.set('x-content-type-options', 'nosniff')
     headers.set('accept-ranges', 'bytes')
+    if (obj.size) headers.set('content-length', String(obj.size))
     let status = 200
     if (wantsRange && obj.range && obj.size) {
       const offset = Number(obj.range.offset ?? 0)
@@ -2216,8 +2274,22 @@ async function handleApi(request, env) {
     ) {
       headers.set('x-same-origin-frame', '1')
     }
-    headers.set('cache-control', 'private, no-store')
-    return new Response(obj.body, { headers, status })
+    headers.set(
+      'cache-control',
+      publicPreview ? 'public, max-age=31536000, immutable' : 'private, no-store',
+    )
+    const response = new Response(obj.body, { headers, status })
+    if (cacheKey && executionContext?.waitUntil) {
+      executionContext.waitUntil(
+        imageCache.put(cacheKey, response.clone()).catch((cacheError) => {
+          console.error(
+            'public_image_cache_write_failed',
+            cacheError instanceof Error ? cacheError.name : 'cache_error',
+          )
+        }),
+      )
+    }
+    return response
   }
 
   // ---- Saved ----
@@ -3287,12 +3359,12 @@ function withSecurityHeaders(response) {
   return secured
 }
 
-async function route(request, env) {
+async function route(request, env, executionContext) {
   const url = new URL(request.url)
 
   if (url.pathname.startsWith('/api/')) {
     try {
-      return await handleApi(request, env)
+      return await handleApi(request, env, executionContext)
     } catch (err) {
       console.error(err)
       return error(500, 'server')
@@ -3306,7 +3378,7 @@ async function route(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
-    return withSecurityHeaders(await route(request, env))
+  async fetch(request, env, executionContext) {
+    return withSecurityHeaders(await route(request, env, executionContext))
   },
 }
