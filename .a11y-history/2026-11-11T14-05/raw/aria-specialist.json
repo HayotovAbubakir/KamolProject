@@ -1,0 +1,24 @@
+{
+  "skill": "aria-specialist",
+  "scope": [
+    "src/components/HeroRenderCarousel.jsx",
+    "src/components/ConstructionFilm.jsx",
+    "src/pages/Home.jsx"
+  ],
+  "findings": [
+    {
+      "rule": "ARIA-STATUS-ANNOUNCEMENT",
+      "wcag": "4.1.3 AA",
+      "severity": "moderate",
+      "location": "src/components/HeroRenderCarousel.jsx:114",
+      "summary": "Selecting different images from the same project produces identical status text, so screen-reader users may not be informed that the background changed.",
+      "fix": "Include a distinguishing image or slide position in the announcement, for example: `${projectName || description} ${slideNumber}. ${t('home.heroBackgroundSelected')}`.",
+      "evidence": "`${projectName || description} ${t('home.heroBackgroundSelected')}`"
+    }
+  ],
+  "passed": [
+    "Selection buttons use native button semantics and update aria-pressed from selectedBackgroundId.",
+    "The carousel has a named region with aria-roledescription=\"carousel\".",
+    "ConstructionFilm hides its decorative backdrop from assistive technology with aria-hidden=\"true\"."
+  ]
+}

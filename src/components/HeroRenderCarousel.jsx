@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useApp } from '../context/useApp'
 
 const FALLBACK_MEDIA = {
@@ -41,9 +40,11 @@ function makeFallbackSlide(project, index) {
   }
 }
 
-export default function HeroRenderCarousel() {
+export default function HeroRenderCarousel({ onSelectBackground }) {
   const { projects, locale, t } = useApp()
   const [activeIndex, setActiveIndex] = useState(0)
+  const [selectedBackgroundId, setSelectedBackgroundId] = useState('')
+  const [backgroundAnnouncement, setBackgroundAnnouncement] = useState('')
   const slides = useMemo(() => {
     const projectSlides = (projects || []).flatMap((project, projectIndex) => {
       const renders = (project.gallery || [])
@@ -97,19 +98,23 @@ export default function HeroRenderCarousel() {
           const projectName = localizedText(slide.projectName, locale)
           const slideNumber = ((selectedIndex + index) % slides.length) + 1
           const description = t(slide.isRender ? 'home.heroRenderType' : 'home.heroFallbackType')
-          const linkLabel = projectName
-            ? `${projectName} — ${description} ${slideNumber}. ${t('home.heroOpenProject')}`
-            : `${description} ${slideNumber}. ${t('home.projectsCta')}`
-          const href = slide.project
-            ? `/projects/${encodeURIComponent(slide.project.id)}`
-            : '/projects'
+          const buttonLabel = `${projectName ? `${projectName} — ` : ''}${description} ${slideNumber}. ${t('home.heroSetBackground')}`
+          const isSelected = selectedBackgroundId === slide.id
 
           return (
-            <Link
+            <button
               key={slide.id}
-              className={`hero-render-card hero-render-card-${index + 1}`}
-              to={href}
-              aria-label={linkLabel}
+              type="button"
+              className={`hero-render-card hero-render-card-${index + 1}${isSelected ? ' is-selected' : ''}`}
+              aria-label={buttonLabel}
+              aria-pressed={isSelected}
+              onClick={() => {
+                setSelectedBackgroundId(slide.id)
+                onSelectBackground(slide.src)
+                setBackgroundAnnouncement(
+                  `${projectName || description} ${slideNumber}. ${t('home.heroBackgroundSelected')}`,
+                )
+              }}
             >
               <img
                 src={slide.src}
@@ -118,7 +123,7 @@ export default function HeroRenderCarousel() {
                 decoding="async"
                 fetchPriority={index === 0 ? 'high' : 'auto'}
               />
-            </Link>
+            </button>
           )
         })}
       </div>
@@ -134,6 +139,9 @@ export default function HeroRenderCarousel() {
           <span aria-hidden="true">→</span>
         </button>
       </div>
+      <span className="hero-render-announcement" role="status" aria-live="polite" aria-atomic="true">
+        {backgroundAnnouncement}
+      </span>
     </div>
   )
 }

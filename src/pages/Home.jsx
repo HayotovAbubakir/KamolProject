@@ -42,6 +42,7 @@ export default function Home() {
   const { projects, locale, t, theme, isOwner, socialContent } = useApp()
   const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
   const [activePath, setActivePath] = useState('exterior')
+  const [heroBackgroundImage, setHeroBackgroundImage] = useState(null)
   const catalogProjects = projects.filter((project) => project.category !== 'technical')
   const active = PATHS.find((item) => item.id === activePath) || PATHS[1]
   const points = [
@@ -54,7 +55,7 @@ export default function Home() {
   return (
     <>
       <section className="home-hero editorial-hero" aria-labelledby="home-hero-heading">
-        <ConstructionFilm />
+        <ConstructionFilm backgroundImage={heroBackgroundImage} />
 
         <div className="editorial-hero-copy">
           <h1 id="home-hero-heading">
@@ -72,7 +73,7 @@ export default function Home() {
           </div>
         </div>
 
-        <HeroRenderCarousel />
+        <HeroRenderCarousel onSelectBackground={setHeroBackgroundImage} />
 
         <div className="hero-scroll-cue" aria-hidden="true">
           <span>Scroll</span>
