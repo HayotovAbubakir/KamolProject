@@ -7,8 +7,6 @@ function welcomeText() {
     'Keling, birga loyihalashtirib quramiz.',
     '',
     'Aqlli insonlar avval loyihalaydi, keyin quradi. Bu yo‘lda biz sizga yelkadosh bo‘lamiz.',
-    '',
-    '✅ Bot ishlayapti. Yangi aloqa xabarlari, chat xabarlari va loyiha buyurtmalari shu yerga keladi.',
   ].join('\n')
 }
 
