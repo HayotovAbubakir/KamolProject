@@ -1,0 +1,71 @@
+{
+  "skill": "contrast-master",
+  "scope": [
+    "src/pages/Home.jsx",
+    "src/components/ConstructionFilm.jsx",
+    "src/index.css"
+  ],
+  "findings": [
+    {
+      "rule": "CONTRAST-001",
+      "wcag": "1.4.3 AA",
+      "severity": "serious",
+      "confidence": "low",
+      "location": "src/index.css:7819-7857",
+      "summary": "Hero copy has no stable contrast surface, so changing or fallback imagery can make its white text fall below AA contrast.",
+      "fix": "Give the copy a stable, sufficiently opaque backing in both themes, or otherwise ensure the backdrop behind every text line stays fixed enough to maintain 4.5:1 for body text and 3:1 for large headings.",
+      "evidence": "The copy has no background; its subtitle uses rgba(255,255,255,.72) and body copy inherits white at .68. The light-theme scene fallback is pale (#d7e6ef–#e8eef2), while scene overlays fade across the viewport.",
+      "component": "Homepage hero"
+    },
+    {
+      "rule": "CONTRAST-002",
+      "wcag": "1.4.3 AA",
+      "severity": "serious",
+      "confidence": "medium",
+      "location": "src/index.css:3670-3697",
+      "summary": "Inactive and completed construction-phase labels lack 4.5:1 contrast against the light-theme scene fallback.",
+      "fix": "Place the phase controls on a stable backing and use theme-specific label colors that maintain at least 4.5:1 against it in every state.",
+      "evidence": "On the light fallback, #e8eef2 under the bottom rgba(8,14,12,.42) wash composites to about #8a9091. The inactive white .36 label composites to #b4b8b9 (1.62:1); the completed lime .55 label to #b4db7a (2.06:1).",
+      "component": "Construction phase controls"
+    },
+    {
+      "rule": "CONTRAST-003",
+      "wcag": "1.4.3 AA",
+      "severity": "moderate",
+      "confidence": "high",
+      "location": "src/index.css:8081-8086, 8144-8152, 7468-7469",
+      "summary": "The small project-slide number can have insufficient contrast over the render image or its light fallback.",
+      "fix": "Put the number on a stable contrasting badge in both themes, and verify that the badge and text retain at least 4.5:1 contrast.",
+      "evidence": "Light-theme number text rgba(15,23,36,.45) over the media fallback #dfe6e2 composites to #8b8f91 (2.57:1); the number overlays variable artwork in both themes.",
+      "component": "Project slider"
+    },
+    {
+      "rule": "CONTRAST-004",
+      "wcag": "1.4.11 AA",
+      "severity": "moderate",
+      "confidence": "medium",
+      "location": "src/index.css:8222-8229, 7484-7485",
+      "summary": "The 2px inactive project-slider tracks have less than 3:1 contrast against their light and dark surface colors.",
+      "fix": "Strengthen the inactive track color in both themes to at least 3:1 against adjacent surfaces while preserving a distinct active state.",
+      "evidence": "The light track rgba(15,23,36,.14) composites to #d3d6d9 on #f3f5f7 (1.34:1); the dark rgba(255,255,255,.18) track is also low contrast on the dark surface.",
+      "component": "Project slider controls"
+    },
+    {
+      "rule": "MOTION-001",
+      "wcag": "2.2.2 A",
+      "severity": "moderate",
+      "confidence": "high",
+      "location": "src/components/ConstructionFilm.jsx:4-5, 41-53",
+      "summary": "The construction background cycles indefinitely without a pause control, including when reduced motion is requested.",
+      "fix": "Provide a persistent pause/stop control and prevent automatic phase changes when reduced motion is enabled; retain manual phase selection.",
+      "evidence": "The timer advances every 4500 ms indefinitely. The reduced-motion CSS only shortens CSS animations and transitions; it does not stop this JavaScript timer."
+    }
+  ],
+  "passed": [
+    "Project-slide body copy uses #667084 on #f3f5f7 at 4.56:1 in the light theme, meeting AA."
+  ],
+  "notes": [
+    "No component-specific :focus-visible rule is authored for the phase buttons or project-slider dots, but the CSS does not suppress browser defaults. Verify the actual focus indicator's 3:1 contrast against both themes and the rendered imagery.",
+    "The scoped files do not implement a backing panel for the hero copy; these findings assess the current unbacked copy and relevant scene styles."
+  ]
+}

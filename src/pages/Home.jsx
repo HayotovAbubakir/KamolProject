@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import ConstructionFilm from '../components/ConstructionFilm'
+import HeroRenderCarousel from '../components/HeroRenderCarousel'
 import ProjectSlider from '../components/ProjectSlider'
 import SocialRail from '../components/SocialRail'
 import { useApp } from '../context/useApp'
@@ -52,11 +53,11 @@ export default function Home() {
 
   return (
     <>
-      <section className="home-hero editorial-hero" aria-label="Kamol Project bosh sahifasi">
+      <section className="home-hero editorial-hero" aria-labelledby="home-hero-heading">
         <ConstructionFilm />
 
         <div className="editorial-hero-copy">
-          <h1>
+          <h1 id="home-hero-heading">
             {t('home.titleA')}
             <span>{t('home.titleB')}</span>
           </h1>
@@ -70,6 +71,8 @@ export default function Home() {
             </Link>
           </div>
         </div>
+
+        <HeroRenderCarousel />
 
         <div className="hero-scroll-cue" aria-hidden="true">
           <span>Scroll</span>

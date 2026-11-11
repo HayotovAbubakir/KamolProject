@@ -93,6 +93,7 @@ export async function ensureSchema(env) {
   await ensureProjectRequestId(env)
   await ensureSocialSchema(env)
   await ensureChatReactions(env)
+  await ensureNotificationChatUserId(env)
   schemaReady = true
 }
 
@@ -288,6 +289,14 @@ async function ensureChatReactions(env) {
       PRIMARY KEY (message_id, user_id, emoji)
     )`,
   ).run()
+}
+
+async function ensureNotificationChatUserId(env) {
+  try {
+    await env.DB.prepare('ALTER TABLE notifications ADD COLUMN chat_user_id TEXT').run()
+  } catch (err) {
+    if (!String(err?.message || err).toLowerCase().includes('duplicate column name')) throw err
+  }
 }
 
 async function ensureEmailAuth(env) {
@@ -744,12 +753,12 @@ export async function destroySession(env, request) {
   }
 }
 
-export async function pushNotification(env, userId, { title, body }) {
+export async function pushNotification(env, userId, { title, body, chatUserId }) {
   await env.DB.prepare(
-    `INSERT INTO notifications (id, user_id, title, body, read, created_at)
-     VALUES (?, ?, ?, ?, 0, ?)`,
+    `INSERT INTO notifications (id, user_id, title, body, chat_user_id, read, created_at)
+     VALUES (?, ?, ?, ?, ?, 0, ?)`,
   )
-    .bind(uid('n'), userId, title || '', body || '', nowIso())
+    .bind(uid('n'), userId, title || '', body || '', chatUserId || null, nowIso())
     .run()
 
   // Cap at 40

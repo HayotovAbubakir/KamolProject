@@ -1,0 +1,249 @@
+# Web Accessibility Audit
+
+An audit of web content, run on 2026-11-11. Read the executive summary for the verdict, the priorities section for what to do first, and the findings tables for detail.
+
+## Metadata
+
+What was audited, with what, and under which settings.
+
+| Field | Value |
+|---|---|
+| Date | 2026-11-11 |
+| Scope | 4 items |
+| Skills run | alt-text-headings, aria-specialist, contrast-master, keyboard-navigator, live-region-controller |
+| Tooling | node v24.16.0, a11y-mcp-server 7.1.0 |
+| Scan configuration | defaults, no config file found |
+| Checks counted | 18 |
+
+Audited:
+
+- `src/components/ConstructionFilm.jsx`
+- `src/components/HeroRenderCarousel.jsx`
+- `src/index.css`
+- `src/pages/Home.jsx`
+
+## Executive summary
+
+Pass. No critical or serious findings.
+
+The headline numbers for this run.
+
+| Measure | Value |
+|---|---|
+| Score | 93 out of 100 |
+| Grade | A |
+| Findings | 4 |
+| Blocking (critical plus serious) | 0 |
+| Verdict | Pass |
+
+## Severity breakdown
+
+Counts by severity, highest impact first.
+
+| Severity | Count | What it means |
+|---|---:|---|
+| critical | 0 | Blocks a person from completing the task |
+| serious | 0 | Major barrier with a difficult workaround |
+| moderate | 3 | Real friction, workaround exists |
+| minor | 1 | Noticeable but rarely blocking |
+
+## Findings
+
+4 findings, ordered by severity then by rule.
+
+### Moderate (3)
+
+Each row names the rule, the criterion it fails, where it is, and what to change.
+
+| Rule | WCAG | Location | Problem | Fix |
+|---|---|---|---|---|
+| `ARIA-TAB-PANEL-RELATIONSHIP` | 1.3.1 A | src/pages/Home.jsx:174-202 | The paths tablist changes the displayed content but its tabs are not programmatically associated with a tabpanel. | Add a tabpanel with an id and aria-labelledby, connect each tab using aria-controls, and implement tab keyboard navigation; alternatively, use native buttons without tab roles. |
+| `CONTRAST-003` | 1.4.3 AA | src/index.css:8081-8086, 8144-8152, 7468-7469 | The small project-slide number can have insufficient contrast over the render image or its light fallback. | Put the number on a stable contrasting badge in both themes, and verify that the badge and text retain at least 4.5:1 contrast. |
+| `CONTRAST-004` | 1.4.11 AA | src/index.css:8222-8229, 7484-7485 | The 2px inactive project-slider tracks have less than 3:1 contrast against their light and dark surface colors. | Strengthen the inactive track color in both themes to at least 3:1 against adjacent surfaces while preserving a distinct active state. |
+
+### Minor (1)
+
+Each row names the rule, the criterion it fails, where it is, and what to change.
+
+| Rule | WCAG | Location | Problem | Fix |
+|---|---|---|---|---|
+| `IMG-ALT-REDUNDANT` | 1.1.1 A | src/pages/Home.jsx:166-169 | The path illustration’s alt repeats its category title, which is also presented in the selected tab and detail heading. | Use alt="" if the image is illustrative and the adjacent title and copy provide its context; otherwise provide a concise description of the specific render rather than the category name. |
+
+## Remediation priorities
+
+The remaining 4 moderate and minor findings can follow in normal work.
+
+## What passed
+
+14 checks ran and found nothing.
+
+- Construction phase controls are native buttons in a labelled group.
+- Construction phase controls now use a dark control surface and higher-contrast labels.
+- Construction phase controls now use a labelled button group rather than incomplete tab semantics.
+- Construction phase playback has a pause control and respects reduced-motion preference.
+- Focus-visible indicators are authored for the phase controls and carousel controls.
+- Hero carousel cards and manual controls are native links and buttons.
+- Manual carousel navigation updates a persistent role=status region with the current slide count.
+- New carousel images use an empty alt when the named link already conveys the project or fallback description.
+- The hero carousel controls have visible focus styling.
+- The hero carousel does not autoplay, avoiding repetitive announcements.
+- The hero copy now has a blurred translucent backing behind all copy, retaining image visibility while stabilizing text contrast.
+- The hero section is labelled by its localized heading.
+- The new carousel uses named links and a status region for manual slide changes.
+- The page maintains a single H1 and a sequential H2/H3 outline.
+
+## Needs a human
+
+Items a skill could not decide, or could not check automatically.
+
+- **aria-specialist**: The remaining tab-panel finding is in the existing paths selector, outside the requested hero changes.
+- **keyboard-navigator**: The separate paths selector's incomplete tab pattern is reported by aria-specialist.
+- **keyboard-navigator**: The accessibility MCP Playwright keyboard scan could not run because Playwright is unavailable in that environment.
+- **alt-text-headings**: The remaining redundant alt is in the existing paths section, not the new hero carousel.
+- **contrast-master**: The two remaining contrast findings concern the pre-existing project slider below the hero.
+- **contrast-master**: The accessibility MCP contrast scan could not run because Playwright is unavailable in that environment.
+- **live-region-controller**: The accessibility MCP live-region scan could not run because Playwright is unavailable in that environment.
+
+## Next steps
+
+1. Keep the current checks in continuous integration so this does not regress.
+2. Re-audit when the interface changes materially, or quarterly.
+3. Confirm the automated result with a manual screen reader and keyboard pass.
+
+Automated checks find a minority of accessibility barriers. A passing score is a floor, not a guarantee.
+
+## Findings data
+
+The merged findings, embedded so the next run can compute a delta without parsing this document.
+
+```json a11y-findings
+{
+  "skills": [
+    "alt-text-headings",
+    "aria-specialist",
+    "contrast-master",
+    "keyboard-navigator",
+    "live-region-controller"
+  ],
+  "scope": [
+    "src/components/ConstructionFilm.jsx",
+    "src/components/HeroRenderCarousel.jsx",
+    "src/index.css",
+    "src/pages/Home.jsx"
+  ],
+  "findings": [
+    {
+      "rule": "ARIA-TAB-PANEL-RELATIONSHIP",
+      "wcag": "1.3.1 A",
+      "severity": "moderate",
+      "location": "src/pages/Home.jsx:174-202",
+      "summary": "The paths tablist changes the displayed content but its tabs are not programmatically associated with a tabpanel.",
+      "fix": "Add a tabpanel with an id and aria-labelledby, connect each tab using aria-controls, and implement tab keyboard navigation; alternatively, use native buttons without tab roles.",
+      "evidence": "role=\"tablist\" and role=\"tab\"/aria-selected buttons update the path detail, which has no tabpanel role or association.",
+      "foundBy": [
+        "aria-specialist"
+      ]
+    },
+    {
+      "rule": "CONTRAST-003",
+      "wcag": "1.4.3 AA",
+      "severity": "moderate",
+      "confidence": "high",
+      "location": "src/index.css:8081-8086, 8144-8152, 7468-7469",
+      "summary": "The small project-slide number can have insufficient contrast over the render image or its light fallback.",
+      "fix": "Put the number on a stable contrasting badge in both themes, and verify that the badge and text retain at least 4.5:1 contrast.",
+      "evidence": "Light-theme number text rgba(15,23,36,.45) over the media fallback #dfe6e2 composites to #8b8f91 (2.57:1); the number overlays variable artwork in both themes.",
+      "component": "Existing project slider",
+      "foundBy": [
+        "contrast-master"
+      ]
+    },
+    {
+      "rule": "CONTRAST-004",
+      "wcag": "1.4.11 AA",
+      "severity": "moderate",
+      "confidence": "medium",
+      "location": "src/index.css:8222-8229, 7484-7485",
+      "summary": "The 2px inactive project-slider tracks have less than 3:1 contrast against their light and dark surface colors.",
+      "fix": "Strengthen the inactive track color in both themes to at least 3:1 against adjacent surfaces while preserving a distinct active state.",
+      "evidence": "The light track rgba(15,23,36,.14) composites to #d3d6d9 on #f3f5f7 (1.34:1); the dark rgba(255,255,255,.18) track is also low contrast on the dark surface.",
+      "component": "Existing project slider controls",
+      "foundBy": [
+        "contrast-master"
+      ]
+    },
+    {
+      "rule": "IMG-ALT-REDUNDANT",
+      "wcag": "1.1.1 A",
+      "severity": "minor",
+      "confidence": "medium",
+      "location": "src/pages/Home.jsx:166-169",
+      "summary": "The path illustration’s alt repeats its category title, which is also presented in the selected tab and detail heading.",
+      "fix": "Use alt=\"\" if the image is illustrative and the adjacent title and copy provide its context; otherwise provide a concise description of the specific render rather than the category name.",
+      "evidence": "alt={t(`home.path.${activePath}.title`)}",
+      "foundBy": [
+        "alt-text-headings"
+      ]
+    }
+  ],
+  "passed": [
+    "Construction phase controls are native buttons in a labelled group.",
+    "Construction phase controls now use a dark control surface and higher-contrast labels.",
+    "Construction phase controls now use a labelled button group rather than incomplete tab semantics.",
+    "Construction phase playback has a pause control and respects reduced-motion preference.",
+    "Focus-visible indicators are authored for the phase controls and carousel controls.",
+    "Hero carousel cards and manual controls are native links and buttons.",
+    "Manual carousel navigation updates a persistent role=status region with the current slide count.",
+    "New carousel images use an empty alt when the named link already conveys the project or fallback description.",
+    "The hero carousel controls have visible focus styling.",
+    "The hero carousel does not autoplay, avoiding repetitive announcements.",
+    "The hero copy now has a blurred translucent backing behind all copy, retaining image visibility while stabilizing text contrast.",
+    "The hero section is labelled by its localized heading.",
+    "The new carousel uses named links and a status region for manual slide changes.",
+    "The page maintains a single H1 and a sequential H2/H3 outline."
+  ],
+  "notes": [
+    {
+      "skill": "aria-specialist",
+      "note": "The remaining tab-panel finding is in the existing paths selector, outside the requested hero changes."
+    },
+    {
+      "skill": "keyboard-navigator",
+      "note": "The separate paths selector's incomplete tab pattern is reported by aria-specialist."
+    },
+    {
+      "skill": "keyboard-navigator",
+      "note": "The accessibility MCP Playwright keyboard scan could not run because Playwright is unavailable in that environment."
+    },
+    {
+      "skill": "alt-text-headings",
+      "note": "The remaining redundant alt is in the existing paths section, not the new hero carousel."
+    },
+    {
+      "skill": "contrast-master",
+      "note": "The two remaining contrast findings concern the pre-existing project slider below the hero."
+    },
+    {
+      "skill": "contrast-master",
+      "note": "The accessibility MCP contrast scan could not run because Playwright is unavailable in that environment."
+    },
+    {
+      "skill": "live-region-controller",
+      "note": "The accessibility MCP live-region scan could not run because Playwright is unavailable in that environment."
+    }
+  ],
+  "counts": {
+    "critical": 0,
+    "serious": 0,
+    "moderate": 3,
+    "minor": 1
+  },
+  "components": [],
+  "score": 93,
+  "grade": "A",
+  "penalty": 6.1,
+  "checks": 18,
+  "generated": "2026-11-11",
+  "template": "web"
+}
+```

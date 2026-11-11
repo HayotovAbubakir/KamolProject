@@ -1,0 +1,27 @@
+{
+  "skill": "alt-text-headings",
+  "scope": [
+    "src/pages/Home.jsx",
+    "src/components/HeroRenderCarousel.jsx",
+    "src/components/ConstructionFilm.jsx"
+  ],
+  "findings": [
+    {
+      "rule": "IMG-ALT-REDUNDANT",
+      "wcag": "1.1.1 A",
+      "severity": "minor",
+      "confidence": "medium",
+      "location": "src/pages/Home.jsx:166-169",
+      "summary": "The path illustration’s alt repeats its category title, which is also presented in the selected tab and detail heading.",
+      "fix": "Use alt=\"\" if the image is illustrative and the adjacent title and copy provide its context; otherwise provide a concise description of the specific render rather than the category name.",
+      "evidence": "alt={t(`home.path.${activePath}.title`)}"
+    }
+  ],
+  "passed": [
+    "New carousel images use an empty alt when the named link already conveys the project or fallback description.",
+    "The page maintains a single H1 and a sequential H2/H3 outline."
+  ],
+  "notes": [
+    "The remaining redundant alt is in the existing paths section, not the new hero carousel."
+  ]
+}
