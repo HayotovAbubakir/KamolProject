@@ -13026,6 +13026,13 @@ html[data-theme='dark'] .account-language > div {
   pointer-events: auto;
 }
 
+@media (min-width: 761px) and (max-width: 860px) {
+  .hero-render-project-details,
+  .hero-render-strip {
+    bottom: calc(clamp(5rem, 11vh, 6rem) + max(var(--dock-h), env(safe-area-inset-bottom, 0px)) + 0.75rem);
+  }
+}
+
 .editorial-hero-copy {
   align-self: flex-end;
   width: min(38%, 32rem);
