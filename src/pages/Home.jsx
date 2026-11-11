@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import ConstructionFilm from '../components/ConstructionFilm'
+import HeroRenderCarousel from '../components/HeroRenderCarousel'
 import ProjectSlider from '../components/ProjectSlider'
 import SocialRail from '../components/SocialRail'
 import { useApp } from '../context/useApp'
@@ -41,6 +42,7 @@ export default function Home() {
   const { projects, locale, t, theme, isOwner, socialContent } = useApp()
   const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
   const [activePath, setActivePath] = useState('exterior')
+  const [heroBackgroundImage, setHeroBackgroundImage] = useState(null)
   const catalogProjects = projects.filter((project) => project.category !== 'technical')
   const active = PATHS.find((item) => item.id === activePath) || PATHS[1]
   const points = [
@@ -52,11 +54,11 @@ export default function Home() {
 
   return (
     <>
-      <section className="home-hero editorial-hero" aria-label="Kamol Project bosh sahifasi">
-        <ConstructionFilm />
+      <section className="home-hero editorial-hero" aria-labelledby="home-hero-heading">
+        <ConstructionFilm backgroundImage={heroBackgroundImage} />
 
         <div className="editorial-hero-copy">
-          <h1>
+          <h1 id="home-hero-heading">
             {t('home.titleA')}
             <span>{t('home.titleB')}</span>
           </h1>
@@ -70,6 +72,8 @@ export default function Home() {
             </Link>
           </div>
         </div>
+
+        <HeroRenderCarousel onSelectBackground={setHeroBackgroundImage} />
 
         <div className="hero-scroll-cue" aria-hidden="true">
           <span>Scroll</span>

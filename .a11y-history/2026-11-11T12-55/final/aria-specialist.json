@@ -1,0 +1,27 @@
+{
+  "skill": "aria-specialist",
+  "scope": [
+    "src/pages/Home.jsx",
+    "src/components/ConstructionFilm.jsx",
+    "src/components/HeroRenderCarousel.jsx"
+  ],
+  "findings": [
+    {
+      "rule": "ARIA-TAB-PANEL-RELATIONSHIP",
+      "wcag": "1.3.1 A",
+      "severity": "moderate",
+      "location": "src/pages/Home.jsx:174-202",
+      "summary": "The paths tablist changes the displayed content but its tabs are not programmatically associated with a tabpanel.",
+      "fix": "Add a tabpanel with an id and aria-labelledby, connect each tab using aria-controls, and implement tab keyboard navigation; alternatively, use native buttons without tab roles.",
+      "evidence": "role=\"tablist\" and role=\"tab\"/aria-selected buttons update the path detail, which has no tabpanel role or association."
+    }
+  ],
+  "passed": [
+    "The hero section is labelled by its localized heading.",
+    "The new carousel uses named links and a status region for manual slide changes.",
+    "Construction phase controls now use a labelled button group rather than incomplete tab semantics."
+  ],
+  "notes": [
+    "The remaining tab-panel finding is in the existing paths selector, outside the requested hero changes."
+  ]
+}

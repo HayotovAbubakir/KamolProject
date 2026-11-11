@@ -1,0 +1,42 @@
+{
+  "skill": "contrast-master",
+  "scope": [
+    "src/pages/Home.jsx",
+    "src/components/ConstructionFilm.jsx",
+    "src/components/HeroRenderCarousel.jsx",
+    "src/index.css"
+  ],
+  "findings": [
+    {
+      "rule": "CONTRAST-003",
+      "wcag": "1.4.3 AA",
+      "severity": "moderate",
+      "confidence": "high",
+      "location": "src/index.css:8081-8086, 8144-8152, 7468-7469",
+      "summary": "The small project-slide number can have insufficient contrast over the render image or its light fallback.",
+      "fix": "Put the number on a stable contrasting badge in both themes, and verify that the badge and text retain at least 4.5:1 contrast.",
+      "evidence": "Light-theme number text rgba(15,23,36,.45) over the media fallback #dfe6e2 composites to #8b8f91 (2.57:1); the number overlays variable artwork in both themes.",
+      "component": "Existing project slider"
+    },
+    {
+      "rule": "CONTRAST-004",
+      "wcag": "1.4.11 AA",
+      "severity": "moderate",
+      "confidence": "medium",
+      "location": "src/index.css:8222-8229, 7484-7485",
+      "summary": "The 2px inactive project-slider tracks have less than 3:1 contrast against their light and dark surface colors.",
+      "fix": "Strengthen the inactive track color in both themes to at least 3:1 against adjacent surfaces while preserving a distinct active state.",
+      "evidence": "The light track rgba(15,23,36,.14) composites to #d3d6d9 on #f3f5f7 (1.34:1); the dark rgba(255,255,255,.18) track is also low contrast on the dark surface.",
+      "component": "Existing project slider controls"
+    }
+  ],
+  "passed": [
+    "The hero copy now has a blurred translucent backing behind all copy, retaining image visibility while stabilizing text contrast.",
+    "Construction phase controls now use a dark control surface and higher-contrast labels.",
+    "The hero carousel controls have visible focus styling."
+  ],
+  "notes": [
+    "The two remaining contrast findings concern the pre-existing project slider below the hero.",
+    "The accessibility MCP contrast scan could not run because Playwright is unavailable in that environment."
+  ]
+}

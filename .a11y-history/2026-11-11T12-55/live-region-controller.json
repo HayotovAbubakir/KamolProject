@@ -1,0 +1,25 @@
+{
+  "skill": "live-region-controller",
+  "scope": [
+    "src/pages/Home.jsx",
+    "src/components/ConstructionFilm.jsx"
+  ],
+  "findings": [
+    {
+      "rule": "LIVE-REGION-001",
+      "wcag": "4.1.3 A",
+      "severity": "moderate",
+      "confidence": "medium",
+      "location": "src/components/ConstructionFilm.jsx:41-46,80-92",
+      "summary": "The requested carousel is not present in these files, so its manual slide changes and visible count cannot yet be verified for screen-reader feedback.",
+      "fix": "For the planned carousel, keep a visible “Slide X of N” count and a persistent role=\"status\" region; update the status only after user-initiated Previous/Next or selection, not on autoplay ticks, to avoid repetitive announcements. Keep autoplay updates silent and provide a way to pause rotation.",
+      "evidence": "ConstructionFilm auto-advances phases; its tabs expose aria-selected. Home.jsx renders ConstructionFilm and ProjectSlider, but no floating-card carousel or previous/next controls."
+    }
+  ],
+  "passed": [
+    "ConstructionFilm exposes the selected phase through aria-selected on its tab buttons."
+  ],
+  "notes": [
+    "Automatic slide changes generally should not trigger repeated live announcements; announce user-initiated changes instead. The visible count can update during autoplay without being a live region."
+  ]
+}

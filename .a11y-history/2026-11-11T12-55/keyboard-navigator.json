@@ -1,0 +1,38 @@
+{
+  "skill": "keyboard-navigator",
+  "scope": [
+    "src/pages/Home.jsx",
+    "src/components/ConstructionFilm.jsx",
+    "src/index.css"
+  ],
+  "findings": [
+    {
+      "rule": "KEYBOARD-001",
+      "wcag": "2.1.1 A",
+      "severity": "moderate",
+      "confidence": "medium",
+      "location": "src/components/ConstructionFilm.jsx:80-96",
+      "summary": "The phase controls expose tab roles but do not support the expected arrow-key navigation.",
+      "fix": "Use native buttons in a labeled group, removing tablist/tab roles; or implement the tab keyboard pattern, including arrow-key navigation and a corresponding panel.",
+      "evidence": "All six buttons have role=\"tab\" and are activated only by onClick; no arrow-key handling or tabpanel is present."
+    },
+    {
+      "rule": "KEYBOARD-002",
+      "wcag": "2.4.7 AA",
+      "severity": "moderate",
+      "confidence": "medium",
+      "location": "src/index.css:3670-3684",
+      "summary": "Transparent phase controls over the changing hero imagery have no authored focus-visible indicator.",
+      "fix": "Add a clear :focus-visible outline or equivalent high-contrast indicator to .construction-phase that remains visible over both themes and changing imagery.",
+      "evidence": ".construction-phase has transparent background and no :focus-visible styling."
+    }
+  ],
+  "passed": [
+    "Construction-stage imagery is aria-hidden and does not create extra keyboard stops.",
+    "The hero project CTA is a native link and remains keyboard-operable."
+  ],
+  "notes": [
+    "Home.jsx does not contain a floating project-image carousel; it renders ConstructionFilm in the hero and ProjectSlider in a later section. The project cards and carousel controls therefore could not be assessed within the stated scope.",
+    "Runtime keyboard verification was unavailable: Playwright is not installed and the Chrome DevTools browser could not be accessed. Findings are based on static source review."
+  ]
+}

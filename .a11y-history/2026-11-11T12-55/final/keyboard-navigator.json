@@ -1,0 +1,19 @@
+{
+  "skill": "keyboard-navigator",
+  "scope": [
+    "src/pages/Home.jsx",
+    "src/components/ConstructionFilm.jsx",
+    "src/components/HeroRenderCarousel.jsx",
+    "src/index.css"
+  ],
+  "findings": [],
+  "passed": [
+    "Hero carousel cards and manual controls are native links and buttons.",
+    "Construction phase controls are native buttons in a labelled group.",
+    "Focus-visible indicators are authored for the phase controls and carousel controls."
+  ],
+  "notes": [
+    "The separate paths selector's incomplete tab pattern is reported by aria-specialist.",
+    "The accessibility MCP Playwright keyboard scan could not run because Playwright is unavailable in that environment."
+  ]
+}

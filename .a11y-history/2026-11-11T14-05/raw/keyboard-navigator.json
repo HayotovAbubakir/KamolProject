@@ -1,0 +1,20 @@
+{
+  "skill": "keyboard-navigator",
+  "scope": [
+    "src/components/HeroRenderCarousel.jsx",
+    "src/components/ConstructionFilm.jsx",
+    "src/pages/Home.jsx",
+    "src/index.css"
+  ],
+  "findings": [],
+  "passed": [
+    "Render cards and previous/next controls are native buttons, operable with Enter and Space.",
+    "Carousel controls and cards follow their visual order in the DOM; no positive tabindex values were found in the reviewed interaction.",
+    "Hero links and buttons have a visible :focus-visible style.",
+    "Selecting a background updates an aria-pressed state and announces the selection without moving focus.",
+    "Automatic phase controls are absent; background transitions do not introduce keyboard focus targets."
+  ],
+  "notes": [
+    "Static source review only; keyboard behavior was not verified in a browser."
+  ]
+}
