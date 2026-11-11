@@ -567,7 +567,19 @@ export async function fulfillPaidOrder(env, orderId) {
       .run()
   }
 
-  await setCart(env, order.user_id, [])
+  let directProjectId = ''
+  try {
+    const payload = JSON.parse(order.payload || '{}')
+    directProjectId = String(payload?.directProjectId || '')
+  } catch {
+    directProjectId = ''
+  }
+  if (directProjectId && (items || []).some((item) => String(item.item_id) === directProjectId)) {
+    const cart = await getCart(env, order.user_id)
+    await setCart(env, order.user_id, cart.filter((item) => item.id !== directProjectId))
+  } else {
+    await setCart(env, order.user_id, [])
+  }
   const paid = await env.DB.prepare(
     `UPDATE orders SET status = 'paid' WHERE id = ? AND status != 'paid'`,
   )

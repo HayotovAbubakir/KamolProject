@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Reveal from '../components/Reveal'
-import ConstructionFilm from '../components/ConstructionFilm'
+import HomeHeroShowcase from '../components/HomeHeroShowcase'
 import ProjectSlider from '../components/ProjectSlider'
 import SocialRail from '../components/SocialRail'
 import { useApp } from '../context/useApp'
@@ -52,30 +52,7 @@ export default function Home() {
 
   return (
     <>
-      <section className="home-hero editorial-hero" aria-label="Kamol Project bosh sahifasi">
-        <ConstructionFilm />
-
-        <div className="editorial-hero-copy">
-          <h1>
-            {t('home.titleA')}
-            <span>{t('home.titleB')}</span>
-          </h1>
-          <div className="editorial-hero-bottom">
-            <p>{t('home.heroCopy')}</p>
-            <Link to="/projects" className="hero-circle-link" aria-label="Loyihalarni ko‘rish">
-              <span>{t('home.projectsCta')}</span>
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M5 19 19 5M8 5h11v11" stroke="currentColor" strokeWidth="1.6" />
-              </svg>
-            </Link>
-          </div>
-        </div>
-
-        <div className="hero-scroll-cue" aria-hidden="true">
-          <span>Scroll</span>
-          <i />
-        </div>
-      </section>
+      <HomeHeroShowcase projects={catalogProjects} locale={locale} />
 
       <div className="container">
         <SocialRail content={socialContent.brand} scope="brand" />
@@ -252,35 +229,6 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="home-journey" aria-labelledby="home-journey-title">
-        <div className="container">
-          <div className="home-journey-panel">
-            <div className="home-journey-heading">
-              <span className="manifesto-index">{t('home.journey')}</span>
-              <h2 id="home-journey-title">{t('home.journeyTitle')}</h2>
-              <p>{t('home.journeyCopy')}</p>
-            </div>
-
-            <div className="home-journey-track" aria-hidden="true">
-              <span className="home-journey-track-fill" />
-              <span className="home-journey-track-marker" />
-              {[1, 2, 3, 4].map((step) => (
-                <span className="home-journey-track-node" key={step}>{`0${step}`}</span>
-              ))}
-            </div>
-
-            <ol className="home-journey-steps">
-              {[1, 2, 3, 4].map((step) => (
-                <li key={step}>
-                  <span className="home-journey-step-number">{`0${step}`}</span>
-                  <h3>{t(`home.step${step}`)}</h3>
-                  <p>{t(`home.step${step}Copy`)}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </div>
-      </section>
     </>
   )
 }

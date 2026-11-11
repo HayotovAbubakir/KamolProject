@@ -6,7 +6,7 @@
 2. Add **D1**: create database `kamol-db`, binding name `DB`
 3. Add **R2**: create bucket `kamol-files`, binding name `FILES`
 4. Add variable / secret: `OWNER_PASSWORD` (owner login password)
-5. Telegram alerts for contact form messages, incoming chat messages, and project orders: `npx wrangler secret put TELEGRAM_BOT_TOKEN` and `npx wrangler secret put TELEGRAM_CHAT_ID` (see `.env.example`)
+5. Telegram alerts, project checkout, and owner replies: set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, and `TELEGRAM_WEBHOOK_SECRET` (see `.env.example`). For a group owner chat, also set `TELEGRAM_OWNER_USER_ID` to restrict payment approval and `/reply` to the owner.
 6. Email codes (registration): `npx wrangler secret put RESEND_API_KEY` and set `MAIL_FROM` in `[vars]` after verifying a domain in Resend
 7. User phone verification (registration, password recovery, and profile phone changes): the [official Eskiz API collection](https://documenter.getpostman.com/view/663428/RzfmES4z) specifies `POST https://notify.eskiz.uz/api/auth/login` with multipart `email` and `password` fields. It says new users obtain login/password by registering at [eskiz.uz/sms](https://eskiz.uz/sms); use the Eskiz login credentials, not the sender ID or an SMS Bearer token. Set them as production Worker secrets:
    ```bash

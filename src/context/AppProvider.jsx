@@ -812,8 +812,9 @@ export function AppProvider({ children }) {
     await syncCart([])
   }, [syncCart])
 
-  const checkout = useCallback(async (provider = 'lemonsqueezy') => {
-    if (!cartItems.length) {
+  const checkout = useCallback(async (provider = 'lemonsqueezy', options = {}) => {
+    const projectId = provider === 'telegram' ? options?.projectId : null
+    if (!cartItems.length && !projectId) {
       showToast(translate(locale, 'toast.cartEmpty'), 'error')
       return { ok: false, error: 'empty' }
     }
@@ -825,7 +826,7 @@ export function AppProvider({ children }) {
       return await runBusy(async () => {
         const data =
           provider === 'telegram'
-            ? await api.checkoutTelegram()
+            ? await api.checkoutTelegram(projectId ? { projectId } : {})
             : provider === 'click'
               ? await api.checkoutClick()
               : provider === 'paynet'

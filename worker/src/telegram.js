@@ -130,10 +130,72 @@ export function isAuthorizedPaymentCallback(callback, ownerChatId, ownerUserId =
   )
 }
 
+export function isAuthorizedOwnerMessage(message, ownerChatId, ownerUserId = '') {
+  const chat = message?.chat
+  const expectedUserId = String(ownerUserId || (
+    chat?.type === 'private' ? ownerChatId : ''
+  )).trim()
+  return Boolean(
+    chat
+    && String(chat.id || '') === String(ownerChatId || '')
+    && expectedUserId
+    && String(message?.from?.id || '') === expectedUserId,
+  )
+}
+
+export function parseTelegramOwnerReply(text) {
+  const match = String(text || '').trim().match(
+    /^\/reply(?:@\w+)?\s+(ord-[A-Za-z0-9_-]+)\s+([\s\S]+)$/i,
+  )
+  if (!match) return null
+  const message = match[2].trim()
+  if (!message) return null
+  return { orderId: match[1], message: message.slice(0, 3500) }
+}
+
 export async function notifyProjectOrder(env, order) {
   const token = String(env.TELEGRAM_BOT_TOKEN || '').trim()
   const chatId = String(env.TELEGRAM_CHAT_ID || '').trim()
   await sendTelegram(token, chatId, orderText(order))
+}
+
+export async function notifyOwnerTelegramCheckout(env, checkout) {
+  const token = String(env.TELEGRAM_BOT_TOKEN || '').trim()
+  const chatId = String(env.TELEGRAM_CHAT_ID || '').trim()
+  const order = await env.DB.prepare(
+    `SELECT u.public_id, u.first_name, u.last_name, u.phone
+     FROM orders o JOIN users u ON u.id = o.user_id
+     WHERE o.id = ?`,
+  )
+    .bind(checkout.orderId)
+    .first()
+  const { results: items } = await env.DB.prepare(
+    `SELECT oi.item_id, oi.name, p.project_code
+     FROM order_items oi LEFT JOIN projects p ON p.id = oi.item_id
+     WHERE oi.order_id = ?`,
+  )
+    .bind(checkout.orderId)
+    .all()
+  const itemLines = (items || []).slice(0, 10).map((item) =>
+    `• ID: ${item.item_id || '—'} · #${item.project_code || '—'} · ${String(item.name || 'Loyiha').slice(0, 100)}`,
+  )
+  if ((items || []).length > itemLines.length) {
+    itemLines.push(`…va yana ${(items || []).length - itemLines.length} loyiha`)
+  }
+  await sendTelegram(token, chatId, [
+    '🛍 Yangi Telegram orqali xarid',
+    '',
+    `Buyurtma: #${checkout.orderId}`,
+    ...itemLines,
+    `Jami: $${new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(Number(checkout.total) || 0)}`,
+    '',
+    `Mijoz: ${[order?.first_name, order?.last_name].filter(Boolean).join(' ') || '—'}`,
+    `Akkaunt ID: #${order?.public_id || '—'}`,
+    `Telefon: ${order?.phone || '—'}`,
+    '',
+    'Botdan mijozga javob yetib borishi uchun u avval saytdagi Telegram havolasini ochib /start bosishi kerak.',
+    `Bog‘langanidan keyin javob berish: /reply ${checkout.orderId} xabar`,
+  ].join('\n'))
 }
 
 export async function notifyOwnerContact(env, contact) {
@@ -364,6 +426,91 @@ async function handleReceipt(env, message) {
   return true
 }
 
+async function relayCustomerMessage(env, message) {
+  const token = String(env.TELEGRAM_BOT_TOKEN || '').trim()
+  const chatId = String(message.chat.id)
+  const payment = await env.DB.prepare(
+    `SELECT m.order_id, o.user_id, u.public_id, u.first_name, u.last_name
+     FROM manual_payment_requests m
+     JOIN orders o ON o.id = m.order_id
+     JOIN users u ON u.id = o.user_id
+     WHERE m.telegram_chat_id = ?
+     ORDER BY m.created_at DESC LIMIT 1`,
+  )
+    .bind(chatId)
+    .first()
+  if (!payment) {
+    await sendTelegram(token, chatId, 'Xabar yuborish uchun avval saytdagi Telegram havolasini ochib /start bosing.')
+    return
+  }
+  const { results: items } = await env.DB.prepare(
+    `SELECT oi.item_id, oi.name, p.project_code
+     FROM order_items oi LEFT JOIN projects p ON p.id = oi.item_id
+     WHERE oi.order_id = ?`,
+  )
+    .bind(payment.order_id)
+    .all()
+  const projectLines = (items || []).slice(0, 5).map((item) =>
+    `Loyiha: ${String(item.name || '—').slice(0, 80)} · ID: ${item.item_id || '—'} · #${item.project_code || '—'}`,
+  )
+  const sent = await sendTelegram(
+    token,
+    String(env.TELEGRAM_CHAT_ID || '').trim(),
+    [
+      '💬 Mijozdan Telegram xabari',
+      `Buyurtma: #${payment.order_id}`,
+      ...projectLines,
+      `Mijoz: ${[payment.first_name, payment.last_name].filter(Boolean).join(' ') || '—'} · ID: #${payment.public_id || '—'}`,
+      '',
+      String(message.text || '').trim().slice(0, 2000),
+      '',
+      `Javob berish: /reply ${payment.order_id} xabar`,
+    ].join('\n'),
+  )
+  await sendTelegram(
+    token,
+    chatId,
+    sent ? 'Xabaringiz yuborildi. Tez orada javob beramiz.' : 'Xabaringizni yuborib bo‘lmadi. Iltimos, keyinroq urinib ko‘ring.',
+  )
+}
+
+async function handleOwnerReply(env, message, text) {
+  const ownerChatId = String(env.TELEGRAM_CHAT_ID || '').trim()
+  const isReplyCommand = /^\/reply(?:@\w+)?(?:\s|$)/i.test(text)
+  if (!isReplyCommand) return false
+  if (!isAuthorizedOwnerMessage(message, ownerChatId, env.TELEGRAM_OWNER_USER_ID)) {
+    return true
+  }
+  const reply = parseTelegramOwnerReply(text)
+  if (!reply) {
+    if (/^\/reply(?:@\w+)?(?:\s|$)/i.test(text)) {
+      await sendTelegram(env.TELEGRAM_BOT_TOKEN, message.chat.id, 'Foydalanish: /reply <buyurtma-id> <xabar>')
+    }
+    return true
+  }
+  const linked = await env.DB.prepare(
+    `SELECT telegram_chat_id FROM manual_payment_requests
+     WHERE order_id = ? AND telegram_chat_id IS NOT NULL`,
+  )
+    .bind(reply.orderId)
+    .first()
+  if (!linked?.telegram_chat_id) {
+    await sendTelegram(env.TELEGRAM_BOT_TOKEN, message.chat.id, 'Bu buyurtma Telegram akkauntiga ulanmagan.')
+    return true
+  }
+  const sent = await sendTelegram(
+    env.TELEGRAM_BOT_TOKEN,
+    linked.telegram_chat_id,
+    `🏛 Kamol Project — javob\n\n${reply.message}`,
+  )
+  await sendTelegram(
+    env.TELEGRAM_BOT_TOKEN,
+    message.chat.id,
+    sent ? 'Javob mijozga yuborildi.' : 'Javobni mijozga yuborib bo‘lmadi.',
+  )
+  return true
+}
+
 async function answerCallback(token, callback, text) {
   await telegramCall(token, 'answerCallbackQuery', {
     callback_query_id: callback.id,
@@ -467,6 +614,7 @@ export async function handleTelegramWebhook(request, env, fulfillPaidOrder) {
     if (!message?.chat?.id) return new Response('ok')
     const text = String(message.text || '').trim()
     const command = text.split(/\s+/)[0]
+    if (await handleOwnerReply(env, message, text)) return new Response('ok')
     if (command === '/start' || command.startsWith('/start@')) {
       const payload = text.split(/\s+/)[1] || ''
       const paymentStart = payload.match(/^pay_([a-f0-9]{48})$/i)
@@ -483,7 +631,8 @@ export async function handleTelegramWebhook(request, env, fulfillPaidOrder) {
       return new Response('ok')
     }
     if (message.chat.type === 'private') {
-      await handleReceipt(env, message)
+      const receiptHandled = await handleReceipt(env, message)
+      if (!receiptHandled && text) await relayCustomerMessage(env, message)
     }
     return new Response('ok')
   } catch (err) {

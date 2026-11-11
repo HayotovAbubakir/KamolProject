@@ -24,6 +24,7 @@ import {
   getTelegramBotUsername,
   hashTelegramPaymentToken,
   handleTelegramWebhook,
+  notifyOwnerTelegramCheckout,
   notifyOwnerChat,
   notifyOwnerContact,
   notifyProjectOrder,
@@ -2376,16 +2377,22 @@ async function handleApi(request, env, executionContext) {
       return error(503, 'telegram_unavailable')
     }
 
-    const items = await sanitizeCartItems(env, await getCart(env, user.id))
+    const body = await readJson(request)
+    const items = await sanitizeCartItems(
+      env,
+      body?.projectId
+        ? [{ id: String(body.projectId), quantity: 1 }]
+        : await getCart(env, user.id),
+    )
     if (!items.length) return error(400, 'empty')
-    await setCart(env, user.id, items)
+    if (!body?.projectId) await setCart(env, user.id, items)
 
     const fx = await getUsdToUzsRate(env, { bypassCache: true })
     const amountUzs = Math.round(items.reduce(
       (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
       0,
     ) * fx.rate)
-    const { orderId } = await createPendingOrder(env, user, items, 'telegram_manual')
+    const { orderId, total } = await createPendingOrder(env, user, items, 'telegram_manual')
     await env.DB.prepare(
       `UPDATE orders SET status = 'awaiting_telegram', payload = ? WHERE id = ?`,
     )
@@ -2395,6 +2402,7 @@ async function handleApi(request, env, executionContext) {
         rate: fx.rate,
         fxSource: fx.source,
         fxDate: fx.date || '',
+        directProjectId: body?.projectId ? items[0]?.id || null : null,
       }), orderId)
       .run()
     const paymentToken = createTelegramPaymentToken()
@@ -2404,6 +2412,11 @@ async function handleApi(request, env, executionContext) {
     )
       .bind(orderId, await hashTelegramPaymentToken(paymentToken), nowIso())
       .run()
+    try {
+      await notifyOwnerTelegramCheckout(env, { orderId, total, userId: user.id })
+    } catch (err) {
+      console.warn('telegram_checkout_owner_notification_failed', err instanceof Error ? err.message : 'request_failed')
+    }
     return json({
       ok: true,
       orderId,

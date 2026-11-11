@@ -114,7 +114,8 @@ export const api = {
   putCart: (items) => request('/api/cart', { method: 'PUT', body: { items } }),
   checkoutPaynet: () => request('/api/checkout/paynet', { method: 'POST' }),
   checkoutClick: () => request('/api/checkout/click', { method: 'POST' }),
-  checkoutTelegram: () => request('/api/checkout/telegram', { method: 'POST' }),
+  checkoutTelegram: (body = {}) =>
+    request('/api/checkout/telegram', { method: 'POST', body }),
   checkoutLemon: () => request('/api/checkout/lemonsqueezy', { method: 'POST' }),
   confirmCheckout: (orderId) =>
     request('/api/checkout/confirm', { method: 'POST', body: { orderId } }),

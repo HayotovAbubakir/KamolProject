@@ -45,6 +45,7 @@ export default function ProjectDetail() {
     locale,
     t,
     addToCart,
+    checkout,
     toggleSaved,
     savedIds,
     downloadProjectFile,
@@ -60,12 +61,23 @@ export default function ProjectDetail() {
   const [active, setActive] = useState(0)
   const [imageState, setImageState] = useState({ src: '', status: 'loading', attempt: 0 })
   const [isLiking, setIsLiking] = useState(false)
+  const [isTelegramCheckout, setIsTelegramCheckout] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [dragDirection, setDragDirection] = useState(0)
   const [slideDirection, setSlideDirection] = useState(1)
   const dragRef = useRef(null)
   const suppressClickRef = useRef(false)
   const purchased = Boolean(project && hasPurchased(project.id))
+
+  const handleTelegramCheckout = async () => {
+    if (!project || isTelegramCheckout) return
+    setIsTelegramCheckout(true)
+    try {
+      await checkout('telegram', { projectId: project.id })
+    } finally {
+      setIsTelegramCheckout(false)
+    }
+  }
 
   const handleProjectLike = async () => {
     if (!project || isLiking) return
@@ -129,6 +141,11 @@ export default function ProjectDetail() {
       })),
     ]
   }, [isOwner, project, purchased])
+  const downloadableAttachments = project
+    ? projectAttachments(project).filter(
+        (file) => purchased || isOwner || (file.showBeforePurchase && isPreviewable(file)),
+      )
+    : []
 
   const description = project?.description?.[locale] || project?.description?.uz || ''
   const current = gallery[active] || project?.coverImage || ''
@@ -343,13 +360,6 @@ export default function ProjectDetail() {
                     setImageState({ src: current, status: 'error', attempt: imageAttempt })
                   }}
                 />
-                {!purchased && !isOwner ? (
-                  <div className="project-preview-watermark" aria-hidden="true">
-                    {Array.from({ length: 12 }, (_, index) => (
-                      <span key={index}>KAMOL PROJECT · PREVIEW</span>
-                    ))}
-                  </div>
-                ) : null}
                 {imageStatus !== 'loaded' ? (
                   <div
                     className={`project-detail-image-status${imageStatus === 'error' ? ' is-error' : ''}`}
@@ -541,12 +551,72 @@ export default function ProjectDetail() {
               </section>
             ) : null}
 
+            <div className="inline-actions">
+              {isOwner ? (
+                <Link to="/owner?tab=projects" className="btn btn-dark">
+                  {t('owner.tabProjects')}
+                </Link>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-dark"
+                    onClick={() =>
+                      addToCart({
+                        id: project.id,
+                        name: project.name,
+                        price: project.price || 1800,
+                        quantity: 1,
+                        tone: project.tone,
+                        coverImage: project.coverImage || '',
+                      })
+                    }
+                  >
+                    {purchased ? t('projects.addCart') : t('projects.buy')}
+                  </button>
+                  {!purchased ? (
+                    <>
+                      <Link to="/cart" className="btn btn-secondary">
+                        {t('toast.viewCart')}
+                      </Link>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={handleTelegramCheckout}
+                        disabled={isTelegramCheckout}
+                        aria-busy={isTelegramCheckout}
+                      >
+                        {t('projects.buyTelegram')}
+                      </button>
+                    </>
+                  ) : (
+                    <Link to="/purchases" className="btn btn-secondary">
+                      {t('account.purchases')}
+                    </Link>
+                  )}
+                </>
+              )}
+              <button type="button" className="btn btn-secondary" onClick={() => toggleSaved(project.id)}>
+                {savedIds.includes(project.id) ? t('projects.saved') : t('projects.save')}
+              </button>
+            </div>
+            {!isOwner && !purchased ? (
+              <p className="project-telegram-privacy">{t('projects.telegramPrivacy')}</p>
+            ) : null}
+            <SocialRail
+              content={socialContent.projects?.[project.id]}
+              scope="project"
+              projectId={project.id}
+              title={project.name}
+            />
+          </div>
+        </Reveal>
+        {downloadableAttachments.length || purchaseImages.length ? (
+          <Reveal className="purchase-downloads-reveal">
             <section id="project-downloads" className="purchase-downloads">
               <h2>{t(purchased ? 'projects.purchaseFilesTitle' : 'projects.purchaseFiles')}</h2>
               <div className="purchase-download-grid">
-                {projectAttachments(project)
-                .filter((file) => purchased || isOwner || (file.showBeforePurchase && isPreviewable(file)))
-                .map((file) => (
+                {downloadableAttachments.map((file) => (
                   <button
                     key={file.id}
                     type="button"
@@ -579,57 +649,9 @@ export default function ProjectDetail() {
                   </button>
                 ))}
               </div>
-              {!projectAttachments(project).length && !purchaseImages.length ? (
-                <p className="purchase-download-empty">{t('projects.purchaseNoFiles')}</p>
-              ) : null}
             </section>
-
-            <div className="inline-actions">
-              {isOwner ? (
-                <Link to="/owner?tab=projects" className="btn btn-dark">
-                  {t('owner.tabProjects')}
-                </Link>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn-dark"
-                    onClick={() =>
-                      addToCart({
-                        id: project.id,
-                        name: project.name,
-                        price: project.price || 1800,
-                        quantity: 1,
-                        tone: project.tone,
-                        coverImage: project.coverImage || '',
-                      })
-                    }
-                  >
-                    {purchased ? t('projects.addCart') : t('projects.buy')}
-                  </button>
-                  {!purchased ? (
-                    <Link to="/cart" className="btn btn-secondary">
-                      {t('toast.viewCart')}
-                    </Link>
-                  ) : (
-                    <Link to="/purchases" className="btn btn-secondary">
-                      {t('account.purchases')}
-                    </Link>
-                  )}
-                </>
-              )}
-              <button type="button" className="btn btn-secondary" onClick={() => toggleSaved(project.id)}>
-                {savedIds.includes(project.id) ? t('projects.saved') : t('projects.save')}
-              </button>
-            </div>
-            <SocialRail
-              content={socialContent.projects?.[project.id]}
-              scope="project"
-              projectId={project.id}
-              title={project.name}
-            />
-          </div>
-        </Reveal>
+          </Reveal>
+        ) : null}
       </div>
     </div>
   )

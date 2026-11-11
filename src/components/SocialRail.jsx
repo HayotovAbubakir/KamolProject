@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useApp } from '../context/useApp'
 import { imageSrcSet, withImageWidth } from '../lib/imageVariants'
@@ -8,38 +8,103 @@ function SocialViewer({
   items,
   startAt,
   onClose,
+  opener,
   getInteractions,
   toggleLike,
-  addComment,
+  sendChat,
+  isAuthenticated,
+  openAuth,
   isOwner,
+  replyDraft,
+  setReplyDraft,
   t,
 }) {
   const [index, setIndex] = useState(startAt)
   const [interactionState, setInteractionState] = useState(null)
   const [ownLikeState, setOwnLikeState] = useState(null)
   const [showLikersFor, setShowLikersFor] = useState('')
-  const [commentDraft, setCommentDraft] = useState({ mediaId: '', text: '' })
-  const [commentBusy, setCommentBusy] = useState(false)
+  const [replyBusy, setReplyBusy] = useState(false)
+  const [status, setStatus] = useState(() => t('social.storyPosition')
+    .replace('{current}', String(startAt + 1))
+    .replace('{total}', String(items.length)))
+  const viewerId = useId()
+  const dialogRef = useRef(null)
+  const scrollRegionRef = useRef(null)
   const current = items[index]
   const interactions = interactionState?.mediaId === current?.id ? interactionState.data : null
   const ownLiked = ownLikeState?.mediaId === current?.id && ownLikeState.liked
   const liked = isOwner ? Boolean(interactions?.likedByUser) : ownLiked
   const showLikers = showLikersFor === current?.id
-  const commentText = commentDraft.mediaId === current?.id ? commentDraft.text : ''
-  const move = useCallback(
-    (step) => setIndex((value) => (value + step + items.length) % items.length),
-    [items.length],
-  )
+  const replyText = replyDraft.mediaId === current?.id ? replyDraft.text : ''
+  const move = useCallback((step) => {
+    const nextIndex = (index + step + items.length) % items.length
+    setIndex(nextIndex)
+    setStatus(
+      t('social.storyPosition')
+        .replace('{current}', String(nextIndex + 1))
+        .replace('{total}', String(items.length)),
+    )
+  }, [index, items.length, t])
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return undefined
+
+    const scrollX = window.scrollX
+    const scrollY = window.scrollY
+    const shouldLockBody = !document.body.classList.contains('modal-open')
+    const savedStyles = ['position', 'top', 'left', 'right', 'width', 'overflow', 'overscroll-behavior']
+      .reduce((styles, property) => {
+        styles[property] = document.body.style.getPropertyValue(property)
+        styles[`${property}Priority`] = document.body.style.getPropertyPriority(property)
+        return styles
+      }, {})
+
+    if (shouldLockBody) {
+      document.body.style.position = 'fixed'
+      document.body.style.top = `${-scrollY}px`
+      document.body.style.left = `${-scrollX}px`
+      document.body.style.right = '0'
+      document.body.style.width = '100%'
+      document.body.style.overflow = 'hidden'
+      document.body.style.overscrollBehavior = 'none'
+    }
+
+    if (!dialog.open) dialog.showModal()
+    scrollRegionRef.current?.focus({ preventScroll: true })
+
+    return () => {
+      if (dialog.open) dialog.close()
+      if (shouldLockBody) {
+        Object.entries(savedStyles).forEach(([property, value]) => {
+          if (property.endsWith('Priority')) return
+          const priority = savedStyles[`${property}Priority`]
+          if (value) document.body.style.setProperty(property, value, priority)
+          else document.body.style.removeProperty(property)
+        })
+        if (opener?.isConnected) opener.focus({ preventScroll: true })
+        window.scrollTo(scrollX, scrollY)
+      } else if (opener?.isConnected) {
+        opener.focus({ preventScroll: true })
+      }
+    }
+  }, [opener])
 
   useEffect(() => {
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') onClose()
-      if (event.key === 'ArrowRight') move(1)
-      if (event.key === 'ArrowLeft') move(-1)
+      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+      const target = event.target
+      const editable = target instanceof Element && target.closest(
+        'input, textarea, select, [contenteditable="true"], [role="textbox"]',
+      )
+      const mediaControls = target instanceof HTMLVideoElement && target.controls
+      if (editable || mediaControls || !dialogRef.current?.contains(document.activeElement)) return
+      event.preventDefault()
+      move(event.key === 'ArrowRight' ? 1 : -1)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [move, onClose])
+  }, [move])
 
   useEffect(() => {
     if (!isOwner || !current?.id) return undefined
@@ -59,33 +124,62 @@ function SocialViewer({
     else setOwnLikeState({ mediaId: current.id, liked: Boolean(result.liked) })
   }
 
-  const handleComment = async (event) => {
+  const handleReply = async (event) => {
     event.preventDefault()
-    const text = commentText.trim()
-    if (!text || commentBusy) return
-    setCommentBusy(true)
+    const text = replyText.trim()
+    if (!text || replyBusy) return
+    if (!isAuthenticated) {
+      setStatus(t('social.replyLoginRequired'))
+      onClose()
+      window.setTimeout(() => openAuth('login'), 0)
+      return
+    }
+    setReplyBusy(true)
+    setStatus(t('social.replySending'))
     try {
-      const result = await addComment(current.id, text)
-      if (result.ok) {
-        setInteractionState({ mediaId: current.id, data: result.interactions })
-        setCommentDraft({ mediaId: current.id, text: '' })
+      const result = await sendChat(text)
+      if (result?.ok) {
+        setReplyDraft({ mediaId: current.id, text: '' })
+        setStatus(t('social.replySent'))
+      } else {
+        setStatus(t('social.replyFailed'))
       }
+    } catch {
+      setStatus(t('social.replyFailed'))
     } finally {
-      setCommentBusy(false)
+      setReplyBusy(false)
     }
   }
 
   if (!current) return null
   return (
-    <div className="social-viewer" role="dialog" aria-modal="true" onClick={onClose}>
-      <button className="social-viewer-close" type="button" onClick={onClose} aria-label="Close">×</button>
+    <dialog
+      ref={dialogRef}
+      className="social-viewer"
+      aria-labelledby={`${viewerId}-title`}
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <h2 id={`${viewerId}-title`} className="sr-only">{t('social.viewerTitle')}</h2>
+      <button className="social-viewer-close" type="button" onClick={onClose} aria-label={t('auth.close')}>×</button>
       {items.length > 1 ? (
         <>
-          <button type="button" className="social-viewer-nav is-prev" onClick={(event) => { event.stopPropagation(); move(-1) }} aria-label="Previous">‹</button>
-          <button type="button" className="social-viewer-nav is-next" onClick={(event) => { event.stopPropagation(); move(1) }} aria-label="Next">›</button>
+          <button type="button" className="social-viewer-nav is-prev" onClick={() => move(-1)} aria-label={t('social.previousStory')}>‹</button>
+          <button type="button" className="social-viewer-nav is-next" onClick={() => move(1)} aria-label={t('social.nextStory')}>›</button>
         </>
       ) : null}
-      <div className="social-viewer-content" onClick={(event) => event.stopPropagation()}>
+      <div
+        ref={scrollRegionRef}
+        className="social-viewer-content"
+        tabIndex={0}
+        role="region"
+        aria-label={t('social.viewerContent')}
+      >
         <div className="social-viewer-media">
           {current.mime?.startsWith('video/') ? (
             <video key={current.id} src={current.url} controls autoPlay playsInline />
@@ -98,7 +192,7 @@ function SocialViewer({
               decoding="async"
             />
           )}
-          <div className="social-viewer-progress" aria-label={`${index + 1} of ${items.length}`}>
+          <div className="social-viewer-progress" aria-hidden="true">
             {items.map((item, itemIndex) => <i key={item.id} className={itemIndex === index ? 'is-active' : ''} />)}
           </div>
         </div>
@@ -123,9 +217,6 @@ function SocialViewer({
               >
                 {showLikers ? t('social.hideLikers') : t('social.showLikers')}
               </button>
-              <span className="social-viewer-comment-count">
-                {t('social.comments')} · {interactions?.commentsCount ?? current.commentsCount ?? 0}
-              </span>
               </>
             ) : null}
           </div>
@@ -140,32 +231,35 @@ function SocialViewer({
                 {interactions?.likersTruncated ? <span>{t('social.moreLikers')}</span> : null}
               </div>
           ) : null}
-          {isOwner ? (
-            <div className="social-viewer-comments">
-              {(interactions?.comments || []).map((comment) => (
-                <p key={comment.id}>
-                  <strong>{comment.user.name}</strong>
-                  {' '}
-                  {comment.text}
-                </p>
-              ))}
-            </div>
+          {!isOwner ? (
+            <form className="social-viewer-reply-form" onSubmit={handleReply}>
+              <label htmlFor={`${viewerId}-reply`}>{t('social.privateReplyLabel')}</label>
+              <p id={`${viewerId}-reply-hint`} className="social-viewer-reply-hint">
+                {t('social.privateReplyHint')}
+              </p>
+              <div className="social-viewer-reply-controls">
+                <input
+                  id={`${viewerId}-reply`}
+                  value={replyText}
+                  onChange={(event) => setReplyDraft({ mediaId: current.id, text: event.target.value })}
+                  required
+                  maxLength={500}
+                  placeholder={t('social.privateReplyPlaceholder')}
+                  aria-describedby={`${viewerId}-reply-hint`}
+                  disabled={replyBusy}
+                />
+                <button type="submit" disabled={replyBusy}>
+                  {replyBusy ? t('social.replySending') : t('social.sendReply')}
+                </button>
+              </div>
+            </form>
           ) : null}
-          <form className="social-viewer-comment-form" onSubmit={handleComment}>
-              <input
-                value={commentText}
-                onChange={(event) => setCommentDraft({ mediaId: current.id, text: event.target.value })}
-                maxLength={500}
-                placeholder={t('social.writeComment')}
-                aria-label={t('social.writeComment')}
-              />
-              <button type="submit" disabled={!commentText.trim() || commentBusy}>
-                {commentBusy ? '…' : t('social.sendComment')}
-              </button>
-          </form>
+          <div className="social-viewer-status" role="status" aria-live="polite" aria-atomic="true">
+            {status}
+          </div>
         </div>
       </div>
-    </div>
+    </dialog>
   )
 }
 
@@ -176,7 +270,9 @@ export default function SocialRail({ content, scope, projectId = '', title }) {
     deleteSocialMedia,
     getSocialInteractions,
     toggleSocialLike,
-    commentSocialMedia,
+    sendChat,
+    isAuthenticated,
+    openAuth,
     showToast,
     t,
   } = useApp()
@@ -190,6 +286,7 @@ export default function SocialRail({ content, scope, projectId = '', title }) {
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(0)
   const [viewer, setViewer] = useState(null)
+  const [replyDraft, setReplyDraft] = useState({ mediaId: '', text: '' })
   const [imageSlideIndex, setImageSlideIndex] = useState(0)
   const [imageDragOffset, setImageDragOffset] = useState(0)
   const [isDraggingImages, setIsDraggingImages] = useState(false)
@@ -383,7 +480,7 @@ export default function SocialRail({ content, scope, projectId = '', title }) {
       <div className="social-rail-items">
         {groups.map((group) => (
           <div className="social-rail-item" key={group.id}>
-            <button type="button" className="social-rail-circle" onClick={() => setViewer({ items: group.items, startAt: 0 })}>
+            <button type="button" className="social-rail-circle" onClick={(event) => setViewer({ items: group.items, startAt: 0, opener: event.currentTarget })}>
               {group.coverUrl || !group.items[0].mime?.startsWith('video/') ? (
                 <img
                   src={withImageWidth(group.coverUrl || group.items[0].url, 640)}
@@ -452,7 +549,7 @@ export default function SocialRail({ content, scope, projectId = '', title }) {
                   <button
                     type="button"
                     className="social-news-open"
-                    onClick={() => setViewer({ items: imageSlides, startAt: index })}
+                    onClick={(event) => setViewer({ items: imageSlides, startAt: index, opener: event.currentTarget })}
                     aria-label={item.caption || item.title || t('social.title')}
                     tabIndex={index === selectedImageIndex ? 0 : -1}
                   >
@@ -488,7 +585,7 @@ export default function SocialRail({ content, scope, projectId = '', title }) {
                   <button
                     type="button"
                     className="text-arrow-link social-news-interactions"
-                    onClick={() => setViewer({ items: imageSlides, startAt: index })}
+                    onClick={(event) => setViewer({ items: imageSlides, startAt: index, opener: event.currentTarget })}
                     tabIndex={index === selectedImageIndex ? 0 : -1}
                   >
                     {t('social.openInteractions')} <span>↗</span>
@@ -706,11 +803,16 @@ export default function SocialRail({ content, scope, projectId = '', title }) {
         <SocialViewer
           items={viewer.items}
           startAt={viewer.startAt}
+          opener={viewer.opener}
           onClose={() => setViewer(null)}
           getInteractions={getSocialInteractions}
           toggleLike={toggleSocialLike}
-          addComment={commentSocialMedia}
+          sendChat={sendChat}
+          isAuthenticated={isAuthenticated}
+          openAuth={openAuth}
           isOwner={isOwner}
+          replyDraft={replyDraft}
+          setReplyDraft={setReplyDraft}
           t={t}
         />,
         document.body,

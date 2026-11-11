@@ -295,6 +295,7 @@ export default function Cart() {
                           {t('cart.viaChat')}
                         </Link>
                       </div>
+                      <p className="project-telegram-privacy">{t('projects.telegramPrivacy')}</p>
                       <div className="cart-call-phones">
                         {SALES_PHONES.map((phone) => (
                           <a key={phone.tel} href={`tel:${phone.tel}`}>
