@@ -252,35 +252,6 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="home-journey" aria-labelledby="home-journey-title">
-        <div className="container">
-          <div className="home-journey-panel">
-            <div className="home-journey-heading">
-              <span className="manifesto-index">{t('home.journey')}</span>
-              <h2 id="home-journey-title">{t('home.journeyTitle')}</h2>
-              <p>{t('home.journeyCopy')}</p>
-            </div>
-
-            <div className="home-journey-track" aria-hidden="true">
-              <span className="home-journey-track-fill" />
-              <span className="home-journey-track-marker" />
-              {[1, 2, 3, 4].map((step) => (
-                <span className="home-journey-track-node" key={step}>{`0${step}`}</span>
-              ))}
-            </div>
-
-            <ol className="home-journey-steps">
-              {[1, 2, 3, 4].map((step) => (
-                <li key={step}>
-                  <span className="home-journey-step-number">{`0${step}`}</span>
-                  <h3>{t(`home.step${step}`)}</h3>
-                  <p>{t(`home.step${step}Copy`)}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </div>
-      </section>
     </>
   )
 }

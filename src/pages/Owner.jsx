@@ -137,7 +137,6 @@ export default function Owner() {
   const [busy, setBusy] = useState(false)
   const [uploadStatus, setUploadStatus] = useState('')
   const [formError, setFormError] = useState('')
-  const [activeUserId, setActiveUserId] = useState('')
   const [chatFullscreen, setChatFullscreen] = useChatFullscreen()
   const chatUserParam = searchParams.get('user')
   const [pendingDelete, setPendingDelete] = useState(null)
@@ -145,11 +144,7 @@ export default function Owner() {
   const validChatUserParam = chatUserParam && users.some((item) => item.id === chatUserParam)
     ? chatUserParam
     : ''
-  const resolvedUserId = validChatUserParam || (
-    activeUserId && users.some((item) => item.id === activeUserId)
-      ? activeUserId
-      : users[0]?.id || ''
-  )
+  const resolvedUserId = validChatUserParam || users[0]?.id || ''
   const thread = resolvedUserId ? getThread(resolvedUserId) : []
   const [chatReply, setChatReply] = useState(null)
   const activeUser = users.find((item) => item.id === resolvedUserId)
@@ -663,7 +658,10 @@ export default function Owner() {
       {tab === 'users' ? <OwnerUsers users={users} t={t} /> : null}
 
       {tab === 'chat' ? (
-        <ChatFullscreenLayer active={chatFullscreen} className="chat-layout">
+        <ChatFullscreenLayer
+          active={chatFullscreen}
+          className={`chat-layout${validChatUserParam ? ' has-selected-user' : ''}`}
+        >
           <aside className="chat-users">
             <h2>{t('owner.users')}</h2>
             {!users.length ? (
@@ -674,7 +672,8 @@ export default function Owner() {
                   type="button"
                   key={item.id}
                   className={item.id === resolvedUserId ? 'is-active' : ''}
-                  onClick={() => setActiveUserId(item.id)}
+                  aria-pressed={item.id === resolvedUserId}
+                  onClick={() => setSearchParams({ tab: 'chat', user: item.id })}
                 >
                   <strong>
                     {`${item.firstName || ''} ${item.lastName || ''}`.trim() || item.login}
@@ -690,6 +689,13 @@ export default function Owner() {
 
           <div className="chat-panel">
             <div className="chat-panel-head">
+              <button
+                type="button"
+                className="chat-back-to-users"
+                onClick={() => setSearchParams({ tab: 'chat' })}
+              >
+                {t('owner.backToUsers')}
+              </button>
               <div>
                 <strong>
                   {activeUser

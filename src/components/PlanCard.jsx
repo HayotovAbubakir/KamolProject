@@ -91,13 +91,6 @@ export default function PlanCard({
               m²
             </span>
           ) : null}
-          {project.bedrooms != null ? (
-            <span>
-              <em>{project.bedrooms}</em>
-              {' '}
-              {t('plan.beds')}
-            </span>
-          ) : null}
           {project.bathrooms != null ? (
             <span>
               <em>{project.bathrooms}</em>
