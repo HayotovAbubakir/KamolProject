@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import ConstructionFilm from '../components/ConstructionFilm'
@@ -6,6 +6,7 @@ import HeroRenderCarousel from '../components/HeroRenderCarousel'
 import ProjectSlider from '../components/ProjectSlider'
 import SocialRail from '../components/SocialRail'
 import { useApp } from '../context/useApp'
+import { getProjectRenderImages } from '../lib/projectRenders'
 
 const PATHS = [
   {
@@ -43,6 +44,11 @@ export default function Home() {
   const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
   const [activePath, setActivePath] = useState('exterior')
   const [heroBackgroundImage, setHeroBackgroundImage] = useState(null)
+  const [heroRandomSeed] = useState(() => Math.random())
+  const initialHeroBackground = useMemo(() => {
+    const renders = projects.flatMap((project) => getProjectRenderImages(project))
+    return renders.length ? renders[Math.floor(heroRandomSeed * renders.length)] : null
+  }, [heroRandomSeed, projects])
   const catalogProjects = projects.filter((project) => project.category !== 'technical')
   const active = PATHS.find((item) => item.id === activePath) || PATHS[1]
   const points = [
@@ -55,25 +61,12 @@ export default function Home() {
   return (
     <>
       <section className="home-hero editorial-hero" aria-labelledby="home-hero-heading">
-        <ConstructionFilm backgroundImage={heroBackgroundImage} />
+        <ConstructionFilm backgroundImage={heroBackgroundImage || initialHeroBackground} />
 
-        <div className="editorial-hero-copy">
-          <h1 id="home-hero-heading">
-            {t('home.titleA')}
-            <span>{t('home.titleB')}</span>
-          </h1>
-          <div className="editorial-hero-bottom">
-            <p>{t('home.heroCopy')}</p>
-            <Link to="/projects" className="hero-circle-link" aria-label="Loyihalarni ko‘rish">
-              <span>{t('home.projectsCta')}</span>
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M5 19 19 5M8 5h11v11" stroke="currentColor" strokeWidth="1.6" />
-              </svg>
-            </Link>
-          </div>
-        </div>
-
-        <HeroRenderCarousel onSelectBackground={setHeroBackgroundImage} />
+        <HeroRenderCarousel
+          initialBackgroundImage={initialHeroBackground}
+          onSelectBackground={setHeroBackgroundImage}
+        />
 
         <div className="hero-scroll-cue" aria-hidden="true">
           <span>Scroll</span>
@@ -260,9 +253,7 @@ export default function Home() {
         <div className="container">
           <div className="home-journey-panel">
             <div className="home-journey-heading">
-              <span className="manifesto-index">{t('home.journey')}</span>
-              <h2 id="home-journey-title">{t('home.journeyTitle')}</h2>
-              <p>{t('home.journeyCopy')}</p>
+              <h2 className="manifesto-index" id="home-journey-title">{t('home.journey')}</h2>
             </div>
 
             <div className="home-journey-track" aria-hidden="true">

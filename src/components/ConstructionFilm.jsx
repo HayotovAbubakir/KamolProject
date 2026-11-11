@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { useApp } from '../context/useApp'
-import { FILM_STAGES, filmStageSrc } from '../lib/filmStages'
+import { withImageWidth } from '../lib/imageVariants'
 
 const BACKGROUND_TRANSITION_MS = 450
 
 export default function ConstructionFilm({ backgroundImage }) {
-  const { theme } = useApp()
-  const defaultImage = filmStageSrc(FILM_STAGES[FILM_STAGES.length - 1], theme)
-  const requestedImage = backgroundImage || defaultImage
+  const requestedImage = backgroundImage || null
   const currentImageRef = useRef(requestedImage)
   const [currentImage, setCurrentImage] = useState(requestedImage)
   const [previousImage, setPreviousImage] = useState(null)
+  const currentImageSrc = currentImage ? withImageWidth(currentImage, 1280) : null
+  const previousImageSrc = previousImage ? withImageWidth(previousImage, 1280) : null
 
   useEffect(() => {
     if (requestedImage === currentImageRef.current) return undefined
@@ -32,14 +31,26 @@ export default function ConstructionFilm({ backgroundImage }) {
         {previousImage && (
           <div
             className="hero-backdrop-image hero-backdrop-image-previous"
-            style={{ backgroundImage: `url("${previousImage}")` }}
-          />
+          >
+            <div
+              className="hero-backdrop-image-fill"
+              style={{ backgroundImage: `url("${previousImageSrc}")` }}
+            />
+            <img src={previousImageSrc} alt="" decoding="async" />
+          </div>
         )}
-        <div
-          key={currentImage}
-          className="hero-backdrop-image hero-backdrop-image-current"
-          style={{ backgroundImage: `url("${currentImage}")` }}
-        />
+        {currentImage && (
+          <div
+            key={currentImage}
+            className="hero-backdrop-image hero-backdrop-image-current"
+          >
+            <div
+              className="hero-backdrop-image-fill"
+              style={{ backgroundImage: `url("${currentImageSrc}")` }}
+            />
+            <img src={currentImageSrc} alt="" decoding="async" fetchPriority="high" />
+          </div>
+        )}
       </div>
     </div>
   )
