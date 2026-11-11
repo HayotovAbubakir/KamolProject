@@ -3531,7 +3531,7 @@ html[data-theme='dark'] .mobile-sheet-link {
 .editorial-hero {
   margin-top: calc(-1 * (var(--nav-h) + env(safe-area-inset-top, 0px)));
   padding-top: calc(var(--nav-h) + env(safe-area-inset-top, 0px));
-  min-height: calc(100svh + clamp(3rem, 6vh, 4rem));
+  min-height: calc(100svh + clamp(5rem, 11vh, 6rem));
   display: flex;
   align-items: flex-end;
   isolation: isolate;
@@ -6385,8 +6385,8 @@ html[data-theme='dark'] .home-paths-visual {
 
 @media (max-width: 760px) {
   .editorial-hero {
-    min-height: 100svh;
-    min-height: 100dvh;
+    min-height: calc(100svh + clamp(2rem, 4vh, 2.5rem));
+    min-height: calc(100dvh + clamp(2rem, 4vh, 2.5rem));
   }
 
   .villa-stage {
@@ -7958,8 +7958,8 @@ html[data-theme='dark'] .construction-grade {
 
 @media (max-width: 700px) {
   .editorial-hero {
-    min-height: 100svh;
-    min-height: 100dvh;
+    min-height: calc(100svh + clamp(2rem, 4vh, 2.5rem));
+    min-height: calc(100dvh + clamp(2rem, 4vh, 2.5rem));
   }
 
   .build-scene {
@@ -12883,7 +12883,7 @@ html[data-theme='dark'] .account-language > div {
 .hero-render-project-details {
   position: absolute;
   left: max(var(--page-gutter), calc((100% - var(--container)) / 2));
-  bottom: clamp(4.5rem, 8vh, 6rem);
+  bottom: clamp(5rem, 11vh, 6rem);
   display: grid;
   gap: 0.8rem;
   width: min(36vw, 32rem);
@@ -13021,7 +13021,7 @@ html[data-theme='dark'] .account-language > div {
 .hero-render-strip {
   position: absolute;
   right: max(var(--page-gutter), calc((100% - var(--container)) / 2));
-  bottom: clamp(4.5rem, 8vh, 6rem);
+  bottom: clamp(5rem, 11vh, 6rem);
   width: min(40vw, 36rem);
   pointer-events: auto;
 }
@@ -13166,9 +13166,10 @@ html[data-theme='dark'] .account-language > div {
   position: absolute;
   z-index: 1;
   inset: 0;
+  bottom: auto;
   display: block;
   width: 100%;
-  height: 100%;
+  height: 100svh;
   object-fit: contain;
   object-position: center;
 }
