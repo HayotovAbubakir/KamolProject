@@ -399,7 +399,7 @@ export default function ProjectDetail() {
           </div>
         </Reveal>
 
-        <Reveal className="project-detail-info-column">
+        <Reveal>
           <div className="project-detail-copy">
             <span className="section-kicker">
               {styleLabel(project.style) || project.category}
@@ -450,11 +450,7 @@ export default function ProjectDetail() {
               </section>
             ) : null}
             <p>{description}</p>
-          </div>
-        </Reveal>
 
-        <Reveal className="project-detail-extras-column">
-          <div className="project-detail-extras">
             <div className="plan-specs">
               {project.areaSqm ? (
                 <span>
@@ -544,11 +540,7 @@ export default function ProjectDetail() {
                 })}
               </section>
             ) : null}
-          </div>
-        </Reveal>
 
-        <Reveal className="project-detail-actions-column">
-          <div className="project-detail-actions">
             <section id="project-downloads" className="purchase-downloads">
               <h2>{t(purchased ? 'projects.purchaseFilesTitle' : 'projects.purchaseFiles')}</h2>
               <div className="purchase-download-grid">
