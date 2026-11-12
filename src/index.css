@@ -13190,6 +13190,10 @@ html[data-theme='dark'] .account-language > div {
   animation: hero-backdrop-change 450ms ease-out both;
 }
 
+.hero-backdrop-image-current.is-revealing {
+  clip-path: circle(0 at var(--hero-reveal-x) var(--hero-reveal-y));
+}
+
 @keyframes hero-backdrop-change {
   from {
     opacity: 0;
@@ -13411,6 +13415,7 @@ html[data-theme='dark'] .account-language > div {
   .hero-render-controls {
     gap: 0.55rem;
     margin-top: 0.35rem;
+    transform: translateY(-3px);
   }
 
   .hero-render-controls button {
@@ -13476,5 +13481,9 @@ html[data-theme='dark'] .account-language > div {
 @media (prefers-reduced-motion: reduce) {
   .hero-backdrop-image-current {
     animation: none;
+  }
+
+  .hero-backdrop-image-current.is-revealing {
+    clip-path: none;
   }
 }

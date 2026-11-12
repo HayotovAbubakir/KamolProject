@@ -44,6 +44,7 @@ export default function Home() {
   const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
   const [activePath, setActivePath] = useState('exterior')
   const [heroBackgroundImage, setHeroBackgroundImage] = useState(null)
+  const [heroTransitionOrigin, setHeroTransitionOrigin] = useState(null)
   const [heroRandomSeed] = useState(() => Math.random())
   const initialHeroBackground = useMemo(() => {
     const renders = projects.flatMap((project) => getProjectRenderImages(project))
@@ -61,11 +62,17 @@ export default function Home() {
   return (
     <>
       <section className="home-hero editorial-hero" aria-labelledby="home-hero-heading">
-        <ConstructionFilm backgroundImage={heroBackgroundImage || initialHeroBackground} />
+        <ConstructionFilm
+          backgroundImage={heroBackgroundImage || initialHeroBackground}
+          transitionOrigin={heroTransitionOrigin}
+        />
 
         <HeroRenderCarousel
           initialBackgroundImage={initialHeroBackground}
-          onSelectBackground={setHeroBackgroundImage}
+          onSelectBackground={(image, origin) => {
+            setHeroBackgroundImage(image)
+            setHeroTransitionOrigin(origin)
+          }}
         />
 
         <div className="hero-scroll-cue" aria-hidden="true">

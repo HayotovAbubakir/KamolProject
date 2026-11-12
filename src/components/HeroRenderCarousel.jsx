@@ -80,7 +80,7 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
   )
   const defaultIndex = matchingBackgroundIndex >= 0 ? matchingBackgroundIndex : 0
   const activeIndex = activeIndexOverride ?? defaultIndex
-  const defaultSlide = initialBackgroundImage ? slides[defaultIndex] : null
+  const defaultSlide = matchingBackgroundIndex >= 0 ? slides[matchingBackgroundIndex] : null
   const selectedSlide = slides.find((slide) => slide.id === selectedBackgroundId) || defaultSlide
   const effectiveSelectedBackgroundId = selectedSlide?.id || ''
 
@@ -109,7 +109,7 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
     projectMeta.push(`${t('cart.projectId')} #${selectedProject.projectCode}`)
   }
 
-  const selectSlide = (index) => {
+  const selectSlide = (index, origin = null) => {
     const nextIndex = (index + slides.length) % slides.length
     const slide = slides[nextIndex]
     const projectName = localizedText(slide.projectName, locale)
@@ -117,7 +117,7 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
 
     setActiveIndexOverride(nextIndex)
     setSelectedBackgroundId(slide.id)
-    onSelectBackground(slide.src)
+    onSelectBackground(slide.src, origin)
     setBackgroundAnnouncement(
       `${projectName || description}, ${nextIndex + 1} / ${slides.length}. ${t('home.heroBackgroundSelected')}`,
     )
@@ -194,7 +194,14 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
                 className={`hero-render-card hero-render-card-${offset + 1}${isSelected ? ' is-selected' : ''}`}
                 aria-label={buttonLabel}
                 aria-pressed={isSelected}
-                onClick={() => selectSlide(slideIndex)}
+                onClick={(event) => {
+                  const bounds = event.currentTarget.getBoundingClientRect()
+                  const heroBounds = event.currentTarget.closest('.home-hero').getBoundingClientRect()
+                  selectSlide(slideIndex, {
+                    x: bounds.left + bounds.width / 2 - heroBounds.left,
+                    y: bounds.top + bounds.height / 2 - heroBounds.top,
+                  })
+                }}
               >
                 <img
                   src={withImageWidth(slide.src, 640)}
@@ -203,6 +210,7 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
                   alt=""
                   loading="eager"
                   decoding="async"
+                  draggable={false}
                   fetchPriority={offset === 0 ? 'high' : 'auto'}
                 />
               </button>
