@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/useApp'
 import Spinner from './Spinner'
 import ModalPortal from './ModalPortal'
@@ -77,7 +77,7 @@ export default function AuthModal() {
   const [form, setForm] = useState(emptyForm)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [autofillGuard, setAutofillGuard] = useState(true)
+  const authDialogRef = useRef(null)
   const [registerStep, setRegisterStep] = useState('details')
   const [pendingEmail, setPendingEmail] = useState('')
   const [pendingPhone, setPendingPhone] = useState('')
@@ -89,37 +89,12 @@ export default function AuthModal() {
   const [phoneLoginPhone, setPhoneLoginPhone] = useState('')
   const [phoneLoginCode, setPhoneLoginCode] = useState('')
   const countries = useMemo(() => listCountryOptions(locale), [locale])
-
-  useEffect(() => {
-    if (!authOpen) return undefined
-    document.body.classList.add('modal-open')
-    const onKey = (e) => {
-      if (e.key === 'Escape') closeAuth()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => {
-      document.body.classList.remove('modal-open')
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [authOpen, closeAuth])
-
-  if (!authOpen) return null
-
-  const isLogin = authMode === 'login'
-  const isReset = isLogin && resetStep !== 'closed'
-  const isPhoneLogin = isLogin && phoneLoginStep !== 'closed'
-  const requiresPhone = isUzbekCountry(detectedCountry || form.country)
-  const canUseUzbekSms = isUzbekCountry(detectedCountry || browserCountryHint())
-  const registerPayload = {
-    ...form,
-    country: detectedCountry || form.country,
-    phone: isUzbekCountry(detectedCountry || form.country) ? form.phone : '',
-  }
-
-  const resetFields = () => {
+  const resetFields = useCallback(() => {
     setError('')
     setForm({ ...emptyForm, country: detectedCountry || browserCountryHint() })
-    setAutofillGuard(true)
+    setRegisterStep('details')
+    setPendingEmail('')
+    setPendingPhone('')
     setResetStep('closed')
     setResetPhone('')
     setResetCode('')
@@ -127,10 +102,56 @@ export default function AuthModal() {
     setPhoneLoginStep('closed')
     setPhoneLoginPhone('')
     setPhoneLoginCode('')
-  }
+  }, [detectedCountry])
 
-  const releaseAutofill = () => {
-    setAutofillGuard(false)
+  useEffect(() => {
+    if (!authOpen) return undefined
+
+    const dialog = authDialogRef.current
+    if (!dialog) return undefined
+
+    const returnFocusTarget = document.activeElement
+    if (!dialog.open) dialog.showModal()
+    document.body.classList.add('modal-open')
+    return () => {
+      if (dialog.open) dialog.close()
+      document.body.classList.remove('modal-open')
+      if (
+        !returnFocusTarget?.isConnected
+        || returnFocusTarget === document.body
+        || returnFocusTarget === document.documentElement
+      ) {
+        document.querySelector('.navbar .account-trigger')?.focus({ preventScroll: true })
+      }
+    }
+  }, [authOpen])
+
+  const isLogin = authMode === 'login'
+  const isReset = isLogin && resetStep !== 'closed'
+  const isPhoneLogin = isLogin && phoneLoginStep !== 'closed'
+  const requiresPhone = isUzbekCountry(detectedCountry || form.country)
+  const canUseUzbekSms = isUzbekCountry(detectedCountry || browserCountryHint())
+
+  useEffect(() => {
+    if (!authOpen) return
+
+    const targetId = isPhoneLogin
+      ? phoneLoginStep === 'verify' ? 'phone-login-code' : 'login-phone'
+      : isReset
+        ? resetStep === 'verify' ? 'reset-code' : 'reset-phone'
+        : isLogin
+          ? 'auth-login'
+          : registerStep === 'verify' ? 'auth-code' : 'firstName'
+
+    document.getElementById(targetId)?.focus({ preventScroll: true })
+  }, [authOpen, isLogin, isPhoneLogin, isReset, phoneLoginStep, registerStep, resetStep])
+
+  if (!authOpen) return null
+
+  const registerPayload = {
+    ...form,
+    country: detectedCountry || form.country,
+    phone: isUzbekCountry(detectedCountry || form.country) ? form.phone : '',
   }
 
   const setField = (key) => (event) => {
@@ -196,6 +217,7 @@ export default function AuthModal() {
       const result = await loginWithPhone({ phone: phoneLoginPhone, code: phoneLoginCode })
       setBusy(false)
       if (!result.ok) setError(mapRegisterError(result.error))
+      else resetFields()
       return
     }
 
@@ -248,7 +270,7 @@ export default function AuthModal() {
           setError(t('auth.errorServiceUnavailable'))
         }
         else setError(t('auth.errorValidation'))
-      }
+      } else resetFields()
       return
     }
 
@@ -260,6 +282,7 @@ export default function AuthModal() {
       })
       setBusy(false)
       if (!result.ok) setError(mapRegisterError(result.error))
+      else resetFields()
       return
     }
 
@@ -293,43 +316,45 @@ export default function AuthModal() {
       else if (result?.error === 'cancelled') setError(t('auth.googleCancelled'))
       else if (result?.error === 'gis_load') setError(t('auth.googleLoadFail'))
       else setError(t('auth.googleFail'))
-    }
+    } else resetFields()
   }
 
   return (
     <ModalPortal>
-    <div
-      className="modal-backdrop"
-      role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
-    >
-      <div
-        className={[
-          'modal-panel',
-          isLogin ? 'is-login' : 'is-register',
-          isPhoneLogin ? 'is-phone-login' : '',
-          isPhoneLogin && phoneLoginStep === 'verify' ? 'is-phone-verify' : '',
-        ].filter(Boolean).join(' ')}
-        role="dialog"
-        aria-modal="true"
+      <dialog
+        ref={authDialogRef}
+        className="modal-backdrop"
         aria-labelledby="auth-title"
+        onCancel={(event) => {
+          event.preventDefault()
+          onClose()
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onClose()
+        }}
       >
-        <button type="button" className="modal-close" onClick={onClose} aria-label={t('auth.close')}>
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-            <path d="M2 2l10 10M12 2 2 12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-          </svg>
-        </button>
+        <div
+          className={[
+            'modal-panel',
+            isLogin ? 'is-login' : 'is-register',
+            isPhoneLogin ? 'is-phone-login' : '',
+            isPhoneLogin && phoneLoginStep === 'verify' ? 'is-phone-verify' : '',
+          ].filter(Boolean).join(' ')}
+        >
+          <button type="button" className="modal-close" onClick={onClose} aria-label={t('auth.close')}>
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+              <path d="M2 2l10 10M12 2 2 12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </button>
 
-        <img className="auth-logo" src="/kamol-project-logo.png" alt="Kamol Project" />
-        <h2 id="auth-title" className="modal-title">
-          {isReset
-            ? t('auth.resetTitle')
-            : isPhoneLogin
-              ? t('auth.phoneLogin')
-              : isLogin ? t('auth.welcome') : t('auth.create')}
-        </h2>
+          <img className="auth-logo" src="/kamol-project-logo.png" alt="Kamol Project" />
+          <h2 id="auth-title" className="modal-title">
+            {isReset
+              ? t('auth.resetTitle')
+              : isPhoneLogin
+                ? t('auth.phoneLogin')
+                : isLogin ? t('auth.welcome') : t('auth.create')}
+          </h2>
         {!isPhoneLogin ? (
           <p className="modal-subtitle">
           {isReset
@@ -364,23 +389,7 @@ export default function AuthModal() {
           </>
         ) : null}
 
-        <form className="auth-form" onSubmit={onSubmit} autoComplete={isLogin ? 'off' : 'on'}>
-          <input
-            type="text"
-            name="fake_username"
-            autoComplete="username"
-            tabIndex={-1}
-            aria-hidden="true"
-            className="auth-autofill-trap"
-          />
-          <input
-            type="password"
-            name="fake_password"
-            autoComplete="current-password"
-            tabIndex={-1}
-            aria-hidden="true"
-            className="auth-autofill-trap"
-          />
+        <form className="auth-form" onSubmit={onSubmit} autoComplete="on">
           {(isReset && resetStep === 'phone') || (isPhoneLogin && phoneLoginStep === 'phone') ? (
             <div className="field">
               <label htmlFor={isReset ? 'reset-phone' : 'login-phone'}>{t('auth.phone')}</label>
@@ -640,14 +649,12 @@ export default function AuthModal() {
               <label htmlFor="auth-login">{t('auth.login')}</label>
               <input
                 id="auth-login"
-                name="kp_login"
+                name="username"
                 type="text"
                 value={form.login}
                 onChange={setField('login')}
-                onFocus={releaseAutofill}
-                readOnly={autofillGuard}
                 placeholder={t('auth.loginPlaceholder')}
-                autoComplete="off"
+                autoComplete="username"
                 required
               />
             </div>
@@ -658,14 +665,12 @@ export default function AuthModal() {
               <label htmlFor="auth-password">{t('auth.password')}</label>
               <input
                 id="auth-password"
-                name="kp_password"
+                name="password"
                 type="password"
                 value={form.password}
                 onChange={setField('password')}
-                onFocus={releaseAutofill}
-                readOnly={isLogin && autofillGuard}
                 placeholder="••••••••"
-                autoComplete={isLogin ? 'new-password' : 'new-password'}
+                autoComplete={isLogin ? 'current-password' : 'new-password'}
                 required
                 minLength={isLogin ? 4 : 8}
               />
@@ -750,7 +755,7 @@ export default function AuthModal() {
             </button>
           ) : null}
 
-          {error ? <p className="form-error">{error}</p> : null}
+          {error ? <p className="form-error" role="alert">{error}</p> : null}
 
           <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
             {busy ? (
@@ -779,8 +784,8 @@ export default function AuthModal() {
             {isLogin ? t('auth.register') : t('auth.loginButton')}
           </button>
         </p> : null}
-      </div>
-    </div>
+        </div>
+      </dialog>
     </ModalPortal>
   )
 }

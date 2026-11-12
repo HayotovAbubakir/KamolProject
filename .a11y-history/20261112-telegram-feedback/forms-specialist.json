@@ -1,0 +1,11 @@
+{
+  "skill": "forms-specialist",
+  "scope": [
+    "src/components/AuthModal.jsx",
+    "src/i18n/translations.js"
+  ],
+  "findings": [],
+  "passed": [
+    "Login autocomplete, OTP-step focus transitions, and dynamic form-error announcements were reviewed after the fixes; no remaining findings."
+  ]
+}

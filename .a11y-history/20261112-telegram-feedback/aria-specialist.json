@@ -1,0 +1,14 @@
+{
+  "skill": "aria-specialist",
+  "scope": [
+    "src/pages/ProjectDetail.jsx",
+    "src/pages/Saved.jsx",
+    "src/pages/Purchases.jsx",
+    "src/components/AuthModal.jsx",
+    "src/index.css"
+  ],
+  "findings": [],
+  "passed": [
+    "Dialog semantics and authentication error announcements were rechecked; no remaining findings."
+  ]
+}

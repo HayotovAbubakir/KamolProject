@@ -169,7 +169,7 @@ export default function Home() {
               <div className="home-paths-visual lux-media" key={activePath}>
                 <img
                   src={theme === 'dark' ? active.imageDark : active.image}
-                  alt={t(`home.path.${activePath}.title`)}
+                  alt={t(`home.path.${activePath}.imageAlt`)}
                 />
               </div>
             </Reveal>
@@ -256,33 +256,6 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="home-journey" aria-labelledby="home-journey-title">
-        <div className="container">
-          <div className="home-journey-panel">
-            <div className="home-journey-heading">
-              <h2 className="manifesto-index" id="home-journey-title">{t('home.journey')}</h2>
-            </div>
-
-            <div className="home-journey-track" aria-hidden="true">
-              <span className="home-journey-track-fill" />
-              <span className="home-journey-track-marker" />
-              {[1, 2, 3, 4].map((step) => (
-                <span className="home-journey-track-node" key={step}>{`0${step}`}</span>
-              ))}
-            </div>
-
-            <ol className="home-journey-steps">
-              {[1, 2, 3, 4].map((step) => (
-                <li key={step}>
-                  <span className="home-journey-step-number">{`0${step}`}</span>
-                  <h3>{t(`home.step${step}`)}</h3>
-                  <p>{t(`home.step${step}Copy`)}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </div>
-      </section>
     </>
   )
 }

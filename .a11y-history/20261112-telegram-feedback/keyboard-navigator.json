@@ -1,0 +1,18 @@
+{
+  "skill": "keyboard-navigator",
+  "scope": [
+    "src/pages/ProjectDetail.jsx",
+    "src/pages/Home.jsx",
+    "src/pages/Saved.jsx",
+    "src/pages/Purchases.jsx",
+    "src/components/AuthModal.jsx",
+    "src/index.css"
+  ],
+  "findings": [],
+  "passed": [
+    "Keyboard reachability, tab order, focus visibility, Escape handling, and focus management were reviewed; no remaining findings."
+  ],
+  "notes": [
+    "Playwright keyboard and viewport scans could not run because Playwright is not installed. Chrome DevTools verified auth dialog focus entry, Escape dismissal, and focus return; a 360x620 mobile emulation confirmed the login panel scrolls without horizontal overflow."
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "skill": "alt-text-headings",
+  "scope": [
+    "src/pages/Home.jsx",
+    "src/index.css"
+  ],
+  "findings": [],
+  "passed": [
+    "The Home path images use localized descriptive alt text in Uzbek, Russian, and English.",
+    "Heading order remains sequential and the page retains its main landmark."
+  ]
+}

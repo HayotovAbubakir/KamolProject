@@ -1,0 +1,16 @@
+{
+  "skill": "contrast-master",
+  "scope": [
+    "src/index.css",
+    "src/pages/ProjectDetail.jsx",
+    "src/pages/Saved.jsx",
+    "src/pages/Purchases.jsx"
+  ],
+  "findings": [],
+  "passed": [
+    "Empty-state eyebrow and hint text now meet contrast requirements.",
+    "The image trigger focus indicator uses contrasting light and dark rings for varied photo content.",
+    "The fullscreen viewer close button retains its visible white focus outline.",
+    "The final image-viewer CSS constrains image width and height to the viewport and prevents overflow."
+  ]
+}

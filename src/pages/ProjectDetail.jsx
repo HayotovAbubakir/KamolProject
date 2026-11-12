@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import ProjectVisual from '../components/ProjectVisual'
+import ModalPortal from '../components/ModalPortal'
 import { useApp } from '../context/useApp'
 import { api } from '../lib/api'
 import { isPreviewable, projectAttachments, fileChipLabel } from '../lib/projectFiles'
@@ -63,8 +64,11 @@ export default function ProjectDetail() {
   const [isDragging, setIsDragging] = useState(false)
   const [dragDirection, setDragDirection] = useState(0)
   const [slideDirection, setSlideDirection] = useState(1)
+  const [imageViewerOpen, setImageViewerOpen] = useState(false)
   const dragRef = useRef(null)
   const suppressClickRef = useRef(false)
+  const imageViewerRef = useRef(null)
+  const imageTriggerRef = useRef(null)
   const purchased = Boolean(project && hasPurchased(project.id))
 
   const handleProjectLike = async () => {
@@ -112,6 +116,14 @@ export default function ProjectDetail() {
     const cover = project.coverImage ? [project.coverImage] : []
     return [...cover, ...extras.filter((url) => url !== project.coverImage)]
   }, [isOwner, project, purchased])
+  const visibleProjectFiles = useMemo(
+    () => project
+      ? projectAttachments(project).filter(
+          (file) => purchased || isOwner || (file.showBeforePurchase && isPreviewable(file)),
+        )
+      : [],
+    [isOwner, project, purchased],
+  )
   const purchaseImages = useMemo(() => {
     if (!project || (!purchased && !isOwner)) return []
     return [
@@ -159,7 +171,10 @@ export default function ProjectDetail() {
 
   const handleGalleryPointerDown = (event) => {
     if (event.button !== undefined && event.button !== 0) return
-    if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea')) {
+    if (
+      event.target instanceof Element
+      && event.target.closest('button:not(.project-detail-image-trigger), a, input, select, textarea')
+    ) {
       return
     }
     dragRef.current = {
@@ -246,6 +261,24 @@ export default function ProjectDetail() {
   }, [current, imageStatus])
 
   useEffect(() => {
+    if (!imageViewerOpen) return undefined
+
+    const dialog = imageViewerRef.current
+    if (!dialog) return undefined
+
+    const returnFocusTarget = imageTriggerRef.current
+    if (!dialog.open) dialog.showModal()
+    document.body.classList.add('modal-open')
+    dialog.querySelector('button')?.focus()
+
+    return () => {
+      if (dialog.open) dialog.close()
+      document.body.classList.remove('modal-open')
+      returnFocusTarget?.focus({ preventScroll: true })
+    }
+  }, [imageViewerOpen])
+
+  useEffect(() => {
     if (imageStatus !== 'loaded' || gallery.length < 2) return undefined
     const adjacent = [
       gallery[(active + 1) % gallery.length],
@@ -279,7 +312,8 @@ export default function ProjectDetail() {
   }
 
   return (
-    <div className="container project-detail">
+    <>
+      <div className="container project-detail">
       <Reveal>
         <Link to="/projects" className="text-arrow-link project-detail-back">
           ← {t('projects.back')}
@@ -320,36 +354,38 @@ export default function ProjectDetail() {
                     draggable="false"
                   />
                 ) : null}
-                <img
-                  key={imageSrc}
-                  className={[
-                    imageStatus === 'loaded' ? 'is-loaded' : 'is-loading',
-                    imageStatus === 'loaded'
-                      ? slideDirection > 0 ? 'is-entering-next' : 'is-entering-previous'
-                      : '',
-                  ].filter(Boolean).join(' ')}
-                  src={imageSrc}
-                  alt={project.name}
-                  decoding="async"
-                  fetchPriority="high"
-                  draggable="false"
-                  onLoad={() => {
-                    const cached = galleryImageCache.get(current)
-                    if (cached) cached.status = 'loaded'
-                    setImageState({ src: current, status: 'loaded', attempt: imageAttempt })
-                  }}
-                  onError={() => {
-                    galleryImageCache.delete(current)
-                    setImageState({ src: current, status: 'error', attempt: imageAttempt })
-                  }}
-                />
-                {!purchased && !isOwner ? (
-                  <div className="project-preview-watermark" aria-hidden="true">
-                    {Array.from({ length: 12 }, (_, index) => (
-                      <span key={index}>KAMOL PROJECT · PREVIEW</span>
-                    ))}
-                  </div>
-                ) : null}
+                <button
+                  ref={imageTriggerRef}
+                  type="button"
+                  className="project-detail-image-trigger"
+                  aria-label={`${t('projects.openImageFullscreen')}: ${project.name}`}
+                  disabled={imageStatus !== 'loaded'}
+                  onClick={() => setImageViewerOpen(true)}
+                >
+                  <img
+                    key={imageSrc}
+                    className={[
+                      imageStatus === 'loaded' ? 'is-loaded' : 'is-loading',
+                      imageStatus === 'loaded'
+                        ? slideDirection > 0 ? 'is-entering-next' : 'is-entering-previous'
+                        : '',
+                    ].filter(Boolean).join(' ')}
+                    src={imageSrc}
+                    alt={project.name}
+                    decoding="async"
+                    fetchPriority="high"
+                    draggable="false"
+                    onLoad={() => {
+                      const cached = galleryImageCache.get(current)
+                      if (cached) cached.status = 'loaded'
+                      setImageState({ src: current, status: 'loaded', attempt: imageAttempt })
+                    }}
+                    onError={() => {
+                      galleryImageCache.delete(current)
+                      setImageState({ src: current, status: 'error', attempt: imageAttempt })
+                    }}
+                  />
+                </button>
                 {imageStatus !== 'loaded' ? (
                   <div
                     className={`project-detail-image-status${imageStatus === 'error' ? ' is-error' : ''}`}
@@ -541,48 +577,45 @@ export default function ProjectDetail() {
               </section>
             ) : null}
 
-            <section id="project-downloads" className="purchase-downloads">
-              <h2>{t(purchased ? 'projects.purchaseFilesTitle' : 'projects.purchaseFiles')}</h2>
-              <div className="purchase-download-grid">
-                {projectAttachments(project)
-                .filter((file) => purchased || isOwner || (file.showBeforePurchase && isPreviewable(file)))
-                .map((file) => (
-                  <button
-                    key={file.id}
-                    type="button"
-                    className="purchase-download-card"
-                    onClick={() => downloadProjectFile(project, file)}
-                  >
-                    <span className="purchase-download-icon" aria-hidden="true">
-                      {file.mime?.toLowerCase().includes('pdf')
-                        ? 'PDF'
-                        : String(file.kind || 'file').toUpperCase()}
-                    </span>
-                    <span className="purchase-download-name">{fileChipLabel(file)}</span>
-                    <span className="purchase-download-action">{t('projects.openDownload')} ↓</span>
-                  </button>
-                ))}
-                {purchaseImages.map((file, index) => (
-                  <button
-                    key={file.id}
-                    type="button"
-                    className="purchase-download-card"
-                    onClick={() => downloadProjectFile(project, file)}
-                  >
-                    <span className="purchase-download-icon purchase-image-icon" aria-hidden="true">
-                      {index + 1}
-                    </span>
-                    <span className="purchase-download-name">
-                      {file.name || `${t('projects.gallery')} ${index + 1}`}
-                    </span>
-                    <span className="purchase-download-action">{t('projects.openDownload')} ↓</span>
-                  </button>
-                ))}
-              </div>
-              {!projectAttachments(project).length && !purchaseImages.length ? (
-                <p className="purchase-download-empty">{t('projects.purchaseNoFiles')}</p>
-              ) : null}
-            </section>
+            {visibleProjectFiles.length || purchaseImages.length ? (
+              <section id="project-downloads" className="purchase-downloads">
+                <h2>{t(purchased ? 'projects.purchaseFilesTitle' : 'projects.purchaseFiles')}</h2>
+                <div className="purchase-download-grid">
+                  {visibleProjectFiles.map((file) => (
+                    <button
+                      key={file.id}
+                      type="button"
+                      className="purchase-download-card"
+                      onClick={() => downloadProjectFile(project, file)}
+                    >
+                      <span className="purchase-download-icon" aria-hidden="true">
+                        {file.mime?.toLowerCase().includes('pdf')
+                          ? 'PDF'
+                          : String(file.kind || 'file').toUpperCase()}
+                      </span>
+                      <span className="purchase-download-name">{fileChipLabel(file)}</span>
+                      <span className="purchase-download-action">{t('projects.openDownload')} ↓</span>
+                    </button>
+                  ))}
+                  {purchaseImages.map((file, index) => (
+                    <button
+                      key={file.id}
+                      type="button"
+                      className="purchase-download-card"
+                      onClick={() => downloadProjectFile(project, file)}
+                    >
+                      <span className="purchase-download-icon purchase-image-icon" aria-hidden="true">
+                        {index + 1}
+                      </span>
+                      <span className="purchase-download-name">
+                        {file.name || `${t('projects.gallery')} ${index + 1}`}
+                      </span>
+                      <span className="purchase-download-action">{t('projects.openDownload')} ↓</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
 
             <div className="inline-actions">
               {isOwner ? (
@@ -631,6 +664,35 @@ export default function ProjectDetail() {
           </div>
         </Reveal>
       </div>
-    </div>
+      </div>
+      {imageViewerOpen ? (
+        <ModalPortal>
+          <dialog
+            ref={imageViewerRef}
+            className="project-image-viewer"
+            aria-label={`${project.name} · ${t('projects.gallery')}`}
+            onCancel={(event) => {
+              event.preventDefault()
+              setImageViewerOpen(false)
+            }}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setImageViewerOpen(false)
+            }}
+          >
+            <div className="project-image-viewer-content">
+              <button
+                type="button"
+                className="project-image-viewer-close"
+                aria-label={t('auth.close')}
+                onClick={() => setImageViewerOpen(false)}
+              >
+                ×
+              </button>
+              <img src={current} alt={project.name} />
+            </div>
+          </dialog>
+        </ModalPortal>
+      ) : null}
+    </>
   )
 }

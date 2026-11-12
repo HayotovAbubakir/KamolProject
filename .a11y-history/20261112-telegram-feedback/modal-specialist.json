@@ -1,0 +1,16 @@
+{
+  "skill": "modal-specialist",
+  "scope": [
+    "src/pages/ProjectDetail.jsx",
+    "src/components/AuthModal.jsx",
+    "src/index.css"
+  ],
+  "findings": [],
+  "passed": [
+    "Auth uses a native dialog opened with showModal(), focuses the active form field, handles Escape and backdrop dismissal, and resets state on close.",
+    "Auth panel and short-viewport login content allow vertical scrolling.",
+    "Project-image viewer uses a native modal dialog, focuses its close button, supports Escape and backdrop dismissal, and returns focus to its trigger.",
+    "Fullscreen image sizing is constrained to the viewport, with overflow hidden on the viewer and its content."
+  ],
+  "notes": []
+}

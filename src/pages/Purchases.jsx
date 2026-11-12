@@ -102,16 +102,36 @@ export default function Purchases() {
 
       {confirming ? (
         <Reveal>
-          <div className="project-empty-state">
-            <p>{t('purchases.confirming')}</p>
+          <div className="project-empty-state project-empty-state-confirming" role="status">
+            <div className="project-empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 48 48" fill="none">
+                <circle cx="24" cy="24" r="13" />
+                <path d="M24 16v8l5 3" />
+              </svg>
+            </div>
+            <div className="project-empty-copy">
+              <span className="project-empty-eyebrow">{t('purchases.title')}</span>
+              <h2>{t('purchases.confirming')}</h2>
+            </div>
           </div>
         </Reveal>
       ) : !purchases.length ? (
         <Reveal>
           <div className="project-empty-state">
-            <p>{t('purchases.empty')}</p>
-            <Link to="/projects" className="btn btn-primary">
+            <div className="project-empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 48 48" fill="none">
+                <path d="M10 14h28v23H10z" />
+                <path d="M10 20h28M17 14v23m14-23v23M15 27h4m10 0h4" />
+              </svg>
+            </div>
+            <div className="project-empty-copy">
+              <span className="project-empty-eyebrow">{t('purchases.title')}</span>
+              <h2>{t('purchases.empty')}</h2>
+              <p>{t('purchases.emptyHint')}</p>
+            </div>
+            <Link to="/projects" className="project-empty-reset">
               {t('nav.projects')}
+              <span aria-hidden="true">↗</span>
             </Link>
           </div>
         </Reveal>
