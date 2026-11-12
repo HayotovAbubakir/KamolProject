@@ -99,9 +99,6 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
     projectMeta.push(`$${Number(selectedProject.price).toLocaleString(locale)}`)
   }
   if (selectedProject?.areaSqm) projectMeta.push(`${selectedProject.areaSqm} m²`)
-  if (selectedProject?.bedrooms != null) {
-    projectMeta.push(`${selectedProject.bedrooms} ${t('plan.beds')}`)
-  }
   if (selectedProject?.stories != null) {
     projectMeta.push(`${selectedProject.stories} ${t('plan.stories')}`)
   }
