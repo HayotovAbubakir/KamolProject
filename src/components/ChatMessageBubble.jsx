@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/useApp'
 import ModalPortal from './ModalPortal'
+import ChatImageViewer from './ChatImageViewer'
 import { encodeReply, replyPreview } from '../lib/chatReply'
 
 const REACTIONS = ['👍', '❤️', '🔥', '😂', '😮', '😢', '👏']
@@ -168,6 +169,7 @@ export default function ChatMessageBubble({
 }) {
   const { t, locale } = useApp()
   const [editing, setEditing] = useState(false)
+  const [viewingImage, setViewingImage] = useState(false)
   const [draft, setDraft] = useState(message.text || '')
   const [menuOpen, setMenuOpen] = useState(false)
   const [menuStyle, setMenuStyle] = useState(null)
@@ -247,6 +249,7 @@ export default function ChatMessageBubble({
     if (result?.ok !== false) setEditing(false)
   }
 
+  const closeImage = () => setViewingImage(false)
   const attachment = message.attachment
   const isImage = attachment?.mime?.startsWith('image/')
   const isVideo = attachment?.mime?.startsWith('video/')
@@ -428,9 +431,14 @@ export default function ChatMessageBubble({
             {attachment ? (
               <div className="chat-bubble-attachment">
                 {isImage ? (
-                  <a href={attachment.url} target="_blank" rel="noreferrer">
+                  <button
+                    type="button"
+                    className="chat-image-open"
+                    onClick={() => setViewingImage(true)}
+                    aria-label={attachment.name}
+                  >
                     <img src={attachment.url} alt={attachment.name} loading="lazy" />
-                  </a>
+                  </button>
                 ) : isVideo ? (
                   <video src={attachment.url} controls preload="metadata" />
                 ) : isAudio ? (
@@ -469,6 +477,9 @@ export default function ChatMessageBubble({
           </>
         )}
       </div>
+      {viewingImage && isImage ? (
+        <ChatImageViewer src={attachment.url} name={attachment.name} onClose={closeImage} />
+      ) : null}
     </div>
   )
 }
