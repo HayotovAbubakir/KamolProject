@@ -7,7 +7,6 @@ export default function ConstructionFilm({ backgroundImage, transitionOrigin }) 
   const requestedImage = backgroundImage || null
   const currentImageRef = useRef(requestedImage)
   const currentLayerRef = useRef(null)
-  const revealAnimationRef = useRef(null)
   const [currentImage, setCurrentImage] = useState(requestedImage)
   const [previousImage, setPreviousImage] = useState(null)
   const [currentOrigin, setCurrentOrigin] = useState(null)
@@ -25,9 +24,7 @@ export default function ConstructionFilm({ backgroundImage, transitionOrigin }) 
     setAnimationKey((current) => current + 1)
 
     const timer = window.setTimeout(() => {
-      revealAnimationRef.current?.cancel()
-      revealAnimationRef.current = null
-      currentLayerRef.current?.style.removeProperty('clip-path')
+      if (currentLayerRef.current) currentLayerRef.current.style.clipPath = 'none'
       setPreviousImage(null)
       setCurrentOrigin(null)
     }, BACKGROUND_TRANSITION_MS)
@@ -36,29 +33,30 @@ export default function ConstructionFilm({ backgroundImage, transitionOrigin }) 
   }, [requestedImage, transitionOrigin])
 
   useEffect(() => {
-    if (!currentOrigin) return undefined
-
     const layer = currentLayerRef.current
-    if (!layer || typeof layer.animate !== 'function') {
-      layer?.style.setProperty('clip-path', 'none')
-      return undefined
-    }
-
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      return undefined
-    }
+    if (!layer) return undefined
+    layer.style.clipPath = 'none'
+    if (!currentOrigin || typeof layer.animate !== 'function') return undefined
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined
 
     const origin = `${currentOrigin.x}px ${currentOrigin.y}px`
     const animation = layer.animate(
       [
-        { clipPath: `circle(0 at ${origin})` },
+        { clipPath: `circle(0px at ${origin})` },
         { clipPath: `circle(150vmax at ${origin})` },
       ],
-      { duration: 700, easing: 'cubic-bezier(0.2, 0.72, 0.24, 1)', fill: 'forwards' },
+      { duration: 700, easing: 'cubic-bezier(0.2, 0.72, 0.24, 1)', fill: 'none' },
     )
-    revealAnimationRef.current = animation
+    const clear = () => {
+      layer.style.clipPath = 'none'
+    }
+    animation.onfinish = clear
+    animation.oncancel = clear
 
-    return () => animation.cancel()
+    return () => {
+      animation.cancel()
+      clear()
+    }
   }, [animationKey, currentOrigin])
 
   return (
