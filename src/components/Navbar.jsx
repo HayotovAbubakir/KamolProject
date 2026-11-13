@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink, Link, useLocation } from 'react-router-dom'
 import { useApp } from '../context/useApp'
 import AccountMenu from './AccountMenu'
@@ -33,8 +33,6 @@ export default function Navbar() {
   const { cartCount, unreadCount, t, isOwner, isAuthenticated } = useApp()
   const location = useLocation()
   const [scrolled, setScrolled] = useState(false)
-  const [navVisible, setNavVisible] = useState(true)
-  const lastScrollY = useRef(0)
   const overHomeHero = location.pathname === '/' && !scrolled
 
   useEffect(() => {
@@ -43,22 +41,8 @@ export default function Navbar() {
       if (frame) return
       frame = window.requestAnimationFrame(() => {
         frame = 0
-        const currentY = window.scrollY
-        const delta = currentY - lastScrollY.current
-
-        setScrolled((previous) => {
-          const next = currentY > 12
-          return previous === next ? previous : next
-        })
-
-        if (currentY <= 18) {
-          setNavVisible((previous) => (previous ? previous : true))
-        } else if (Math.abs(delta) > 12) {
-          const next = delta < 0
-          setNavVisible((previous) => (previous === next ? previous : next))
-        }
-
-        lastScrollY.current = currentY
+        const next = window.scrollY > 12
+        setScrolled((previous) => (previous === next ? previous : next))
       })
     }
 
@@ -81,7 +65,7 @@ export default function Navbar() {
     <header
       className={`navbar ${scrolled ? 'is-scrolled' : ''} ${
         overHomeHero ? 'is-over-hero' : ''
-      } ${!navVisible ? 'is-hidden' : ''}`}
+      }`}
     >
       <div className="navbar-inner">
         <Link to="/" className="brand" aria-label="Kamol Project home">

@@ -1,104 +1,104 @@
 import { useEffect, useRef, useState } from 'react'
-import { useApp } from '../context/useApp'
-import { FILM_STAGES, filmStageSrc } from '../lib/filmStages'
+import { withImageWidth } from '../lib/imageVariants'
 
-const PHASE_HOLD_MS = 4500
-const HOLD_AFTER_CLICK_MS = 10000
+const BACKGROUND_TRANSITION_MS = 750
 
-export default function ConstructionFilm() {
-  const { t, theme } = useApp()
-  const [activePhase, setActivePhase] = useState(0)
-  const [loadedStages, setLoadedStages] = useState(() => new Set([0, 1]))
-  const activeRef = useRef(0)
-  const holdUntil = useRef(0)
-  const autoTimer = useRef(0)
-
-  const phases = [
-    { number: '01', label: t('film.earth') },
-    { number: '02', label: t('film.foundation') },
-    { number: '03', label: t('film.firstFloor') },
-    { number: '04', label: t('film.frame') },
-    { number: '05', label: t('film.facade') },
-    { number: '06', label: t('film.finished') },
-  ]
-
-  const goToPhase = (index, { hold = false } = {}) => {
-    const next = Math.max(0, Math.min(FILM_STAGES.length - 1, index))
-    if (next === activeRef.current) return
-    if (hold) holdUntil.current = performance.now() + HOLD_AFTER_CLICK_MS
-    setLoadedStages((current) => {
-      const nextIndex = (next + 1) % FILM_STAGES.length
-      if (current.has(next) && current.has(nextIndex)) return current
-      const loaded = new Set(current)
-      loaded.add(next)
-      loaded.add(nextIndex)
-      return loaded
-    })
-    activeRef.current = next
-    setActivePhase(next)
-  }
+export default function ConstructionFilm({ backgroundImage, transitionOrigin }) {
+  const requestedImage = backgroundImage || null
+  const currentImageRef = useRef(requestedImage)
+  const currentLayerRef = useRef(null)
+  const revealAnimationRef = useRef(null)
+  const [currentImage, setCurrentImage] = useState(requestedImage)
+  const [previousImage, setPreviousImage] = useState(null)
+  const [currentOrigin, setCurrentOrigin] = useState(null)
+  const [animationKey, setAnimationKey] = useState(0)
+  const currentImageSrc = currentImage ? withImageWidth(currentImage, 1280) : null
+  const previousImageSrc = previousImage ? withImageWidth(previousImage, 1280) : null
 
   useEffect(() => {
-    const tick = () => {
-      autoTimer.current = window.setTimeout(() => {
-        if (performance.now() >= holdUntil.current) {
-          const current = activeRef.current
-          goToPhase(current >= FILM_STAGES.length - 1 ? 0 : current + 1)
-        }
-        tick()
-      }, PHASE_HOLD_MS)
+    if (requestedImage === currentImageRef.current && !transitionOrigin) return undefined
+
+    setPreviousImage(currentImageRef.current)
+    currentImageRef.current = requestedImage
+    setCurrentImage(requestedImage)
+    setCurrentOrigin(transitionOrigin)
+    setAnimationKey((current) => current + 1)
+
+    const timer = window.setTimeout(() => {
+      revealAnimationRef.current?.cancel()
+      revealAnimationRef.current = null
+      currentLayerRef.current?.style.removeProperty('clip-path')
+      setPreviousImage(null)
+      setCurrentOrigin(null)
+    }, BACKGROUND_TRANSITION_MS)
+
+    return () => window.clearTimeout(timer)
+  }, [requestedImage, transitionOrigin])
+
+  useEffect(() => {
+    if (!currentOrigin) return undefined
+
+    const layer = currentLayerRef.current
+    if (!layer || typeof layer.animate !== 'function') {
+      layer?.style.setProperty('clip-path', 'none')
+      return undefined
     }
-    tick()
-    return () => window.clearTimeout(autoTimer.current)
-  }, [])
+
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return undefined
+    }
+
+    const origin = `${currentOrigin.x}px ${currentOrigin.y}px`
+    const animation = layer.animate(
+      [
+        { clipPath: `circle(0 at ${origin})` },
+        { clipPath: `circle(150vmax at ${origin})` },
+      ],
+      { duration: 700, easing: 'cubic-bezier(0.2, 0.72, 0.24, 1)', fill: 'forwards' },
+    )
+    revealAnimationRef.current = animation
+
+    return () => animation.cancel()
+  }, [animationKey, currentOrigin])
 
   return (
-    <div className="construction-film" data-phase={activePhase}>
+    <div className="construction-film" aria-hidden="true">
       <div className="construction-grade" />
 
-      <div className="real-villa-build" aria-hidden="true">
+      <div className="real-villa-build">
         <div className="villa-ambient" />
-        <div className="villa-night-glow" />
-        {FILM_STAGES.map((stage, index) => (
+        {previousImage && (
           <div
-            key={stage.id}
-            className={`villa-stage ${stage.className} ${index === activePhase ? 'is-active' : ''}`}
-            style={{
-              backgroundImage: loadedStages.has(index)
-                ? `url("${filmStageSrc(stage, theme)}")`
-                : 'none',
-            }}
-          />
-        ))}
-      </div>
-
-      <div className="construction-status">
-        <span className="status-pulse" aria-hidden="true" />
-        <span>{t('film.process')}</span>
-      </div>
-
-      <div className="construction-phases" aria-label="Qurilish bosqichlari" role="tablist">
-        {phases.map((phase, index) => (
-          <button
-            key={phase.number}
-            type="button"
-            role="tab"
-            aria-selected={index === activePhase}
-            className={[
-              'construction-phase',
-              index === activePhase ? 'is-active' : '',
-              index < activePhase ? 'is-done' : '',
-            ].filter(Boolean).join(' ')}
-            onClick={() => goToPhase(index, { hold: true })}
+            className="hero-backdrop-image hero-backdrop-image-previous"
           >
-            <span>{phase.number}</span>
-            <strong>{phase.label}</strong>
-          </button>
-        ))}
-      </div>
-
-      <div className="construction-progress" aria-hidden="true">
-        <span style={{ width: `${((activePhase + 1) / FILM_STAGES.length) * 100}%` }} />
+            <div
+              className="hero-backdrop-image-fill"
+              style={{ backgroundImage: `url("${previousImageSrc}")` }}
+            />
+            <img src={previousImageSrc} alt="" decoding="async" draggable={false} />
+          </div>
+        )}
+        {currentImage && (
+          <div
+            key={`${currentImage}-${animationKey}`}
+            ref={currentLayerRef}
+            className={`hero-backdrop-image hero-backdrop-image-current${currentOrigin ? ' is-revealing' : ''}`}
+            style={
+              currentOrigin
+                ? {
+                    '--hero-reveal-x': `${currentOrigin.x}px`,
+                    '--hero-reveal-y': `${currentOrigin.y}px`,
+                  }
+                : undefined
+            }
+          >
+            <div
+              className="hero-backdrop-image-fill"
+              style={{ backgroundImage: `url("${currentImageSrc}")` }}
+            />
+            <img src={currentImageSrc} alt="" decoding="async" draggable={false} fetchPriority="high" />
+          </div>
+        )}
       </div>
     </div>
   )
