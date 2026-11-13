@@ -14409,3 +14409,452 @@ html[data-theme='dark'] .account-language > div {
     animation: none;
   }
 }
+
+/* ---- Action dialog (receipt / cancel / approve) ---- */
+.action-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(8, 10, 9, 0.62);
+  backdrop-filter: blur(4px);
+  animation: chat-viewer-in 0.18s ease both;
+}
+
+.action-dialog {
+  display: grid;
+  gap: 1rem;
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: 1.25rem 1.3rem 1.2rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+}
+
+.action-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.action-dialog-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.action-dialog-head button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.action-dialog-head button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+
+.action-dialog-body {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.action-dialog-summary {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md, 12px);
+  background: var(--surface-2);
+}
+
+.action-dialog-summary span {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.action-dialog-summary strong {
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.action-dialog-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.action-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+
+.tg-receipt {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.9rem 1rem;
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, var(--line));
+  border-radius: var(--radius-md, 12px);
+  color: var(--accent);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.tg-receipt:hover,
+.tg-receipt:focus-within {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+.tg-receipt.has-file {
+  border-style: solid;
+}
+
+.tg-receipt input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.tg-receipt span {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.tg-receipt strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 0.95rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tg-receipt small {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.tg-request-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.92rem;
+}
+
+.tg-request-total span {
+  color: var(--muted);
+}
+
+.tg-request-total strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-request-cancel,
+.sales-cancel {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+  padding: 0.5rem 0.2rem;
+  border: 0;
+  color: var(--muted);
+  background: none;
+  font: inherit;
+  font-size: 0.86rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.tg-request-cancel:hover:not(:disabled),
+.sales-cancel:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+/* ---- Owner sales ---- */
+.sales-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.8rem;
+  margin: 1.4rem 0 1.1rem;
+}
+
+.sales-fact {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.95rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.sales-fact span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.sales-fact strong {
+  color: var(--ink);
+  font-size: 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-fact small {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.sales-filters {
+  display: flex;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sales-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: none;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--surface);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sales-filters button.is-active {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+
+.sales-filters em {
+  min-width: 1.4rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 0.75rem;
+  font-style: normal;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-loading,
+.sales-empty {
+  display: grid;
+  place-items: center;
+  padding: 3rem 1rem;
+  color: var(--muted);
+}
+
+.sales-list {
+  display: grid;
+  gap: 0.8rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sales-card {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.1rem 1.2rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.sales-card.is-claimed {
+  border-color: color-mix(in srgb, #d39b2a 55%, var(--line));
+}
+
+.sales-card.is-paid,
+.sales-card.is-canceled {
+  opacity: 0.86;
+}
+
+.sales-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.sales-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.sales-status i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.sales-status.is-details i { background: var(--accent); }
+.sales-status.is-claimed i { background: #d39b2a; }
+.sales-status.is-paid i { background: #2f9e5b; }
+.sales-status.is-canceled i { background: var(--danger); }
+
+.sales-order {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-card-body {
+  display: grid;
+  grid-template-columns: minmax(160px, 0.8fr) minmax(0, 1.4fr) minmax(160px, 0.8fr) auto;
+  align-items: start;
+  gap: 1rem 1.4rem;
+}
+
+.sales-buyer {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.sales-buyer strong {
+  color: var(--ink);
+}
+
+.sales-buyer small,
+.sales-total small {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.sales-items {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.sales-items li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.sales-items a {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.sales-items span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-total {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.sales-total span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.sales-total strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-receipt {
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+  padding: 0;
+  border: 0;
+  color: var(--accent);
+  background: none;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: zoom-in;
+}
+
+a.sales-receipt {
+  cursor: pointer;
+}
+
+.sales-receipt img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.sales-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 860px) {
+  .sales-card-body {
+    grid-template-columns: 1fr;
+  }
+
+  .sales-receipt {
+    justify-items: start;
+  }
+}
+
+@media (max-width: 520px) {
+  .sales-actions .btn {
+    flex: 1 1 100%;
+  }
+
+  .tg-request-cancel,
+  .sales-cancel {
+    margin-left: 0;
+  }
+}

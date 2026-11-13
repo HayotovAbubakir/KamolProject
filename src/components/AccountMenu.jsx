@@ -137,6 +137,12 @@ export default function AccountMenu() {
                 {t('account.owner')}
               </Link>
             ) : null}
+            {isOwner ? (
+              <Link to="/owner/sales" onClick={() => setOpen(false)}>
+                <MenuIcon type="purchases" />
+                {t('sales.title')}
+              </Link>
+            ) : null}
             <Link to={isOwner ? '/owner?tab=chat' : '/messages'} onClick={() => setOpen(false)}>
               <MenuIcon type="chat" />
               {t('account.messages')}

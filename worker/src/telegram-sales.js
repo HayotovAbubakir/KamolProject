@@ -1,4 +1,5 @@
 import { fulfillPaidOrder, pushNotification } from './db.js'
+import { getUsdToUzsRate } from './exchange.js'
 import { OWNER_LOGIN, nowIso, safeDownloadName, uid } from './utils.js'
 
 const SITE_ORIGIN = 'https://kamolproject.com'
@@ -101,10 +102,69 @@ export async function ensureTelegramSalesSchema(env) {
       updated_at TEXT NOT NULL
     )`,
   ).run()
-  try {
-    await env.DB.prepare('ALTER TABLE telegram_purchase_requests ADD COLUMN details_sent_at TEXT').run()
-  } catch { /* column exists */ }
+  for (const column of ['details_sent_at TEXT', 'reminded_at TEXT', 'claim_chat_id TEXT', 'claim_message_id INTEGER']) {
+    try {
+      await env.DB.prepare(`ALTER TABLE telegram_purchase_requests ADD COLUMN ${column}`).run()
+    } catch { /* column exists */ }
+  }
   salesSchemaReady = true
+}
+
+async function getState(env, key) {
+  const row = await env.DB.prepare('SELECT value FROM telegram_bot_state WHERE key = ?').bind(key).first()
+  if (!row?.value) return null
+  try {
+    return JSON.parse(row.value)
+  } catch {
+    return null
+  }
+}
+
+async function setState(env, key, value) {
+  await env.DB.prepare(
+    `INSERT OR REPLACE INTO telegram_bot_state (key, value, updated_at) VALUES (?, ?, ?)`,
+  )
+    .bind(key, value == null ? '' : JSON.stringify(value), nowIso())
+    .run()
+}
+
+const FX_OVERRIDE_KEY = 'fx_override'
+const PAYMENT_CARD_KEY = 'payment_card'
+
+function rateLabel(value) {
+  return new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
+    .format(Number(value) || 0)
+    .replace(/\u00a0/g, ' ')
+}
+
+export async function salesRate(env) {
+  const base = await getUsdToUzsRate(env, { bypassCache: true })
+  const baseRate = Number(base.exact || base.rate)
+  const baseSource = base.source === 'cbu' ? `O‘zMB rasmiy kursi, ${base.date}` : 'zaxira kurs (O‘zMB javob bermadi)'
+  const override = await getState(env, FX_OVERRIDE_KEY)
+  if (override?.mode === 'fixed' && Number(override.value) > 0) {
+    return { rate: Number(override.value), source: 'qo‘lda belgilangan kurs', base: baseRate, baseSource }
+  }
+  if (override?.mode === 'markup' && Number(override.value)) {
+    const value = Number(override.value)
+    return {
+      rate: Math.round((baseRate + value) * 100) / 100,
+      source: `${baseSource} ${value > 0 ? '+' : '−'} ${rateLabel(Math.abs(value))}`,
+      base: baseRate,
+      baseSource,
+    }
+  }
+  return { rate: baseRate, source: baseSource, base: baseRate, baseSource }
+}
+
+function formatCardNumber(value) {
+  return String(value || '').replace(/\D/g, '').replace(/(\d{4})(?=\d)/g, '$1 ')
+}
+
+export async function paymentCardInfo(env) {
+  const card = await getState(env, PAYMENT_CARD_KEY)
+  if (!card?.number) return null
+  return { masked: `•••• ${String(card.number).slice(-4)}`, holder: card.holder || '' }
 }
 
 const WEBHOOK_CHECK_KEY = 'webhook_updates_checked_at'
@@ -295,7 +355,50 @@ function itemLines(env, items) {
   ])
 }
 
-export async function startTelegramPurchaseRequest(env, user, orderId, { total, amountUzs }) {
+function cardButtonRow(userId) {
+  return [{ text: '💳 Karta va summani yuborish', callback_data: `tgcard_${userId}` }]
+}
+
+function reviewButtonRow(orderId) {
+  return [
+    { text: '✅ Pul tushdi — tasdiqlash', callback_data: `tgok_${orderId}` },
+    { text: '❌ Pul tushmadi', callback_data: `tgno_${orderId}` },
+  ]
+}
+
+function parsePayload(raw) {
+  try {
+    return JSON.parse(raw || '{}') || {}
+  } catch {
+    return {}
+  }
+}
+
+async function sendOwnerWithReceipt(env, userId, text, keyboard, receipt) {
+  const chatId = ownerChatId(env)
+  if (!receipt || !chatId || !botToken(env) || Number(receipt.size || 0) > TELEGRAM_UPLOAD_LIMIT) {
+    return sendOwnerText(env, userId, text, keyboard)
+  }
+  try {
+    const isImage = /^image\/(jpeg|png|webp)$/i.test(String(receipt.mime || ''))
+    const blob = new Blob([receipt.body], { type: receipt.mime || 'application/octet-stream' })
+    const sent = await telegramUpload(
+      env,
+      isImage ? 'sendPhoto' : 'sendDocument',
+      isImage ? 'photo' : 'document',
+      blob,
+      receipt.name || 'chek',
+      { chat_id: chatId, caption: text.slice(0, 1000), reply_markup: keyboard },
+    )
+    await rememberLink(env, chatId, sent?.message_id, userId)
+    return sent
+  } catch (err) {
+    console.warn('telegram_receipt_upload_failed', err instanceof Error ? err.message : 'send_failed')
+    return sendOwnerText(env, userId, text, keyboard)
+  }
+}
+
+export async function startTelegramPurchaseRequest(env, user, orderId, { total, amountUzs, rate, rateSource }) {
   await env.DB.prepare(
     `INSERT OR REPLACE INTO telegram_purchase_requests (order_id, user_id, status, created_at)
      VALUES (?, ?, 'requested', ?)`,
@@ -310,14 +413,15 @@ export async function startTelegramPurchaseRequest(env, user, orderId, { total, 
     ...itemLines(env, items),
     '',
     `💵 Jami: ${money(total)}${amountUzs ? ` · ${uzs(amountUzs)}` : ''}`,
+    rate ? `💱 Kurs: 1$ = ${rateLabel(rate)} so‘m (${rateSource})` : null,
     `🔖 Buyurtma: #${orderId}`,
     '',
     ...(await userCardLines(env, row)),
     '',
     'Javob yozish uchun shu xabarga reply qiling yoki pastdagi tugmani bosing.',
     'Matn, karta raqami, rasm, video va fayllar foydalanuvchining sayt chatiga avtomatik boradi.',
-  ].join('\n')
-  await sendOwnerText(env, user.id, text, chatKeyboard(env, user.id))
+  ].filter((line) => line != null).join('\n')
+  await sendOwnerText(env, user.id, text, chatKeyboard(env, user.id, [cardButtonRow(user.id)]))
 
   const names = items.map((item) => `«${item.name || 'Loyiha'}»`).join(', ')
   await insertOwnerChatMessage(env, user.id, {
@@ -339,13 +443,14 @@ export async function startTelegramPurchaseRequest(env, user, orderId, { total, 
       title: 'Yangi xarid so‘rovi',
       body: `${displayName(row)}: ${names} · ${money(total)}`,
       chatUserId: user.id,
+      link: '/owner/sales',
     })
   }
 }
 
 export async function listTelegramPurchaseRequests(env, userId) {
   const { results } = await env.DB.prepare(
-    `SELECT r.order_id, r.status, r.created_at, r.claimed_at, r.details_sent_at, r.reviewed_at, o.total
+    `SELECT r.order_id, r.status, r.created_at, r.claimed_at, r.details_sent_at, r.reviewed_at, o.total, o.payload
      FROM telegram_purchase_requests r JOIN orders o ON o.id = r.order_id
      WHERE r.user_id = ? AND r.status IN ('requested', 'payment_claimed')
      ORDER BY r.created_at DESC LIMIT 10`,
@@ -363,6 +468,7 @@ export async function listTelegramPurchaseRequests(env, userId) {
       detailsSent: Boolean(row.details_sent_at || row.reviewed_at || row.claimed_at),
       rejected: row.status === 'requested' && Boolean(row.reviewed_at),
       total: Number(row.total || 0),
+      amountUzs: Number(parsePayload(row.payload).amountUzs || 0),
       items: items.map((item) => ({
         projectId: item.item_id,
         name: item.name || '',
@@ -374,9 +480,9 @@ export async function listTelegramPurchaseRequests(env, userId) {
   return requests
 }
 
-export async function claimTelegramPayment(env, user, orderId) {
+export async function claimTelegramPayment(env, user, orderId, receipt = null) {
   const request = await env.DB.prepare(
-    `SELECT r.status, r.details_sent_at, r.reviewed_at, o.total
+    `SELECT r.status, r.details_sent_at, r.reviewed_at, o.total, o.payload
      FROM telegram_purchase_requests r JOIN orders o ON o.id = r.order_id
      WHERE r.order_id = ? AND r.user_id = ?`,
   )
@@ -397,21 +503,56 @@ export async function claimTelegramPayment(env, user, orderId) {
   if (Number(claimed.meta?.changes || 0) === 0) return { ok: true, status: 'payment_claimed' }
   const row = await loadUser(env, user.id)
   const items = await orderItems(env, orderId)
+  const payload = parsePayload(request.payload)
+
+  if (receipt) {
+    const messageId = uid('c')
+    const receiptKey = `chat/${user.id}/${messageId}-${safeDownloadName(receipt.name || 'chek')}`
+    await env.FILES.put(receiptKey, receipt.body, {
+      httpMetadata: { contentType: receipt.mime || 'application/octet-stream' },
+    })
+    await env.DB.prepare(
+      `INSERT INTO chat_messages
+        (id, thread_user_id, from_id, from_role, from_name, text, read,
+         attachment_key, attachment_name, attachment_mime, attachment_size, created_at)
+       VALUES (?, ?, ?, 'user', ?, ?, 0, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        messageId,
+        user.id,
+        user.id,
+        displayName(row),
+        'To‘lov cheki',
+        receiptKey,
+        receipt.name || 'chek',
+        receipt.mime || 'application/octet-stream',
+        Number(receipt.size || 0),
+        nowIso(),
+      )
+      .run()
+  }
+
   const text = [
     '💳 Foydalanuvchi to‘lovni amalga oshirdim deb belgiladi',
+    receipt ? '🧾 Chek biriktirilgan' : '🧾 Chek biriktirilmagan',
     '',
     ...itemLines(env, items),
-    `💵 Jami: ${money(request.total)}`,
+    `💵 Jami: ${money(request.total)}${payload.amountUzs ? ` · ${uzs(payload.amountUzs)}` : ''}`,
     `🔖 Buyurtma: #${orderId}`,
     '',
     ...(await userCardLines(env, row)),
     '',
     'Kartani tekshiring. Pul tushgan bo‘lsa «Tasdiqlash» tugmasini bosing — loyiha darhol foydalanuvchiga topshiriladi.',
   ].join('\n')
-  await sendOwnerText(env, user.id, text, chatKeyboard(env, user.id, [[
-    { text: '✅ Pul tushdi — tasdiqlash', callback_data: `tgok_${orderId}` },
-    { text: '❌ Pul tushmadi', callback_data: `tgno_${orderId}` },
-  ]]))
+  const keyboard = chatKeyboard(env, user.id, [reviewButtonRow(orderId)])
+  const sent = await sendOwnerWithReceipt(env, user.id, text, keyboard, receipt)
+  if (sent?.message_id) {
+    await env.DB.prepare(
+      'UPDATE telegram_purchase_requests SET claim_chat_id = ?, claim_message_id = ? WHERE order_id = ?',
+    )
+      .bind(String(sent.chat?.id || ownerChatId(env)), Number(sent.message_id), orderId)
+      .run()
+  }
   await pushNotification(env, user.id, {
     title: 'To‘lov tekshirilmoqda',
     body: 'To‘lovingiz haqida xabar oldik. Tasdiqlangach, loyiha darhol sizga topshiriladi.',
@@ -422,9 +563,250 @@ export async function claimTelegramPayment(env, user, orderId) {
       title: 'To‘lovni tekshirish kerak',
       body: `${displayName(row)} · #${orderId} · ${money(request.total)}`,
       chatUserId: user.id,
+      link: '/owner/sales',
     })
   }
   return { ok: true, status: 'payment_claimed' }
+}
+
+async function latestOpenRequest(env, userId) {
+  return env.DB.prepare(
+    `SELECT r.order_id, r.status, o.total, o.payload
+     FROM telegram_purchase_requests r JOIN orders o ON o.id = r.order_id
+     WHERE r.user_id = ? AND r.status IN ('requested', 'payment_claimed')
+     ORDER BY r.created_at DESC LIMIT 1`,
+  )
+    .bind(userId)
+    .first()
+}
+
+export async function sendPaymentDetails(env, userId) {
+  const card = await getState(env, PAYMENT_CARD_KEY)
+  if (!card?.number) return { ok: false, error: 'card_missing' }
+  const target = await loadUser(env, userId)
+  if (!target) return { ok: false, error: 'user_missing' }
+  const request = await latestOpenRequest(env, userId)
+  const lines = ['To‘lov ma’lumotlari', '', `Karta: ${formatCardNumber(card.number)}`]
+  if (card.holder) lines.push(`Karta egasi: ${card.holder}`)
+  if (request) {
+    const fx = await salesRate(env)
+    const amountUzs = Math.round(Number(request.total || 0) * fx.rate)
+    const items = await orderItems(env, request.order_id)
+    lines.push(
+      `Loyiha: ${items.map((item) => `«${item.name || 'Loyiha'}»`).join(', ')}`,
+      `Summa: ${uzs(amountUzs)} (${money(request.total)})`,
+      `Kurs: 1$ = ${rateLabel(fx.rate)} so‘m`,
+    )
+    const payload = parsePayload(request.payload)
+    await env.DB.prepare('UPDATE orders SET payload = ? WHERE id = ?')
+      .bind(JSON.stringify({ ...payload, amountUzs, rate: fx.rate, fxSource: fx.source }), request.order_id)
+      .run()
+  }
+  lines.push(
+    '',
+    'To‘lovni amalga oshirgach, saytdagi «To‘lov amalga oshirildi» tugmasini bosing va chekni biriktiring — tekshirib, loyihani darhol topshiramiz.',
+  )
+  await insertOwnerChatMessage(env, userId, { text: lines.join('\n') })
+  await markPaymentDetailsSent(env, userId)
+  await pushNotification(env, userId, {
+    title: 'To‘lov ma’lumotlari yuborildi',
+    body: 'Karta raqami va summa chatda. To‘lovdan so‘ng «To‘lov amalga oshirildi» tugmasini bosing.',
+    link: '/messages',
+  })
+  return { ok: true, name: displayName(target), hasRequest: Boolean(request) }
+}
+
+export async function cancelTelegramRequest(env, orderId, { userId = '', byOwner = false } = {}) {
+  const request = await env.DB.prepare('SELECT * FROM telegram_purchase_requests WHERE order_id = ?')
+    .bind(orderId)
+    .first()
+  if (!request || (userId && request.user_id !== userId)) return { ok: false, error: 'not_found' }
+  const allowed = byOwner ? ['requested', 'payment_claimed'] : ['requested']
+  const changed = await env.DB.prepare(
+    `UPDATE telegram_purchase_requests SET status = 'canceled', reviewed_at = ?
+     WHERE order_id = ? AND status IN (${allowed.map(() => '?').join(', ')})`,
+  )
+    .bind(nowIso(), orderId, ...allowed)
+    .run()
+  if (Number(changed.meta?.changes || 0) === 0) return { ok: false, error: 'invalid_state' }
+  await env.DB.prepare(`UPDATE orders SET status = 'canceled' WHERE id = ? AND status != 'paid'`)
+    .bind(orderId)
+    .run()
+  await clearClaimButtons(env, request, '🚫 So‘rov bekor qilindi')
+
+  const buyer = await loadUser(env, request.user_id)
+  const items = await orderItems(env, orderId)
+  const names = items.map((item) => `«${item.name || 'Loyiha'}»`).join(', ')
+  if (byOwner) {
+    await insertOwnerChatMessage(env, request.user_id, {
+      text: `${names} bo‘yicha so‘rovingiz yopildi. Savollar bo‘lsa, shu chatga yozing.`,
+    })
+    await pushNotification(env, request.user_id, {
+      title: 'So‘rov yopildi',
+      body: `${names} bo‘yicha so‘rov yopildi.`,
+      link: '/messages',
+    })
+  } else {
+    await sendOwnerText(
+      env,
+      request.user_id,
+      [`🚫 Foydalanuvchi so‘rovni bekor qildi`, '', ...itemLines(env, items), `🔖 Buyurtma: #${orderId}`, '', `👤 ${displayName(buyer)}`].join('\n'),
+      chatKeyboard(env, request.user_id),
+    )
+    const owner = await ownerAccount(env)
+    if (owner) {
+      await pushNotification(env, owner.id, {
+        title: 'So‘rov bekor qilindi',
+        body: `${displayName(buyer)}: ${names}`,
+        chatUserId: request.user_id,
+        link: '/owner/sales',
+      })
+    }
+  }
+  return { ok: true }
+}
+
+async function clearClaimButtons(env, request, note) {
+  if (!request?.claim_chat_id || !request?.claim_message_id) return
+  try {
+    await telegramCall(env, 'editMessageReplyMarkup', {
+      chat_id: request.claim_chat_id,
+      message_id: Number(request.claim_message_id),
+      reply_markup: chatKeyboard(env, request.user_id),
+    })
+    if (note) {
+      await telegramCall(env, 'sendMessage', {
+        chat_id: request.claim_chat_id,
+        text: note,
+        reply_to_message_id: Number(request.claim_message_id),
+        allow_sending_without_reply: true,
+      })
+    }
+  } catch (err) {
+    console.warn('telegram_claim_markup_failed', err instanceof Error ? err.message : 'request_failed')
+  }
+}
+
+const REMIND_AFTER_MS = 30 * 60 * 1000
+
+export async function remindPendingPayments(env) {
+  if (!botToken(env) || !ownerChatId(env)) return
+  const threshold = new Date(Date.now() - REMIND_AFTER_MS + 60 * 1000).toISOString()
+  const { results } = await env.DB.prepare(
+    `SELECT r.*, o.total FROM telegram_purchase_requests r JOIN orders o ON o.id = r.order_id
+     WHERE r.status = 'payment_claimed' AND r.claimed_at <= ?
+       AND (r.reminded_at IS NULL OR r.reminded_at <= ?)
+     ORDER BY r.claimed_at ASC LIMIT 10`,
+  )
+    .bind(threshold, threshold)
+    .all()
+  for (const request of results || []) {
+    const buyer = await loadUser(env, request.user_id)
+    const items = await orderItems(env, request.order_id)
+    const minutes = Math.max(1, Math.round((Date.now() - new Date(request.claimed_at).getTime()) / 60000))
+    const waited = minutes >= 120 ? `${Math.floor(minutes / 60)} soat ${minutes % 60} daqiqa` : `${minutes} daqiqa`
+    await sendOwnerText(
+      env,
+      request.user_id,
+      [
+        '⏰ Eslatma: to‘lov hali tekshirilmadi',
+        '',
+        `👤 ${displayName(buyer)}`,
+        ...itemLines(env, items),
+        `💵 Jami: ${money(request.total)}`,
+        `🔖 Buyurtma: #${request.order_id}`,
+        `⌛ Kutmoqda: ${waited}`,
+      ].join('\n'),
+      chatKeyboard(env, request.user_id, [reviewButtonRow(request.order_id)]),
+    )
+    await env.DB.prepare('UPDATE telegram_purchase_requests SET reminded_at = ? WHERE order_id = ?')
+      .bind(nowIso(), request.order_id)
+      .run()
+  }
+}
+
+export async function listOwnerTelegramRequests(env, status = 'open') {
+  const filter = {
+    open: `r.status IN ('requested', 'payment_claimed')`,
+    claimed: `r.status = 'payment_claimed'`,
+    paid: `r.status = 'paid'`,
+    canceled: `r.status = 'canceled'`,
+    all: '1 = 1',
+  }[status] || `r.status IN ('requested', 'payment_claimed')`
+  const { results } = await env.DB.prepare(
+    `SELECT r.*, o.total, o.payload, u.first_name, u.last_name, u.login, u.public_id, u.phone
+     FROM telegram_purchase_requests r
+     JOIN orders o ON o.id = r.order_id
+     LEFT JOIN users u ON u.id = r.user_id
+     WHERE ${filter}
+     ORDER BY CASE r.status WHEN 'payment_claimed' THEN 0 WHEN 'requested' THEN 1 ELSE 2 END, r.created_at DESC
+     LIMIT 100`,
+  ).all()
+  const counts = await env.DB.prepare(
+    `SELECT status, COUNT(*) AS c FROM telegram_purchase_requests GROUP BY status`,
+  ).all()
+  const requests = []
+  for (const row of results || []) {
+    const items = await orderItems(env, row.order_id)
+    const payload = parsePayload(row.payload)
+    const receipt = row.status === 'payment_claimed' || row.status === 'paid'
+      ? await env.DB.prepare(
+        `SELECT attachment_key, attachment_name, attachment_mime FROM chat_messages
+         WHERE thread_user_id = ? AND from_role = 'user' AND text = 'To‘lov cheki' AND attachment_key IS NOT NULL
+           AND created_at >= ? ORDER BY created_at DESC LIMIT 1`,
+      )
+        .bind(row.user_id, row.created_at)
+        .first()
+      : null
+    requests.push({
+      orderId: row.order_id,
+      userId: row.user_id,
+      userName: displayName(row),
+      publicId: row.public_id || '',
+      phone: row.phone || '',
+      status: row.status,
+      detailsSent: Boolean(row.details_sent_at || row.reviewed_at || row.claimed_at),
+      createdAt: row.created_at,
+      claimedAt: row.claimed_at || null,
+      reviewedAt: row.reviewed_at || null,
+      total: Number(row.total || 0),
+      amountUzs: Number(payload.amountUzs || 0),
+      rate: Number(payload.rate || 0),
+      receipt: receipt
+        ? {
+          url: `/api/chat/files?key=${encodeURIComponent(receipt.attachment_key)}`,
+          name: receipt.attachment_name || 'chek',
+          mime: receipt.attachment_mime || '',
+        }
+        : null,
+      items: items.map((item) => ({
+        projectId: item.item_id,
+        name: item.name || '',
+        price: Number(item.price || 0),
+        projectCode: item.project_code || '',
+      })),
+    })
+  }
+  return {
+    requests,
+    counts: Object.fromEntries((counts.results || []).map((row) => [row.status, Number(row.c || 0)])),
+  }
+}
+
+export async function reviewTelegramPurchase(env, orderId, action) {
+  const request = await env.DB.prepare('SELECT * FROM telegram_purchase_requests WHERE order_id = ?')
+    .bind(orderId)
+    .first()
+  if (!request) return { ok: false, message: 'So‘rov topilmadi.' }
+  const result = action === 'approve' ? await approvePurchase(env, orderId) : await rejectPurchase(env, orderId)
+  if (result.ok) {
+    await clearClaimButtons(
+      env,
+      request,
+      action === 'approve' ? `✅ To‘lov saytdan tasdiqlandi · ${formatDate(nowIso())}` : '❌ Saytdan: pul tushmagan deb belgilandi',
+    )
+  }
+  return result
 }
 
 export async function notifyOwnerSiteChat(env, { userId, name, text, attachmentKey, attachmentName, attachmentMime, attachmentSize }) {
@@ -575,6 +957,16 @@ export async function handleOwnerTelegramMessage(env, message) {
     await replyToOwner(env, message, 'Suhbat yopildi. Endi xabarlar hech kimga yuborilmaydi — kerakli xabarga reply qiling.')
     return true
   }
+  if (command === '/kurs' || command.startsWith('/kurs@')) {
+    await replyToOwner(env, message, await handleRateCommand(env, text.split(/\s+/).slice(1).join(' ')))
+    return true
+  }
+  const isCardCommand = command === '/karta' || command.startsWith('/karta@')
+  const cardArgs = isCardCommand ? text.split(/\s+/).slice(1).join(' ').trim() : ''
+  if (isCardCommand && cardArgs) {
+    await replyToOwner(env, message, await saveCardCommand(env, cardArgs))
+    return true
+  }
 
   let targetUserId = ''
   const repliedId = message.reply_to_message?.message_id
@@ -587,6 +979,14 @@ export async function handleOwnerTelegramMessage(env, message) {
     targetUserId = String(link?.user_id || '')
   }
   if (!targetUserId) targetUserId = await getActiveChatUser(env)
+  if (isCardCommand) {
+    if (!targetUserId) {
+      await replyToOwner(env, message, 'Kimga yuborishni bilmayapman. So‘rov xabariga reply qilib /karta yozing.')
+      return true
+    }
+    await replyToOwner(env, message, cardSendReply(await sendPaymentDetails(env, targetUserId)))
+    return true
+  }
   const media = pickOwnerMedia(message)
   if (!text && !media) return Boolean(targetUserId)
   if (!targetUserId) {
@@ -629,6 +1029,73 @@ export async function handleOwnerTelegramMessage(env, message) {
   })
   await acknowledgeOwner(env, message)
   return true
+}
+
+const CARD_HELP = [
+  'Karta saqlanmagan. Avval kartani saqlang:',
+  '/karta 8600 1234 5678 9012 Ism Familiya',
+].join('\n')
+
+function cardSendReply(result) {
+  if (result.ok) {
+    return result.hasRequest
+      ? `✅ Karta va summa ${result.name} ga yuborildi.`
+      : `✅ Karta ${result.name} ga yuborildi (ochiq so‘rov yo‘q — summasiz).`
+  }
+  if (result.error === 'card_missing') return CARD_HELP
+  return 'Foydalanuvchi topilmadi.'
+}
+
+async function saveCardCommand(env, args) {
+  const match = args.match(/^([\d\s-]{16,23})(.*)$/)
+  const digits = String(match?.[1] || '').replace(/\D/g, '')
+  if (!match || digits.length < 16 || digits.length > 19) {
+    return ['Karta raqami noto‘g‘ri. Namuna:', '/karta 8600 1234 5678 9012 Ism Familiya'].join('\n')
+  }
+  const holder = match[2].trim().slice(0, 80)
+  await setState(env, PAYMENT_CARD_KEY, { number: digits, holder })
+  return [
+    '✅ Karta saqlandi:',
+    `${formatCardNumber(digits)}${holder ? ` · ${holder}` : ''}`,
+    '',
+    'Endi so‘rov xabaridagi «💳 Karta va summani yuborish» tugmasini bosing yoki xabarga reply qilib /karta yozing.',
+  ].join('\n')
+}
+
+async function handleRateCommand(env, args) {
+  const value = String(args || '').trim().replace(/\s+/g, '').replace(',', '.')
+  if (value) {
+    if (/^(auto|avto|reset)$/i.test(value)) {
+      await setState(env, FX_OVERRIDE_KEY, null)
+    } else if (/^[+-]\d+(\.\d+)?$/.test(value)) {
+      const markup = Number(value)
+      if (Math.abs(markup) > 5000) return 'Ustama juda katta. Namuna: /kurs +50'
+      await setState(env, FX_OVERRIDE_KEY, { mode: 'markup', value: markup })
+    } else if (/^\d+(\.\d+)?$/.test(value)) {
+      const fixed = Number(value)
+      if (fixed < 1000 || fixed > 100000) return 'Kurs noto‘g‘ri. Namuna: /kurs 12050'
+      await setState(env, FX_OVERRIDE_KEY, { mode: 'fixed', value: fixed })
+    } else {
+      return rateHelp()
+    }
+  }
+  const fx = await salesRate(env)
+  return [
+    `💱 Hozirgi kurs: 1$ = ${rateLabel(fx.rate)} so‘m`,
+    `Manba: ${fx.source}`,
+    `Markaziy bank (CBU): ${rateLabel(fx.base)} so‘m · ${fx.baseSource}`,
+    '',
+    rateHelp(),
+  ].join('\n')
+}
+
+function rateHelp() {
+  return [
+    'Sozlash:',
+    '/kurs 12050 — qat’iy kurs',
+    '/kurs +50 — CBU kursiga ustama',
+    '/kurs auto — CBU kursi (real vaqt)',
+  ].join('\n')
 }
 
 async function answerCallback(env, callback, text) {
@@ -759,13 +1226,37 @@ async function rejectPurchase(env, orderId) {
 
 export async function handleSalesCallback(env, callback) {
   const data = String(callback?.data || '')
-  const match = data.match(/^tg(ok|no|chat)_(.+)$/)
+  const match = data.match(/^tg(ok|no|chat|card)_(.+)$/)
   if (!match) return false
   if (!isOwnerCallback(env, callback)) {
     await answerCallback(env, callback, 'Bu amal uchun huquq yo‘q.')
     return true
   }
   const [, action, value] = match
+  if (action === 'card') {
+    let result
+    try {
+      result = await sendPaymentDetails(env, value)
+    } catch (err) {
+      console.error('telegram_card_send_failed', err instanceof Error ? err.message : 'request_failed')
+      await answerCallback(env, callback, 'Xatolik yuz berdi. Qayta bosib ko‘ring.')
+      return true
+    }
+    await answerCallback(env, callback, result.ok ? 'Yuborildi.' : 'Karta saqlanmagan.')
+    if (callback.message?.chat?.id) {
+      try {
+        await telegramCall(env, 'sendMessage', {
+          chat_id: callback.message.chat.id,
+          text: cardSendReply(result),
+          reply_to_message_id: callback.message.message_id,
+          allow_sending_without_reply: true,
+        })
+      } catch (err) {
+        console.warn('telegram_card_reply_failed', err instanceof Error ? err.message : 'request_failed')
+      }
+    }
+    return true
+  }
   if (action === 'chat') {
     const target = await loadUser(env, value)
     if (!target) {

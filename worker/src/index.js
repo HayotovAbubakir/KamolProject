@@ -26,13 +26,20 @@ import {
   notifyProjectOrder,
 } from './telegram.js'
 import {
+  cancelTelegramRequest,
   claimTelegramPayment,
   ensureTelegramSalesSchema,
   ensureWebhookReceivesButtons,
+  listOwnerTelegramRequests,
   listTelegramPurchaseRequests,
   markPaymentDetailsSent,
   openRequestItemIds,
   notifyOwnerSiteChat,
+  paymentCardInfo,
+  remindPendingPayments,
+  reviewTelegramPurchase,
+  salesRate,
+  sendPaymentDetails,
   startTelegramPurchaseRequest,
 } from './telegram-sales.js'
 import { stripeForm, verifyStripeWebhook } from './stripe.js'
@@ -2390,7 +2397,7 @@ async function handleApi(request, env, executionContext) {
     let amountUzs = 0
     let fx
     try {
-      fx = await getUsdToUzsRate(env, { bypassCache: true })
+      fx = await salesRate(env)
       amountUzs = Math.round(items.reduce(
         (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
         0,
@@ -2407,11 +2414,24 @@ async function handleApi(request, env, executionContext) {
         amountUzs,
         rate: fx?.rate || null,
         fxSource: fx?.source || '',
-        fxDate: fx?.date || '',
       }), orderId)
       .run()
-    await startTelegramPurchaseRequest(env, user, orderId, { total, amountUzs })
+    await startTelegramPurchaseRequest(env, user, orderId, {
+      total,
+      amountUzs,
+      rate: fx?.rate,
+      rateSource: fx?.source,
+    })
     return json({ ok: true, orderId, status: 'requested', cartItems: remainingCart })
+  }
+
+  const telegramCancelMatch = path.match(/^\/api\/checkout\/telegram\/(ord-[A-Za-z0-9_-]+)\/cancel$/)
+  if (telegramCancelMatch && method === 'POST') {
+    const denied = requireShopper(user)
+    if (denied) return denied
+    const result = await cancelTelegramRequest(env, telegramCancelMatch[1], { userId: user.id })
+    if (!result.ok) return error(result.error === 'not_found' ? 404 : 409, result.error)
+    return json(result)
   }
 
   if (path === '/api/checkout/telegram/requests' && method === 'GET') {
@@ -2425,8 +2445,19 @@ async function handleApi(request, env, executionContext) {
     const denied = requireShopper(user)
     if (denied) return denied
     if (await isRateLimited(env, `telegram-paid:${user.id}`, 10, 3600)) return tooManyRequests()
+    let receipt = null
+    if (String(request.headers.get('content-type') || '').includes('multipart/form-data')) {
+      const form = await request.formData().catch(() => null)
+      const file = form?.get('file')
+      if (file && typeof file === 'object' && Number(file.size || 0) > 0) {
+        const mime = String(file.type || '')
+        if (!/^image\//i.test(mime) && mime !== 'application/pdf') return error(400, 'receipt_type')
+        if (file.size > 10 * 1024 * 1024) return error(413, 'receipt_too_large')
+        receipt = { body: await file.arrayBuffer(), name: file.name || 'chek', mime, size: file.size }
+      }
+    }
     await ensureWebhookReceivesButtons(env, request)
-    const result = await claimTelegramPayment(env, user, telegramPaidMatch[1])
+    const result = await claimTelegramPayment(env, user, telegramPaidMatch[1], receipt)
     if (!result.ok) return error(result.error === 'not_found' ? 404 : 409, result.error)
     return json(result)
   }
@@ -3299,6 +3330,42 @@ async function handleApi(request, env, executionContext) {
     return json({ ok: true })
   }
 
+  // ---- Owner: Telegram sales ----
+  if (path === '/api/owner/telegram-requests' && method === 'GET') {
+    const denied = requireOwner(user)
+    if (denied) return denied
+    const status = String(url.searchParams.get('status') || 'open')
+    const [data, fx, card] = await Promise.all([
+      listOwnerTelegramRequests(env, status),
+      salesRate(env).catch(() => null),
+      paymentCardInfo(env),
+    ])
+    return json({ ok: true, ...data, rate: fx, card })
+  }
+
+  const ownerSalesMatch = path.match(
+    /^\/api\/owner\/telegram-requests\/(ord-[A-Za-z0-9_-]+)\/(approve|reject|cancel|details)$/,
+  )
+  if (ownerSalesMatch && method === 'POST') {
+    const denied = requireOwner(user)
+    if (denied) return denied
+    const [, orderId, action] = ownerSalesMatch
+    let result
+    if (action === 'cancel') {
+      result = await cancelTelegramRequest(env, orderId, { byOwner: true })
+    } else if (action === 'details') {
+      const row = await env.DB.prepare('SELECT user_id FROM telegram_purchase_requests WHERE order_id = ?')
+        .bind(orderId)
+        .first()
+      if (!row) return error(404, 'not_found')
+      result = await sendPaymentDetails(env, row.user_id)
+    } else {
+      result = await reviewTelegramPurchase(env, orderId, action)
+    }
+    if (!result.ok) return error(409, result.error || 'invalid_state', { message: result.message || '' })
+    return json({ ok: true })
+  }
+
   // ---- Admin ----
   if (path === '/api/admin/users' && method === 'GET') {
     const denied = requireOwner(user)
@@ -3413,5 +3480,13 @@ async function route(request, env, executionContext) {
 export default {
   async fetch(request, env, executionContext) {
     return withSecurityHeaders(await route(request, env, executionContext))
+  },
+  async scheduled(event, env, executionContext) {
+    executionContext.waitUntil(
+      (async () => {
+        await ensureTelegramSalesSchema(env)
+        await remindPendingPayments(env)
+      })().catch((err) => console.error('payment_reminder_failed', err instanceof Error ? err.message : err)),
+    )
   },
 }

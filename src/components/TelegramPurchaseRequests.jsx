@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useApp } from '../context/useApp'
 import { api } from '../lib/api'
+import ActionDialog from './ActionDialog'
 import Spinner from './Spinner'
+
+const RECEIPT_LIMIT = 10 * 1024 * 1024
 
 function formatMoney(value) {
   return new Intl.NumberFormat('en-US', {
@@ -10,6 +13,24 @@ function formatMoney(value) {
     currency: 'USD',
     maximumFractionDigits: 0,
   }).format(Number(value) || 0)
+}
+
+function formatUzs(value) {
+  return `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
+    .format(Number(value) || 0)
+    .replace(/\u00a0/g, ' ')} so‘m`
+}
+
+function RequestSummary({ request }) {
+  return (
+    <div className="action-dialog-summary">
+      <span>{request.items.map((item) => item.name).join(', ')}</span>
+      <strong>
+        {request.amountUzs > 0 ? `${formatUzs(request.amountUzs)} · ` : ''}
+        {formatMoney(request.total)}
+      </strong>
+    </div>
+  )
 }
 
 function requestStage(request) {
@@ -36,6 +57,17 @@ export default function TelegramPurchaseRequests({
   const { t, isAuthenticated, isOwner, showToast } = useApp()
   const [requests, setRequests] = useState([])
   const [claiming, setClaiming] = useState('')
+  const [dialog, setDialog] = useState(null)
+  const [receipt, setReceipt] = useState(null)
+
+  const openDialog = (mode, request) => {
+    setReceipt(null)
+    setDialog({ mode, request })
+  }
+  const closeDialog = useCallback(() => {
+    setDialog(null)
+    setReceipt(null)
+  }, [])
 
   const load = useCallback(async () => {
     try {
@@ -80,16 +112,41 @@ export default function TelegramPurchaseRequests({
   }, [hasVisible, onOpenChange])
   if (!hasVisible) return null
 
-  const claim = async (orderId) => {
+  const claim = async () => {
+    if (!dialog) return
+    const { orderId } = dialog.request
+    if (receipt && receipt.size > RECEIPT_LIMIT) {
+      showToast?.(t('tgreq.receiptTooLarge'), 'error')
+      return
+    }
     setClaiming(orderId)
     try {
-      await api.claimTelegramPayment(orderId)
+      await api.claimTelegramPayment(orderId, receipt)
       showToast?.(t('tgreq.paidDone'))
+      closeDialog()
     } catch (err) {
-      showToast?.(
-        err?.code === 'awaiting_details' ? t('tgreq.awaitingDetails') : t('tgreq.paidFailed'),
-        'error',
-      )
+      const key = {
+        awaiting_details: 'tgreq.awaitingDetails',
+        receipt_type: 'tgreq.receiptType',
+        receipt_too_large: 'tgreq.receiptTooLarge',
+      }[err?.code] || 'tgreq.paidFailed'
+      showToast?.(t(key), 'error')
+    } finally {
+      await load()
+      setClaiming('')
+    }
+  }
+
+  const cancel = async () => {
+    if (!dialog) return
+    const { orderId } = dialog.request
+    setClaiming(orderId)
+    try {
+      await api.cancelTelegramRequest(orderId)
+      showToast?.(t('tgreq.canceled'))
+      closeDialog()
+    } catch {
+      showToast?.(t('tgreq.cancelFailed'), 'error')
     } finally {
       await load()
       setClaiming('')
@@ -100,17 +157,76 @@ export default function TelegramPurchaseRequests({
     <button
       type="button"
       className={className}
-      onClick={() => claim(request.orderId)}
+      onClick={() => openDialog('claim', request)}
       disabled={Boolean(claiming)}
     >
-      {claiming === request.orderId ? <Spinner /> : null}
       {t('tgreq.paid')}
     </button>
   )
 
+  const busy = Boolean(claiming)
+  const dialogNode = dialog ? (
+    dialog.mode === 'claim' ? (
+      <ActionDialog
+        title={t('tgreq.claimTitle')}
+        onClose={closeDialog}
+        busy={busy}
+        actions={(
+          <>
+            <button type="button" className="btn btn-secondary" onClick={closeDialog} disabled={busy}>
+              {t('tgreq.back')}
+            </button>
+            <button type="button" className="btn btn-primary" onClick={claim} disabled={busy}>
+              {busy ? <Spinner /> : null}
+              {t('tgreq.claimSubmit')}
+            </button>
+          </>
+        )}
+      >
+        <RequestSummary request={dialog.request} />
+        <label className={`tg-receipt${receipt ? ' has-file' : ''}`}>
+          <input
+            type="file"
+            accept="image/*,application/pdf"
+            onChange={(event) => setReceipt(event.target.files?.[0] || null)}
+            disabled={busy}
+          />
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M7 3.5h7.5L19 8v12.5H7z M14.5 3.5V8H19 M10 13h6 M10 16.5h4" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
+          </svg>
+          <span>
+            <strong>{receipt ? receipt.name : t('tgreq.receiptPick')}</strong>
+            <small>{receipt ? t('tgreq.receiptChange') : t('tgreq.receiptHint')}</small>
+          </span>
+        </label>
+      </ActionDialog>
+    ) : (
+      <ActionDialog
+        title={t('tgreq.cancelTitle')}
+        onClose={closeDialog}
+        busy={busy}
+        actions={(
+          <>
+            <button type="button" className="btn btn-secondary" onClick={closeDialog} disabled={busy}>
+              {t('tgreq.back')}
+            </button>
+            <button type="button" className="btn btn-danger" onClick={cancel} disabled={busy}>
+              {busy ? <Spinner /> : null}
+              {t('tgreq.cancelConfirm')}
+            </button>
+          </>
+        )}
+      >
+        <RequestSummary request={dialog.request} />
+        <p className="action-dialog-note">{t('tgreq.cancelText')}</p>
+      </ActionDialog>
+    )
+  ) : null
+
   if (compact) {
     return (
       <div className="tg-pinned-list">
+        {dialogNode}
         {visible.map((request) => {
           const stage = requestStage(request)
           return (
@@ -134,6 +250,7 @@ export default function TelegramPurchaseRequests({
 
   return (
     <div className="tg-requests">
+      {dialogNode}
       {visible.map((request) => {
         const stage = requestStage(request)
         return (
@@ -163,11 +280,27 @@ export default function TelegramPurchaseRequests({
                 </li>
               ))}
             </ul>
+            {request.amountUzs > 0 ? (
+              <div className="tg-request-total">
+                <span>{t('tgreq.total')}</span>
+                <strong>{formatUzs(request.amountUzs)} · {formatMoney(request.total)}</strong>
+              </div>
+            ) : null}
             <div className="tg-request-actions">
               {CLAIMABLE.has(stage) ? claimButton(request, 'btn btn-primary') : null}
               <Link to="/messages" className="btn btn-secondary">
                 {t('tgreq.openChat')}
               </Link>
+              {request.status === 'requested' ? (
+                <button
+                  type="button"
+                  className="tg-request-cancel"
+                  onClick={() => openDialog('cancel', request)}
+                  disabled={Boolean(claiming)}
+                >
+                  {t('tgreq.cancel')}
+                </button>
+              ) : null}
             </div>
           </section>
         )

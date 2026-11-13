@@ -13,6 +13,9 @@ pattern = "kamolproject.com"
 zone_name = "kamolproject.com"
 custom_domain = true
 
+[triggers]
+crons = ["*/30 * * * *"]
+
 [assets]
 directory = "./dist"
 binding = "ASSETS"

@@ -77,9 +77,11 @@ export default function Notifications() {
                   <p>{item.body}</p>
                   <small>{new Date(item.createdAt).toLocaleString()}</small>
                   <span className="notif-item-action">
-                    {item.chatUserId || item.link === '/messages'
-                      ? t('chat.title')
-                      : t('purchases.openPurchases')}
+                    {item.link === '/owner/sales'
+                      ? t('sales.open')
+                      : item.chatUserId || item.link === '/messages'
+                        ? t('chat.title')
+                        : t('purchases.openPurchases')}
                   </span>
                 </Link>
               ) : (

@@ -43,6 +43,7 @@ export async function getUsdToUzsRate(env, { bypassCache = false } = {}) {
       if (rate > 0) {
         cached = {
           rate: Math.round(rate),
+          exact: rate,
           source: 'cbu',
           fetchedAt: now,
           date: row?.Date || '',
@@ -60,6 +61,7 @@ export async function getUsdToUzsRate(env, { bypassCache = false } = {}) {
 
   cached = {
     rate: fallback,
+    exact: fallback,
     source: 'fallback',
     fetchedAt: now,
     date: '',

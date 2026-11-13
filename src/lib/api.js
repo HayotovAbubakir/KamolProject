@@ -116,8 +116,20 @@ export const api = {
   checkoutClick: () => request('/api/checkout/click', { method: 'POST' }),
   checkoutTelegram: () => request('/api/checkout/telegram', { method: 'POST' }),
   getTelegramRequests: () => request('/api/checkout/telegram/requests'),
-  claimTelegramPayment: (orderId) =>
-    request(`/api/checkout/telegram/${encodeURIComponent(orderId)}/paid`, { method: 'POST' }),
+  claimTelegramPayment: (orderId, file) => {
+    const path = `/api/checkout/telegram/${encodeURIComponent(orderId)}/paid`
+    if (!file) return request(path, { method: 'POST' })
+    const form = new FormData()
+    form.append('file', file)
+    const signal = AbortSignal.timeout ? AbortSignal.timeout(120000) : undefined
+    return request(path, { method: 'POST', body: form, signal })
+  },
+  cancelTelegramRequest: (orderId) =>
+    request(`/api/checkout/telegram/${encodeURIComponent(orderId)}/cancel`, { method: 'POST' }),
+  ownerTelegramRequests: (status = 'open') =>
+    request(`/api/owner/telegram-requests?status=${encodeURIComponent(status)}`),
+  ownerTelegramAction: (orderId, action) =>
+    request(`/api/owner/telegram-requests/${encodeURIComponent(orderId)}/${action}`, { method: 'POST' }),
   checkoutLemon: () => request('/api/checkout/lemonsqueezy', { method: 'POST' }),
   confirmCheckout: (orderId) =>
     request('/api/checkout/confirm', { method: 'POST', body: { orderId } }),
