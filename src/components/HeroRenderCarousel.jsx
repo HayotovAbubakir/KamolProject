@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useApp } from '../context/useApp'
 import { imageSrcSet, withImageWidth } from '../lib/imageVariants'
@@ -48,6 +48,84 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
   const [activeIndexOverride, setActiveIndexOverride] = useState(null)
   const [selectedBackgroundId, setSelectedBackgroundId] = useState('')
   const [backgroundAnnouncement, setBackgroundAnnouncement] = useState('')
+  const carouselRef = useRef(null)
+
+  useEffect(() => {
+    const carousel = carouselRef.current
+    if (!carousel) return undefined
+
+    const panels = Array.from(carousel.querySelectorAll('.hero-render-project-details, .hero-render-strip'))
+    let raised = false
+    let hovering = false
+    let idleTimer = 0
+
+    const setLift = (value) => {
+      carousel.style.setProperty('--hero-dock-lift', `${value}px`)
+    }
+    const neededLift = () => {
+      const frame = carousel.getBoundingClientRect()
+      const viewBottom = visibleBottom()
+      if (frame.top > viewBottom * 0.6) return 0
+      const restBottom = Math.max(
+        ...panels.map((panel) => frame.bottom - parseFloat(getComputedStyle(panel).bottom || '0')),
+      )
+      return Math.max(0, Math.round(restBottom - (viewBottom - 24)))
+    }
+    const visibleBottom = () => {
+      const viewportScreenTop = window.screenY + Math.max(0, window.outerHeight - window.innerHeight)
+      const screenBottom = (window.screen.availTop || 0) + window.screen.availHeight
+      const bottom = Math.min(window.innerHeight, screenBottom - viewportScreenTop)
+      return bottom > window.innerHeight * 0.5 ? bottom : window.innerHeight
+    }
+    const lower = () => {
+      if (hovering) return
+      raised = false
+      carousel.classList.remove('is-raised')
+      setLift(0)
+    }
+    const handleMove = (event) => {
+      if (event.pointerType !== 'mouse') return
+      const next = neededLift()
+      window.clearTimeout(idleTimer)
+      if (!next) {
+        if (raised) lower()
+        return
+      }
+      raised = true
+      carousel.classList.add('is-raised')
+      setLift(next)
+      idleTimer = window.setTimeout(lower, 1400)
+    }
+    const handleScroll = () => {
+      if (raised) setLift(neededLift())
+    }
+    const handleEnter = () => {
+      hovering = true
+      window.clearTimeout(idleTimer)
+    }
+    const handleLeave = () => {
+      hovering = false
+      window.clearTimeout(idleTimer)
+      idleTimer = window.setTimeout(lower, 1400)
+    }
+
+    window.addEventListener('pointermove', handleMove, { passive: true })
+    window.addEventListener('scroll', handleScroll, { passive: true })
+    panels.forEach((panel) => {
+      panel.addEventListener('mouseenter', handleEnter)
+      panel.addEventListener('mouseleave', handleLeave)
+    })
+    return () => {
+      window.clearTimeout(idleTimer)
+      window.removeEventListener('pointermove', handleMove)
+      window.removeEventListener('scroll', handleScroll)
+      panels.forEach((panel) => {
+        panel.removeEventListener('mouseenter', handleEnter)
+        panel.removeEventListener('mouseleave', handleLeave)
+      })
+      carousel.style.removeProperty('--hero-dock-lift')
+    }
+  }, [])
   const slides = useMemo(() => {
     const projectSlides = (projects || []).flatMap((project, projectIndex) => {
       const renderSlides = getProjectRenderImages(project).map((src, index) =>
@@ -126,6 +204,7 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
 
   return (
     <div
+      ref={carouselRef}
       className="hero-render-carousel"
       role="region"
       aria-roledescription="carousel"

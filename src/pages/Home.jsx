@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import ConstructionFilm from '../components/ConstructionFilm'
 import HeroRenderCarousel from '../components/HeroRenderCarousel'
@@ -9,6 +9,11 @@ import { useApp } from '../context/useApp'
 import { getProjectRenderImages } from '../lib/projectRenders'
 
 const HERO_BACKGROUND_KEY = 'kp-hero-background'
+
+function ctaCursorEnabled() {
+  return window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
 
 const PATHS = [
   {
@@ -44,6 +49,61 @@ function manifestoLines(text, togetherFrom = Infinity) {
 export default function Home() {
   const { projects, locale, t, theme, isOwner, socialContent } = useApp()
   const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
+  const navigate = useNavigate()
+  const ctaRef = useRef(null)
+  const ctaCursorRef = useRef(null)
+
+  useEffect(() => {
+    const section = ctaRef.current
+    const cursor = ctaCursorRef.current
+    if (!section || !cursor || !ctaCursorEnabled()) return undefined
+
+    let x = 0
+    let y = 0
+    let targetX = 0
+    let targetY = 0
+    let frame = 0
+
+    const render = () => {
+      x += (targetX - x) * 0.22
+      y += (targetY - y) * 0.22
+      cursor.style.transform = `translate3d(${x}px, ${y}px, 0)`
+      if (Math.abs(targetX - x) > 0.3 || Math.abs(targetY - y) > 0.3) {
+        frame = requestAnimationFrame(render)
+      } else {
+        frame = 0
+      }
+    }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(render)
+    }
+    const handleMove = (event) => {
+      if (event.pointerType !== 'mouse') return
+      const rect = cursor.getBoundingClientRect()
+      const restX = rect.left + rect.width / 2 - x
+      const restY = rect.top + rect.height / 2 - y
+      targetX = event.clientX - restX
+      targetY = event.clientY - restY
+      section.classList.add('is-cursor-active')
+      schedule()
+    }
+    const handleLeave = () => {
+      targetX = 0
+      targetY = 0
+      section.classList.remove('is-cursor-active')
+      schedule()
+    }
+
+    section.addEventListener('pointermove', handleMove)
+    section.addEventListener('pointerleave', handleLeave)
+    return () => {
+      cancelAnimationFrame(frame)
+      section.removeEventListener('pointermove', handleMove)
+      section.removeEventListener('pointerleave', handleLeave)
+      section.classList.remove('is-cursor-active')
+      cursor.style.transform = ''
+    }
+  }, [])
   const [activePath, setActivePath] = useState('exterior')
   const [heroBackgroundImage, setHeroBackgroundImage] = useState(null)
   const [heroRandomSeed] = useState(() => Math.random())
@@ -246,7 +306,14 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="editorial-cta">
+      <section
+        ref={ctaRef}
+        className="editorial-cta"
+        onClick={(event) => {
+          if (!ctaCursorEnabled() || event.target.closest('a, button')) return
+          navigate(contactTo)
+        }}
+      >
         <div className="editorial-cta-bleed" aria-hidden="true">
           <div className="editorial-cta-orbit" />
         </div>
@@ -260,10 +327,10 @@ export default function Home() {
               </h2>
               <div className="editorial-cta-bottom">
                 <p>{t('home.ctaCopy')}</p>
-                <div className="hero-circle-wrap">
+                <div className="hero-circle-wrap" ref={ctaCursorRef}>
                   <Link to={contactTo} className="hero-circle-link light">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="M7 17 17 7M9 7h8v8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M7 17 17 7M9 7h8v8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                     <span>{t('home.contact')}</span>
                   </Link>
