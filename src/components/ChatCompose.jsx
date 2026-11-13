@@ -86,6 +86,7 @@ export default function ChatCompose({
   const [seconds, setSeconds] = useState(0)
   const fileRef = useRef(null)
   const inputRef = useRef(null)
+  const sendingRef = useRef(false)
   const [willCancel, setWillCancel] = useState(false)
   const recorderRef = useRef(null)
   const streamRef = useRef(null)
@@ -264,17 +265,23 @@ export default function ChatCompose({
 
   const onSubmit = async (event) => {
     event.preventDefault()
-    if (!canSend) return
+    if (!canSend || sendingRef.current) return
+    sendingRef.current = true
     const text = draft.trim()
     const file = pendingFile
-    const result = await onSend({ text, file })
-    if (result?.ok === false) {
-      showToast(t('chat.sendFailed'), 'error')
-    } else {
-      setDraft('')
-      clearFile()
-    }
+    setDraft('')
+    clearFile()
     inputRef.current?.focus()
+    try {
+      const result = await onSend({ text, file })
+      if (result?.ok === false) {
+        showToast(t('chat.sendFailed'), 'error')
+        setDraft((current) => current || text)
+        if (file) setPendingFile((current) => current || file)
+      }
+    } finally {
+      sendingRef.current = false
+    }
   }
 
   const onPaste = (event) => {
