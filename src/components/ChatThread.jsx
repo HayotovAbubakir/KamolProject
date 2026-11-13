@@ -28,6 +28,7 @@ export default function ChatThread({ messages, mineRole, emptyLabel, onEdit, onD
   const [selected, setSelected] = useState(() => new Set())
   const [pending, setPending] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [showJump, setShowJump] = useState(false)
 
   useEffect(() => {
     const el = threadRef.current
@@ -339,8 +340,9 @@ export default function ChatThread({ messages, mineRole, emptyLabel, onEdit, onD
         ref={threadRef}
         onScroll={(event) => {
           const element = event.currentTarget
-          nearBottomRef.current =
-            element.scrollHeight - element.scrollTop - element.clientHeight < 120
+          const distance = element.scrollHeight - element.scrollTop - element.clientHeight
+          nearBottomRef.current = distance < 120
+          setShowJump(distance > 240)
         }}
       >
         {!messages.length ? (
@@ -371,6 +373,19 @@ export default function ChatThread({ messages, mineRole, emptyLabel, onEdit, onD
           ))
         )}
       </div>
+
+      {showJump ? (
+        <button
+          type="button"
+          className="chat-jump"
+          aria-label={t('chat.scrollDown')}
+          onClick={() => threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight, behavior: 'smooth' })}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 5v14m0 0-6-6m6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      ) : null}
 
       {pending ? (
         <ModalPortal>
