@@ -28,7 +28,9 @@ import {
 import {
   claimTelegramPayment,
   ensureTelegramSalesSchema,
+  ensureWebhookReceivesButtons,
   listTelegramPurchaseRequests,
+  markPaymentDetailsSent,
   notifyOwnerSiteChat,
   startTelegramPurchaseRequest,
 } from './telegram-sales.js'
@@ -2410,6 +2412,7 @@ async function handleApi(request, env, executionContext) {
     const denied = requireShopper(user)
     if (denied) return denied
     if (await isRateLimited(env, `telegram-paid:${user.id}`, 10, 3600)) return tooManyRequests()
+    await ensureWebhookReceivesButtons(env, request)
     const result = await claimTelegramPayment(env, user, telegramPaidMatch[1])
     if (!result.ok) return error(result.error === 'not_found' ? 404 : 409, result.error)
     return json(result)
@@ -3118,14 +3121,14 @@ async function handleApi(request, env, executionContext) {
     if (user.role === 'owner') {
       await env.DB.prepare(
         `UPDATE chat_messages SET read = 1
-         WHERE thread_user_id = ? AND from_role != 'owner'`,
+         WHERE thread_user_id = ? AND from_role != 'owner' AND read = 0`,
       )
         .bind(threadUserId)
         .run()
     } else {
       await env.DB.prepare(
         `UPDATE chat_messages SET read = 1
-         WHERE thread_user_id = ? AND from_role = 'owner'`,
+         WHERE thread_user_id = ? AND from_role = 'owner' AND read = 0`,
       )
         .bind(threadUserId)
         .run()
@@ -3251,6 +3254,7 @@ async function handleApi(request, env, executionContext) {
       .run()
 
     if (isOwner) {
+      await markPaymentDetailsSent(env, threadUserId)
       await pushNotification(env, threadUserId, {
         title: 'Owner xabari',
         body: text || `Fayl yuborildi: ${attachmentName}`,

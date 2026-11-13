@@ -12,6 +12,17 @@ function formatMoney(value) {
   }).format(Number(value) || 0)
 }
 
+function requestStage(request) {
+  if (request.status === 'payment_claimed') return 'claimed'
+  return request.detailsSent ? 'details' : 'waiting'
+}
+
+const STAGE_COPY = {
+  waiting: ['tgreq.statusRequested', 'tgreq.statusRequestedText'],
+  details: ['tgreq.statusDetails', 'tgreq.statusDetailsText'],
+  claimed: ['tgreq.statusClaimed', 'tgreq.statusClaimedText'],
+}
+
 export default function TelegramPurchaseRequests({ projectId = '', refreshKey = 0, compact = false }) {
   const { t, isAuthenticated, isOwner, showToast } = useApp()
   const [requests, setRequests] = useState([])
@@ -41,6 +52,16 @@ export default function TelegramPurchaseRequests({ projectId = '', refreshKey = 
     }
   }, [isAuthenticated, isOwner, refreshKey])
 
+  const hasOpen = requests.length > 0
+  useEffect(() => {
+    if (!hasOpen) return undefined
+    const tick = () => {
+      if (document.visibilityState === 'visible') void load()
+    }
+    const timer = window.setInterval(tick, 6000)
+    return () => window.clearInterval(timer)
+  }, [hasOpen, load])
+
   const visible = projectId
     ? requests.filter((request) => request.items.some((item) => item.projectId === projectId))
     : requests
@@ -51,22 +72,61 @@ export default function TelegramPurchaseRequests({ projectId = '', refreshKey = 
     try {
       await api.claimTelegramPayment(orderId)
       showToast?.(t('tgreq.paidDone'))
-      await load()
-    } catch {
-      showToast?.(t('tgreq.paidFailed'), 'error')
+    } catch (err) {
+      showToast?.(
+        err?.code === 'awaiting_details' ? t('tgreq.awaitingDetails') : t('tgreq.paidFailed'),
+        'error',
+      )
     } finally {
+      await load()
       setClaiming('')
     }
   }
 
+  const claimButton = (request, className) => (
+    <button
+      type="button"
+      className={className}
+      onClick={() => claim(request.orderId)}
+      disabled={Boolean(claiming)}
+    >
+      {claiming === request.orderId ? <Spinner /> : null}
+      {t('tgreq.paid')}
+    </button>
+  )
+
+  if (compact) {
+    return (
+      <div className="tg-pinned-list">
+        {visible.map((request) => {
+          const stage = requestStage(request)
+          return (
+            <section
+              key={request.orderId}
+              className={`tg-pinned is-${stage}`}
+              aria-live="polite"
+            >
+              <span className="tg-request-dot" aria-hidden="true" />
+              <div className="tg-pinned-copy">
+                <strong>{t(STAGE_COPY[stage][0])}</strong>
+                <small>{request.items.map((item) => item.name).join(', ')}</small>
+              </div>
+              {stage === 'details' ? claimButton(request, 'tg-pinned-action') : null}
+            </section>
+          )
+        })}
+      </div>
+    )
+  }
+
   return (
-    <div className={`tg-requests${compact ? ' is-compact' : ''}`}>
+    <div className="tg-requests">
       {visible.map((request) => {
-        const claimed = request.status === 'payment_claimed'
+        const stage = requestStage(request)
         return (
           <section
             key={request.orderId}
-            className={`tg-request${claimed ? ' is-claimed' : ''}`}
+            className={`tg-request is-${stage}`}
             aria-live="polite"
           >
             <div className="tg-request-head">
@@ -78,12 +138,12 @@ export default function TelegramPurchaseRequests({ projectId = '', refreshKey = 
             <div className="tg-request-status">
               <span className="tg-request-dot" aria-hidden="true" />
               <div>
-                <strong>{claimed ? t('tgreq.statusClaimed') : t('tgreq.statusRequested')}</strong>
-                <p>{claimed ? t('tgreq.statusClaimedText') : t('tgreq.statusRequestedText')}</p>
+                <strong>{t(STAGE_COPY[stage][0])}</strong>
+                <p>{t(STAGE_COPY[stage][1])}</p>
               </div>
             </div>
             <ul className="tg-request-items">
-              {(compact ? [] : request.items).map((item) => (
+              {request.items.map((item) => (
                 <li key={item.projectId}>
                   <Link to={`/projects/${encodeURIComponent(item.projectId)}`}>{item.name}</Link>
                   <span>{formatMoney(item.price)}</span>
@@ -91,22 +151,10 @@ export default function TelegramPurchaseRequests({ projectId = '', refreshKey = 
               ))}
             </ul>
             <div className="tg-request-actions">
-              {!claimed ? (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => claim(request.orderId)}
-                  disabled={Boolean(claiming)}
-                >
-                  {claiming === request.orderId ? <Spinner /> : null}
-                  {t('tgreq.paid')}
-                </button>
-              ) : null}
-              {!compact ? (
-                <Link to="/messages" className="btn btn-secondary">
-                  {t('tgreq.openChat')}
-                </Link>
-              ) : null}
+              {stage === 'details' ? claimButton(request, 'btn btn-primary') : null}
+              <Link to="/messages" className="btn btn-secondary">
+                {t('tgreq.openChat')}
+              </Link>
             </div>
           </section>
         )

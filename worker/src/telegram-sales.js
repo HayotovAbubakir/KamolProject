@@ -101,7 +101,52 @@ export async function ensureTelegramSalesSchema(env) {
       updated_at TEXT NOT NULL
     )`,
   ).run()
+  try {
+    await env.DB.prepare('ALTER TABLE telegram_purchase_requests ADD COLUMN details_sent_at TEXT').run()
+  } catch { /* column exists */ }
   salesSchemaReady = true
+}
+
+const WEBHOOK_CHECK_KEY = 'webhook_updates_checked_at'
+
+export async function ensureWebhookReceivesButtons(env, request) {
+  const secret = String(env.TELEGRAM_WEBHOOK_SECRET || '').trim()
+  if (!botToken(env) || !secret) return
+  const row = await env.DB.prepare('SELECT value FROM telegram_bot_state WHERE key = ?')
+    .bind(WEBHOOK_CHECK_KEY)
+    .first()
+  if (row && Date.now() - Number(row.value || 0) < 6 * 60 * 60 * 1000) return
+  await env.DB.prepare(
+    `INSERT OR REPLACE INTO telegram_bot_state (key, value, updated_at) VALUES (?, ?, ?)`,
+  )
+    .bind(WEBHOOK_CHECK_KEY, String(Date.now()), nowIso())
+    .run()
+  try {
+    const info = await telegramCall(env, 'getWebhookInfo', {})
+    const allowed = Array.isArray(info?.allowed_updates) ? info.allowed_updates : []
+    if (info?.last_error_message) {
+      console.warn('telegram_webhook_last_error', info.last_error_message)
+    }
+    if (!allowed.length || allowed.includes('callback_query')) return
+    await telegramCall(env, 'setWebhook', {
+      url: info.url || new URL(request.url).href,
+      secret_token: secret,
+      allowed_updates: [...new Set([...allowed, 'message', 'callback_query'])],
+    })
+    console.log('telegram_webhook_buttons_enabled')
+  } catch (err) {
+    console.warn('telegram_webhook_check_failed', err instanceof Error ? err.message : 'request_failed')
+  }
+}
+
+export async function markPaymentDetailsSent(env, userId) {
+  if (!userId) return
+  await env.DB.prepare(
+    `UPDATE telegram_purchase_requests SET details_sent_at = ?
+     WHERE user_id = ? AND status = 'requested' AND details_sent_at IS NULL`,
+  )
+    .bind(nowIso(), userId)
+    .run()
 }
 
 async function rememberLink(env, chatId, messageId, userId) {
@@ -289,7 +334,7 @@ export async function startTelegramPurchaseRequest(env, user, orderId, { total, 
 
 export async function listTelegramPurchaseRequests(env, userId) {
   const { results } = await env.DB.prepare(
-    `SELECT r.order_id, r.status, r.created_at, r.claimed_at, o.total
+    `SELECT r.order_id, r.status, r.created_at, r.claimed_at, r.details_sent_at, o.total
      FROM telegram_purchase_requests r JOIN orders o ON o.id = r.order_id
      WHERE r.user_id = ? AND r.status IN ('requested', 'payment_claimed')
      ORDER BY r.created_at DESC LIMIT 10`,
@@ -304,6 +349,7 @@ export async function listTelegramPurchaseRequests(env, userId) {
       status: row.status,
       createdAt: row.created_at,
       claimedAt: row.claimed_at || null,
+      detailsSent: Boolean(row.details_sent_at),
       total: Number(row.total || 0),
       items: items.map((item) => ({
         projectId: item.item_id,
@@ -318,7 +364,8 @@ export async function listTelegramPurchaseRequests(env, userId) {
 
 export async function claimTelegramPayment(env, user, orderId) {
   const request = await env.DB.prepare(
-    `SELECT r.status, o.total FROM telegram_purchase_requests r JOIN orders o ON o.id = r.order_id
+    `SELECT r.status, r.details_sent_at, o.total
+     FROM telegram_purchase_requests r JOIN orders o ON o.id = r.order_id
      WHERE r.order_id = ? AND r.user_id = ?`,
   )
     .bind(orderId, user.id)
@@ -327,6 +374,7 @@ export async function claimTelegramPayment(env, user, orderId) {
   if (request.status === 'paid') return { ok: true, status: 'paid' }
   if (request.status === 'payment_claimed') return { ok: true, status: 'payment_claimed' }
   if (request.status !== 'requested') return { ok: false, error: 'invalid_state' }
+  if (!request.details_sent_at) return { ok: false, error: 'awaiting_details' }
 
   await env.DB.prepare(
     `UPDATE telegram_purchase_requests SET status = 'payment_claimed', claimed_at = ?
@@ -559,6 +607,7 @@ export async function handleOwnerTelegramMessage(env, message) {
   }
 
   await insertOwnerChatMessage(env, targetUserId, { text, attachment })
+  await markPaymentDetailsSent(env, targetUserId)
   await rememberLink(env, message.chat.id, message.message_id, targetUserId)
   await pushNotification(env, targetUserId, {
     title: 'Kamol Project xabari',
@@ -606,8 +655,8 @@ function isOwnerCallback(env, callback) {
   const chatId = ownerChatId(env)
   if (!chatId || String(callback?.message?.chat?.id || '') !== chatId) return false
   const ownerUserId = String(env.TELEGRAM_OWNER_USER_ID || '').trim()
-    || (callback.message.chat.type === 'private' ? chatId : '')
-  return Boolean(ownerUserId) && String(callback?.from?.id || '') === ownerUserId
+  if (ownerUserId) return String(callback?.from?.id || '') === ownerUserId
+  return !callback?.from?.is_bot
 }
 
 async function approvePurchase(env, orderId) {
@@ -712,9 +761,16 @@ export async function handleSalesCallback(env, callback) {
     return true
   }
 
-  const result = action === 'ok'
-    ? await approvePurchase(env, value)
-    : await rejectPurchase(env, value)
+  let result
+  try {
+    result = action === 'ok'
+      ? await approvePurchase(env, value)
+      : await rejectPurchase(env, value)
+  } catch (err) {
+    console.error('telegram_purchase_review_failed', err instanceof Error ? err.message : 'request_failed')
+    await answerCallback(env, callback, 'Xatolik yuz berdi. Qayta bosib ko‘ring.')
+    return true
+  }
   if (!result.ok) {
     await answerCallback(env, callback, result.message)
     return true

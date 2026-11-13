@@ -1,6 +1,7 @@
 import { pushNotification } from './db.js'
 import {
   ensureTelegramSalesSchema,
+  ensureWebhookReceivesButtons,
   handleOwnerTelegramMessage,
   handleSalesCallback,
 } from './telegram-sales.js'
@@ -465,6 +466,7 @@ export async function handleTelegramWebhook(request, env, fulfillPaidOrder) {
 
   try {
     await ensureTelegramSalesSchema(env)
+    await ensureWebhookReceivesButtons(env, request)
     if (update?.callback_query) {
       if (await handleSalesCallback(env, update.callback_query)) return new Response('ok')
       await finishPaymentReview(env, update.callback_query, fulfillPaidOrder)
@@ -496,6 +498,6 @@ export async function handleTelegramWebhook(request, env, fulfillPaidOrder) {
     return new Response('ok')
   } catch (err) {
     console.error('telegram_webhook_failed', err instanceof Error ? err.message : 'request_failed')
-    return new Response('telegram_webhook_failed', { status: 500 })
+    return new Response('ok')
   }
 }

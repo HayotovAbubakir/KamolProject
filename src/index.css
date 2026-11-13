@@ -13854,11 +13854,11 @@ html[data-theme='dark'] .account-language > div {
   animation: tg-request-pulse 2.2s ease-out infinite;
 }
 
-.tg-request.is-claimed .tg-request-dot {
+.is-claimed .tg-request-dot {
   background: #d39b2a;
 }
 
-.tg-request.is-claimed .tg-request-dot::after {
+.is-claimed .tg-request-dot::after {
   border-color: #d39b2a;
 }
 
@@ -13907,28 +13907,102 @@ html[data-theme='dark'] .account-language > div {
   display: none;
 }
 
-.tg-requests.is-compact {
-  margin: 0 0 0.6rem;
+.chat-panel:has(> .tg-pinned-list) {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
 
-.tg-requests.is-compact .tg-request {
-  grid-template-columns: minmax(0, 1fr) auto;
+.chat-panel:has(> .tg-pinned-list) > * {
+  order: 2;
+}
+
+.chat-panel:has(> .tg-pinned-list) > :first-child {
+  order: 0;
+}
+
+.chat-panel > .tg-pinned-list {
+  order: 1;
+}
+
+.tg-pinned-list {
+  display: grid;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+
+.tg-pinned {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem 0.9rem;
-  border-radius: var(--radius);
+  gap: 0.8rem;
+  padding: 0.6rem 1.1rem;
 }
 
-.tg-requests.is-compact .tg-request-head {
-  display: none;
+.tg-pinned + .tg-pinned {
+  border-top: 1px solid var(--line);
 }
 
-.tg-requests.is-compact .tg-request-status p {
+.tg-pinned .tg-request-dot {
+  margin: 0 0.15rem;
+}
+
+.tg-pinned-copy {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.tg-pinned-copy strong {
+  color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.tg-pinned-copy small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tg-pinned-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2rem;
+  padding: 0 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 999px;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  font: inherit;
   font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s var(--ease), border-color 0.2s var(--ease), color 0.2s var(--ease);
 }
 
-.tg-requests.is-compact .tg-request-status strong {
-  font-size: 0.9rem;
+.tg-pinned-action:hover:not(:disabled) {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.tg-pinned-action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (max-width: 520px) {
+  .tg-pinned {
+    padding: 0.55rem 0.8rem;
+  }
+
+  .tg-pinned-action {
+    padding: 0 0.7rem;
+    font-size: 0.75rem;
+  }
 }
 
 .tg-sent-dialog {

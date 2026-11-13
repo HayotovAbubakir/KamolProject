@@ -1564,6 +1564,23 @@ export function AppProvider({ children }) {
     }
   }, [refreshChatUnread, user])
 
+  useEffect(() => {
+    if (!user?.id || user.role === 'owner') return undefined
+    const tick = () => {
+      if (document.visibilityState !== 'visible') return
+      if (!window.location.pathname.startsWith('/messages')) return
+      void openChatThread(user.id)
+    }
+    const timer = window.setInterval(tick, 3000)
+    document.addEventListener('visibilitychange', tick)
+    window.addEventListener('focus', tick)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+      window.removeEventListener('focus', tick)
+    }
+  }, [openChatThread, user?.id, user?.role])
+
   const sendChat = useCallback(async (payload, targetUserId) => {
     const text = typeof payload === 'string' ? payload.trim() : String(payload?.text || '').trim()
     const file = typeof payload === 'object' && payload?.file ? payload.file : null
