@@ -14,16 +14,25 @@ function formatMoney(value) {
 
 function requestStage(request) {
   if (request.status === 'payment_claimed') return 'claimed'
+  if (request.rejected) return 'rejected'
   return request.detailsSent ? 'details' : 'waiting'
 }
 
 const STAGE_COPY = {
   waiting: ['tgreq.statusRequested', 'tgreq.statusRequestedText'],
   details: ['tgreq.statusDetails', 'tgreq.statusDetailsText'],
+  rejected: ['tgreq.statusRejected', 'tgreq.statusRejectedText'],
   claimed: ['tgreq.statusClaimed', 'tgreq.statusClaimedText'],
 }
 
-export default function TelegramPurchaseRequests({ projectId = '', refreshKey = 0, compact = false }) {
+const CLAIMABLE = new Set(['details', 'rejected'])
+
+export default function TelegramPurchaseRequests({
+  projectId = '',
+  refreshKey = 0,
+  compact = false,
+  onOpenChange,
+}) {
   const { t, isAuthenticated, isOwner, showToast } = useApp()
   const [requests, setRequests] = useState([])
   const [claiming, setClaiming] = useState('')
@@ -65,7 +74,11 @@ export default function TelegramPurchaseRequests({ projectId = '', refreshKey = 
   const visible = projectId
     ? requests.filter((request) => request.items.some((item) => item.projectId === projectId))
     : requests
-  if (!isAuthenticated || isOwner || !visible.length) return null
+  const hasVisible = isAuthenticated && !isOwner && visible.length > 0
+  useEffect(() => {
+    onOpenChange?.(hasVisible)
+  }, [hasVisible, onOpenChange])
+  if (!hasVisible) return null
 
   const claim = async (orderId) => {
     setClaiming(orderId)
@@ -111,7 +124,7 @@ export default function TelegramPurchaseRequests({ projectId = '', refreshKey = 
                 <strong>{t(STAGE_COPY[stage][0])}</strong>
                 <small>{request.items.map((item) => item.name).join(', ')}</small>
               </div>
-              {stage === 'details' ? claimButton(request, 'tg-pinned-action') : null}
+              {CLAIMABLE.has(stage) ? claimButton(request, 'tg-pinned-action') : null}
             </section>
           )
         })}
@@ -151,7 +164,7 @@ export default function TelegramPurchaseRequests({ projectId = '', refreshKey = 
               ))}
             </ul>
             <div className="tg-request-actions">
-              {stage === 'details' ? claimButton(request, 'btn btn-primary') : null}
+              {CLAIMABLE.has(stage) ? claimButton(request, 'btn btn-primary') : null}
               <Link to="/messages" className="btn btn-secondary">
                 {t('tgreq.openChat')}
               </Link>

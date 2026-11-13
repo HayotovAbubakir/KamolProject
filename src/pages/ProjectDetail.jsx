@@ -69,6 +69,7 @@ export default function ProjectDetail() {
   const dragRef = useRef(null)
   const suppressClickRef = useRef(false)
   const purchased = Boolean(project && hasPurchased(project.id))
+  const [requestOpen, setRequestOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const closeHandover = useCallback(() => {
     setSearchParams((params) => {
@@ -452,7 +453,9 @@ export default function ProjectDetail() {
                 onCloseModal={closeHandover}
               />
             ) : null}
-            {!purchased && !isOwner ? <TelegramPurchaseRequests projectId={project.id} /> : null}
+            {!purchased && !isOwner ? (
+              <TelegramPurchaseRequests projectId={project.id} onOpenChange={setRequestOpen} />
+            ) : null}
             <p>{description}</p>
           </div>
         </Reveal>
@@ -601,6 +604,10 @@ export default function ProjectDetail() {
               {isOwner ? (
                 <Link to="/owner?tab=projects" className="btn btn-dark">
                   {t('owner.tabProjects')}
+                </Link>
+              ) : requestOpen && !purchased ? (
+                <Link to="/messages" className="btn btn-dark">
+                  {t('tgreq.openChat')}
                 </Link>
               ) : (
                 <>

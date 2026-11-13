@@ -139,6 +139,17 @@ export async function ensureWebhookReceivesButtons(env, request) {
   }
 }
 
+export async function openRequestItemIds(env, userId) {
+  const { results } = await env.DB.prepare(
+    `SELECT DISTINCT oi.item_id FROM telegram_purchase_requests r
+     JOIN order_items oi ON oi.order_id = r.order_id
+     WHERE r.user_id = ? AND r.status IN ('requested', 'payment_claimed')`,
+  )
+    .bind(userId)
+    .all()
+  return new Set((results || []).map((row) => row.item_id))
+}
+
 export async function markPaymentDetailsSent(env, userId) {
   if (!userId) return
   await env.DB.prepare(
@@ -334,7 +345,7 @@ export async function startTelegramPurchaseRequest(env, user, orderId, { total, 
 
 export async function listTelegramPurchaseRequests(env, userId) {
   const { results } = await env.DB.prepare(
-    `SELECT r.order_id, r.status, r.created_at, r.claimed_at, r.details_sent_at, o.total
+    `SELECT r.order_id, r.status, r.created_at, r.claimed_at, r.details_sent_at, r.reviewed_at, o.total
      FROM telegram_purchase_requests r JOIN orders o ON o.id = r.order_id
      WHERE r.user_id = ? AND r.status IN ('requested', 'payment_claimed')
      ORDER BY r.created_at DESC LIMIT 10`,
@@ -349,7 +360,8 @@ export async function listTelegramPurchaseRequests(env, userId) {
       status: row.status,
       createdAt: row.created_at,
       claimedAt: row.claimed_at || null,
-      detailsSent: Boolean(row.details_sent_at),
+      detailsSent: Boolean(row.details_sent_at || row.reviewed_at || row.claimed_at),
+      rejected: row.status === 'requested' && Boolean(row.reviewed_at),
       total: Number(row.total || 0),
       items: items.map((item) => ({
         projectId: item.item_id,
@@ -364,7 +376,7 @@ export async function listTelegramPurchaseRequests(env, userId) {
 
 export async function claimTelegramPayment(env, user, orderId) {
   const request = await env.DB.prepare(
-    `SELECT r.status, r.details_sent_at, o.total
+    `SELECT r.status, r.details_sent_at, r.reviewed_at, o.total
      FROM telegram_purchase_requests r JOIN orders o ON o.id = r.order_id
      WHERE r.order_id = ? AND r.user_id = ?`,
   )
@@ -374,14 +386,15 @@ export async function claimTelegramPayment(env, user, orderId) {
   if (request.status === 'paid') return { ok: true, status: 'paid' }
   if (request.status === 'payment_claimed') return { ok: true, status: 'payment_claimed' }
   if (request.status !== 'requested') return { ok: false, error: 'invalid_state' }
-  if (!request.details_sent_at) return { ok: false, error: 'awaiting_details' }
+  if (!request.details_sent_at && !request.reviewed_at) return { ok: false, error: 'awaiting_details' }
 
-  await env.DB.prepare(
+  const claimed = await env.DB.prepare(
     `UPDATE telegram_purchase_requests SET status = 'payment_claimed', claimed_at = ?
      WHERE order_id = ? AND status = 'requested'`,
   )
     .bind(nowIso(), orderId)
     .run()
+  if (Number(claimed.meta?.changes || 0) === 0) return { ok: true, status: 'payment_claimed' }
   const row = await loadUser(env, user.id)
   const items = await orderItems(env, orderId)
   const text = [
@@ -668,12 +681,25 @@ async function approvePurchase(env, orderId) {
   if (!['requested', 'payment_claimed'].includes(request.status)) {
     return { ok: false, message: 'Bu so‘rov yopilgan.' }
   }
-  await fulfillPaidOrder(env, orderId, { notify: false })
-  await env.DB.prepare(
-    `UPDATE telegram_purchase_requests SET status = 'paid', reviewed_at = ? WHERE order_id = ?`,
+  const locked = await env.DB.prepare(
+    `UPDATE telegram_purchase_requests SET status = 'paid', reviewed_at = ?
+     WHERE order_id = ? AND status IN ('requested', 'payment_claimed')`,
   )
     .bind(nowIso(), orderId)
     .run()
+  if (Number(locked.meta?.changes || 0) === 0) {
+    return { ok: false, message: 'Bu xarid allaqachon tasdiqlangan.' }
+  }
+  try {
+    await fulfillPaidOrder(env, orderId, { notify: false })
+  } catch (err) {
+    await env.DB.prepare(
+      `UPDATE telegram_purchase_requests SET status = ? WHERE order_id = ? AND status = 'paid'`,
+    )
+      .bind(request.status, orderId)
+      .run()
+    throw err
+  }
 
   const items = await orderItems(env, orderId)
   const buyer = await loadUser(env, request.user_id)
@@ -710,12 +736,16 @@ async function rejectPurchase(env, orderId) {
   if (!request || request.status !== 'payment_claimed') {
     return { ok: false, message: 'Bu so‘rov tekshiruvda emas.' }
   }
-  await env.DB.prepare(
-    `UPDATE telegram_purchase_requests SET status = 'requested', claimed_at = NULL, reviewed_at = ?
-     WHERE order_id = ?`,
+  const changed = await env.DB.prepare(
+    `UPDATE telegram_purchase_requests
+     SET status = 'requested', claimed_at = NULL, reviewed_at = ?, details_sent_at = COALESCE(details_sent_at, ?)
+     WHERE order_id = ? AND status = 'payment_claimed'`,
   )
-    .bind(nowIso(), orderId)
+    .bind(nowIso(), nowIso(), orderId)
     .run()
+  if (Number(changed.meta?.changes || 0) === 0) {
+    return { ok: false, message: 'Bu so‘rov tekshiruvda emas.' }
+  }
   await insertOwnerChatMessage(env, request.user_id, {
     text: 'To‘lovingiz hali kartaga tushmadi. Iltimos, o‘tkazmani tekshirib, chekni shu chatga yuboring — tekshirib, darhol javob beramiz.',
   })

@@ -31,6 +31,7 @@ import {
   ensureWebhookReceivesButtons,
   listTelegramPurchaseRequests,
   markPaymentDetailsSent,
+  openRequestItemIds,
   notifyOwnerSiteChat,
   startTelegramPurchaseRequest,
 } from './telegram-sales.js'
@@ -2370,9 +2371,21 @@ async function handleApi(request, env, executionContext) {
     if (!botToken || !ownerChatId) return error(503, 'telegram_payment_not_configured')
     if (await isRateLimited(env, `telegram-request:${user.id}`, 6, 3600)) return tooManyRequests()
 
-    const items = await sanitizeCartItems(env, await getCart(env, user.id))
-    if (!items.length) return error(400, 'empty')
-    await setCart(env, user.id, items)
+    const cart = await sanitizeCartItems(env, await getCart(env, user.id))
+    if (!cart.length) return error(400, 'empty')
+    const { results: ownedRows } = await env.DB.prepare(
+      'SELECT project_id FROM purchases WHERE user_id = ?',
+    )
+      .bind(user.id)
+      .all()
+    const owned = new Set((ownedRows || []).map((row) => row.project_id))
+    const requested = await openRequestItemIds(env, user.id)
+    const items = cart.filter((item) => !owned.has(item.id) && !requested.has(item.id))
+    const remainingCart = await setCart(env, user.id, [])
+    if (!items.length) {
+      const allOwned = cart.every((item) => owned.has(item.id))
+      return error(409, allOwned ? 'already_purchased' : 'already_requested', { cartItems: remainingCart })
+    }
 
     let amountUzs = 0
     let fx
@@ -2398,7 +2411,7 @@ async function handleApi(request, env, executionContext) {
       }), orderId)
       .run()
     await startTelegramPurchaseRequest(env, user, orderId, { total, amountUzs })
-    return json({ ok: true, orderId, status: 'requested' })
+    return json({ ok: true, orderId, status: 'requested', cartItems: remainingCart })
   }
 
   if (path === '/api/checkout/telegram/requests' && method === 'GET') {
@@ -3258,6 +3271,7 @@ async function handleApi(request, env, executionContext) {
       await pushNotification(env, threadUserId, {
         title: 'Owner xabari',
         body: text || `Fayl yuborildi: ${attachmentName}`,
+        link: '/messages',
       })
     } else {
       const senderName =

@@ -847,6 +847,7 @@ export function AppProvider({ children }) {
                 ? await api.checkoutPaynet()
                 : await api.checkoutLemon()
         if (provider === 'telegram' && data.ok && !data.url) {
+          if (Array.isArray(data.cartItems)) setCartItems(data.cartItems)
           refreshNotifications()
           return { ok: true, requested: true, orderId: data.orderId, provider }
         }
@@ -858,7 +859,10 @@ export function AppProvider({ children }) {
       })
     } catch (err) {
       const code = err.code || 'checkout_error'
-      if (code === 'telegram_payment_not_configured') {
+      if (Array.isArray(err.data?.cartItems)) setCartItems(err.data.cartItems)
+      if (code === 'already_requested' || code === 'already_purchased') {
+        showToast(translate(locale, code === 'already_requested' ? 'tgreq.alreadyRequested' : 'tgreq.alreadyPurchased'))
+      } else if (code === 'telegram_payment_not_configured') {
         showToast(translate(locale, 'cart.telegramNotConfigured'), 'error')
       } else if (
         code === 'lemonsqueezy_not_configured' ||

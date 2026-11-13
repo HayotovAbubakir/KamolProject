@@ -623,7 +623,11 @@ export async function fulfillPaidOrder(env, orderId, { notify = true } = {}) {
       .run()
   }
 
-  await setCart(env, order.user_id, [])
+  for (const item of items || []) {
+    await env.DB.prepare('DELETE FROM cart_items WHERE user_id = ? AND item_id = ?')
+      .bind(order.user_id, item.item_id)
+      .run()
+  }
   const paid = await env.DB.prepare(
     `UPDATE orders SET status = 'paid' WHERE id = ? AND status != 'paid'`,
   )

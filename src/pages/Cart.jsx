@@ -116,10 +116,8 @@ export default function Cart() {
     try {
       const result = await checkout(provider)
       if (!result.ok && result.error === 'auth') openAuth('login')
-      if (result.ok && result.requested) {
-        setRequestSent(true)
-        setRequestsVersion((version) => version + 1)
-      }
+      if (result.ok && result.requested) setRequestSent(true)
+      if (provider === 'telegram') setRequestsVersion((version) => version + 1)
     } finally {
       setPaying('')
     }

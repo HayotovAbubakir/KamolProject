@@ -13982,6 +13982,14 @@ html[data-theme='dark'] .account-language > div {
   animation: tg-request-pulse 2.2s ease-out infinite;
 }
 
+.is-rejected .tg-request-dot {
+  background: #c2410c;
+}
+
+.is-rejected .tg-request-dot::after {
+  border-color: #c2410c;
+}
+
 .is-claimed .tg-request-dot {
   background: #d39b2a;
 }
