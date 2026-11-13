@@ -106,7 +106,7 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
     projectMeta.push(`${t('cart.projectId')} #${selectedProject.projectCode}`)
   }
 
-  const selectSlide = (index, origin = null) => {
+  const selectSlide = (index) => {
     const nextIndex = (index + slides.length) % slides.length
     const slide = slides[nextIndex]
     const projectName = localizedText(slide.projectName, locale)
@@ -114,7 +114,7 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
 
     setActiveIndexOverride(nextIndex)
     setSelectedBackgroundId(slide.id)
-    onSelectBackground(slide.src, origin)
+    onSelectBackground(slide.src)
     setBackgroundAnnouncement(
       `${projectName || description}, ${nextIndex + 1} / ${slides.length}. ${t('home.heroBackgroundSelected')}`,
     )
@@ -191,14 +191,7 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
                 className={`hero-render-card hero-render-card-${offset + 1}${isSelected ? ' is-selected' : ''}`}
                 aria-label={buttonLabel}
                 aria-pressed={isSelected}
-                onClick={(event) => {
-                  const bounds = event.currentTarget.getBoundingClientRect()
-                  const heroBounds = event.currentTarget.closest('.home-hero').getBoundingClientRect()
-                  selectSlide(slideIndex, {
-                    x: bounds.left + bounds.width / 2 - heroBounds.left,
-                    y: bounds.top + bounds.height / 2 - heroBounds.top,
-                  })
-                }}
+                onClick={() => selectSlide(slideIndex)}
               >
                 <img
                   src={withImageWidth(slide.src, 640)}

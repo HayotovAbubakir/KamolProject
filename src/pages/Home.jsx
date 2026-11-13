@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import ConstructionFilm from '../components/ConstructionFilm'
@@ -7,6 +7,8 @@ import ProjectSlider from '../components/ProjectSlider'
 import SocialRail from '../components/SocialRail'
 import { useApp } from '../context/useApp'
 import { getProjectRenderImages } from '../lib/projectRenders'
+
+const HERO_BACKGROUND_KEY = 'kp-hero-background'
 
 const PATHS = [
   {
@@ -44,12 +46,34 @@ export default function Home() {
   const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
   const [activePath, setActivePath] = useState('exterior')
   const [heroBackgroundImage, setHeroBackgroundImage] = useState(null)
-  const [heroTransitionOrigin, setHeroTransitionOrigin] = useState(null)
   const [heroRandomSeed] = useState(() => Math.random())
   const initialHeroBackground = useMemo(() => {
     const renders = projects.flatMap((project) => getProjectRenderImages(project))
-    return renders.length ? renders[Math.floor(heroRandomSeed * renders.length)] : null
+    if (!renders.length) return null
+    let saved
+    try {
+      saved = window.localStorage.getItem(HERO_BACKGROUND_KEY)
+    } catch {
+      saved = null
+    }
+    return renders.includes(saved) ? saved : renders[Math.floor(heroRandomSeed * renders.length)]
   }, [heroRandomSeed, projects])
+  useEffect(() => {
+    if (!initialHeroBackground) return
+    try {
+      window.localStorage.setItem(HERO_BACKGROUND_KEY, initialHeroBackground)
+    } catch {
+      return
+    }
+  }, [initialHeroBackground])
+  const selectHeroBackground = (image) => {
+    setHeroBackgroundImage(image)
+    try {
+      window.localStorage.setItem(HERO_BACKGROUND_KEY, image)
+    } catch {
+      return
+    }
+  }
   const catalogProjects = projects.filter((project) => project.category !== 'technical')
   const active = PATHS.find((item) => item.id === activePath) || PATHS[1]
   const points = [
@@ -62,17 +86,11 @@ export default function Home() {
   return (
     <>
       <section className="home-hero editorial-hero" aria-labelledby="home-hero-heading">
-        <ConstructionFilm
-          backgroundImage={heroBackgroundImage || initialHeroBackground}
-          transitionOrigin={heroTransitionOrigin}
-        />
+        <ConstructionFilm backgroundImage={heroBackgroundImage || initialHeroBackground} />
 
         <HeroRenderCarousel
           initialBackgroundImage={initialHeroBackground}
-          onSelectBackground={(image, origin) => {
-            setHeroBackgroundImage(image)
-            setHeroTransitionOrigin(origin)
-          }}
+          onSelectBackground={selectHeroBackground}
         />
 
         <div className="hero-scroll-cue" aria-hidden="true">
@@ -244,10 +262,10 @@ export default function Home() {
                 <p>{t('home.ctaCopy')}</p>
                 <div className="hero-circle-wrap">
                   <Link to={contactTo} className="hero-circle-link light">
-                    <span>{t('home.contact')}</span>
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="M5 19 19 5M8 5h11v11" stroke="currentColor" strokeWidth="1.6" />
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M7 17 17 7M9 7h8v8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
+                    <span>{t('home.contact')}</span>
                   </Link>
                 </div>
               </div>

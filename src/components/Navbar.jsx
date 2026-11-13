@@ -33,16 +33,23 @@ export default function Navbar() {
   const { cartCount, unreadCount, t, isOwner, isAuthenticated } = useApp()
   const location = useLocation()
   const [scrolled, setScrolled] = useState(false)
+  const [hidden, setHidden] = useState(false)
   const overHomeHero = location.pathname === '/' && !scrolled
 
   useEffect(() => {
     let frame = 0
+    let lastY = window.scrollY
     const onScroll = () => {
       if (frame) return
       frame = window.requestAnimationFrame(() => {
         frame = 0
-        const next = window.scrollY > 12
-        setScrolled((previous) => (previous === next ? previous : next))
+        const y = Math.max(0, window.scrollY)
+        const delta = y - lastY
+        setScrolled(y > 12)
+        if (y < 90) setHidden(false)
+        else if (delta > 6) setHidden(true)
+        else if (delta < -6) setHidden(false)
+        if (Math.abs(delta) > 6 || y < 90) lastY = y
       })
     }
 
@@ -65,7 +72,7 @@ export default function Navbar() {
     <header
       className={`navbar ${scrolled ? 'is-scrolled' : ''} ${
         overHomeHero ? 'is-over-hero' : ''
-      }`}
+      } ${hidden ? 'is-hidden' : ''}`}
     >
       <div className="navbar-inner">
         <Link to="/" className="brand" aria-label="Kamol Project home">

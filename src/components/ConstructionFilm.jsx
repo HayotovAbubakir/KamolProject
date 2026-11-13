@@ -1,63 +1,56 @@
 import { useEffect, useRef, useState } from 'react'
 import { withImageWidth } from '../lib/imageVariants'
 
-const BACKGROUND_TRANSITION_MS = 750
+const BACKGROUND_TRANSITION_MS = 450
 
-export default function ConstructionFilm({ backgroundImage, transitionOrigin }) {
+function heroSrc(image) {
+  return withImageWidth(image, 1280)
+}
+
+function fillSrc(image) {
+  return withImageWidth(image, 640)
+}
+
+export default function ConstructionFilm({ backgroundImage }) {
   const requestedImage = backgroundImage || null
   const currentImageRef = useRef(requestedImage)
-  const currentLayerRef = useRef(null)
   const [currentImage, setCurrentImage] = useState(requestedImage)
   const [previousImage, setPreviousImage] = useState(null)
-  const [currentOrigin, setCurrentOrigin] = useState(null)
-  const [animationKey, setAnimationKey] = useState(0)
-  const currentImageSrc = currentImage ? withImageWidth(currentImage, 1280) : null
-  const previousImageSrc = previousImage ? withImageWidth(previousImage, 1280) : null
 
   useEffect(() => {
-    if (requestedImage === currentImageRef.current && !transitionOrigin) return undefined
+    if (!requestedImage || requestedImage === currentImageRef.current) return undefined
 
-    setPreviousImage(currentImageRef.current)
-    currentImageRef.current = requestedImage
-    setCurrentImage(requestedImage)
-    setCurrentOrigin(transitionOrigin)
-    setAnimationKey((current) => current + 1)
-
-    const timer = window.setTimeout(() => {
-      if (currentLayerRef.current) currentLayerRef.current.style.clipPath = 'none'
-      setPreviousImage(null)
-      setCurrentOrigin(null)
-    }, BACKGROUND_TRANSITION_MS)
-
-    return () => window.clearTimeout(timer)
-  }, [requestedImage, transitionOrigin])
-
-  useEffect(() => {
-    const layer = currentLayerRef.current
-    if (!layer) return undefined
-    layer.style.clipPath = 'none'
-    if (!currentOrigin || typeof layer.animate !== 'function') return undefined
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined
-
-    const origin = `${currentOrigin.x}px ${currentOrigin.y}px`
-    const animation = layer.animate(
-      [
-        { clipPath: `circle(0px at ${origin})` },
-        { clipPath: `circle(150vmax at ${origin})` },
-      ],
-      { duration: 700, easing: 'cubic-bezier(0.2, 0.72, 0.24, 1)', fill: 'none' },
-    )
-    const clear = () => {
-      layer.style.clipPath = 'none'
+    let cancelled = false
+    const show = () => {
+      if (cancelled || requestedImage === currentImageRef.current) return
+      setPreviousImage(currentImageRef.current)
+      currentImageRef.current = requestedImage
+      setCurrentImage(requestedImage)
     }
-    animation.onfinish = clear
-    animation.oncancel = clear
+
+    const preload = new Image()
+    const timeout = window.setTimeout(show, 800)
+    preload.onload = () => {
+      window.clearTimeout(timeout)
+      show()
+    }
+    preload.onerror = () => {
+      window.clearTimeout(timeout)
+      show()
+    }
+    preload.src = heroSrc(requestedImage)
 
     return () => {
-      animation.cancel()
-      clear()
+      cancelled = true
+      window.clearTimeout(timeout)
     }
-  }, [animationKey, currentOrigin])
+  }, [requestedImage])
+
+  useEffect(() => {
+    if (!previousImage) return undefined
+    const timer = window.setTimeout(() => setPreviousImage(null), BACKGROUND_TRANSITION_MS)
+    return () => window.clearTimeout(timer)
+  }, [currentImage, previousImage])
 
   return (
     <div className="construction-film" aria-hidden="true">
@@ -65,38 +58,18 @@ export default function ConstructionFilm({ backgroundImage, transitionOrigin }) 
 
       <div className="real-villa-build">
         <div className="villa-ambient" />
-        {previousImage && (
-          <div
-            className="hero-backdrop-image hero-backdrop-image-previous"
-          >
-            <div
-              className="hero-backdrop-image-fill"
-              style={{ backgroundImage: `url("${previousImageSrc}")` }}
-            />
-            <img src={previousImageSrc} alt="" decoding="async" draggable={false} />
+        {previousImage ? (
+          <div className="hero-backdrop-image hero-backdrop-image-previous">
+            <div className="hero-backdrop-image-fill" style={{ backgroundImage: `url("${fillSrc(previousImage)}")` }} />
+            <img src={heroSrc(previousImage)} alt="" draggable={false} />
           </div>
-        )}
-        {currentImage && (
-          <div
-            key={`${currentImage}-${animationKey}`}
-            ref={currentLayerRef}
-            className={`hero-backdrop-image hero-backdrop-image-current${currentOrigin ? ' is-revealing' : ''}`}
-            style={
-              currentOrigin
-                ? {
-                    '--hero-reveal-x': `${currentOrigin.x}px`,
-                    '--hero-reveal-y': `${currentOrigin.y}px`,
-                  }
-                : undefined
-            }
-          >
-            <div
-              className="hero-backdrop-image-fill"
-              style={{ backgroundImage: `url("${currentImageSrc}")` }}
-            />
-            <img src={currentImageSrc} alt="" decoding="async" draggable={false} fetchPriority="high" />
+        ) : null}
+        {currentImage ? (
+          <div key={currentImage} className="hero-backdrop-image hero-backdrop-image-current">
+            <div className="hero-backdrop-image-fill" style={{ backgroundImage: `url("${fillSrc(currentImage)}")` }} />
+            <img src={heroSrc(currentImage)} alt="" draggable={false} fetchPriority="high" decoding="async" />
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   )
