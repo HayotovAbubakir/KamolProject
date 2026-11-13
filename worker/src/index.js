@@ -21,14 +21,17 @@ import {
   userOwnsPurchase,
 } from './db.js'
 import {
-  createTelegramPaymentToken,
-  getTelegramBotUsername,
-  hashTelegramPaymentToken,
   handleTelegramWebhook,
-  notifyOwnerChat,
   notifyOwnerContact,
   notifyProjectOrder,
 } from './telegram.js'
+import {
+  claimTelegramPayment,
+  ensureTelegramSalesSchema,
+  listTelegramPurchaseRequests,
+  notifyOwnerSiteChat,
+  startTelegramPurchaseRequest,
+} from './telegram-sales.js'
 import { stripeForm, verifyStripeWebhook } from './stripe.js'
 import { createLemonCheckout, verifyLemonWebhook } from './lemonsqueezy.js'
 import {
@@ -466,6 +469,7 @@ async function createPendingOrder(env, user, items, type) {
 
 async function handleApi(request, env, executionContext) {
   await ensureSchema(env)
+  await ensureTelegramSalesSchema(env)
 
   const url = new URL(request.url)
   const secure = url.protocol === 'https:'
@@ -2359,57 +2363,56 @@ async function handleApi(request, env, executionContext) {
   if (path === '/api/checkout/telegram' && method === 'POST') {
     const denied = requireShopper(user)
     if (denied) return denied
-    const cardNumber = String(env.PAYMENT_CARD_NUMBER || '').replace(/\s/g, '')
-    const cardHolder = String(env.PAYMENT_CARD_HOLDER || '').trim()
-    const cardType = String(env.PAYMENT_CARD_TYPE || '').trim()
     const botToken = String(env.TELEGRAM_BOT_TOKEN || '').trim()
     const ownerChatId = String(env.TELEGRAM_CHAT_ID || '').trim()
-    const webhookSecret = String(env.TELEGRAM_WEBHOOK_SECRET || '').trim()
-    if (!/^\d{12,19}$/.test(cardNumber) || !cardHolder || !cardType || !botToken || !ownerChatId || !webhookSecret) {
-      return error(503, 'telegram_payment_not_configured')
-    }
-
-    let botUsername
-    try {
-      botUsername = await getTelegramBotUsername(env)
-    } catch (err) {
-      console.error('telegram_checkout_unavailable', err instanceof Error ? err.message : 'request_failed')
-      return error(503, 'telegram_unavailable')
-    }
+    if (!botToken || !ownerChatId) return error(503, 'telegram_payment_not_configured')
+    if (await isRateLimited(env, `telegram-request:${user.id}`, 6, 3600)) return tooManyRequests()
 
     const items = await sanitizeCartItems(env, await getCart(env, user.id))
     if (!items.length) return error(400, 'empty')
     await setCart(env, user.id, items)
 
-    const fx = await getUsdToUzsRate(env, { bypassCache: true })
-    const amountUzs = Math.round(items.reduce(
-      (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
-      0,
-    ) * fx.rate)
-    const { orderId } = await createPendingOrder(env, user, items, 'telegram_manual')
+    let amountUzs = 0
+    let fx
+    try {
+      fx = await getUsdToUzsRate(env, { bypassCache: true })
+      amountUzs = Math.round(items.reduce(
+        (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
+        0,
+      ) * fx.rate)
+    } catch (err) {
+      console.warn('telegram_request_fx_failed', err instanceof Error ? err.message : 'request_failed')
+    }
+    const { orderId, total } = await createPendingOrder(env, user, items, 'telegram_manual')
     await env.DB.prepare(
-      `UPDATE orders SET status = 'awaiting_telegram', payload = ? WHERE id = ?`,
+      `UPDATE orders SET status = 'awaiting_contact', payload = ? WHERE id = ?`,
     )
       .bind(JSON.stringify({
         provider: 'telegram_manual',
         amountUzs,
-        rate: fx.rate,
-        fxSource: fx.source,
-        fxDate: fx.date || '',
+        rate: fx?.rate || null,
+        fxSource: fx?.source || '',
+        fxDate: fx?.date || '',
       }), orderId)
       .run()
-    const paymentToken = createTelegramPaymentToken()
-    await env.DB.prepare(
-      `INSERT INTO manual_payment_requests (order_id, token_hash, status, created_at)
-       VALUES (?, ?, 'awaiting_telegram', ?)`,
-    )
-      .bind(orderId, await hashTelegramPaymentToken(paymentToken), nowIso())
-      .run()
-    return json({
-      ok: true,
-      orderId,
-      url: `https://t.me/${encodeURIComponent(botUsername)}?start=pay_${paymentToken}`,
-    })
+    await startTelegramPurchaseRequest(env, user, orderId, { total, amountUzs })
+    return json({ ok: true, orderId, status: 'requested' })
+  }
+
+  if (path === '/api/checkout/telegram/requests' && method === 'GET') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    return json({ ok: true, requests: await listTelegramPurchaseRequests(env, user.id) })
+  }
+
+  const telegramPaidMatch = path.match(/^\/api\/checkout\/telegram\/(ord-[A-Za-z0-9_-]+)\/paid$/)
+  if (telegramPaidMatch && method === 'POST') {
+    const denied = requireShopper(user)
+    if (denied) return denied
+    if (await isRateLimited(env, `telegram-paid:${user.id}`, 10, 3600)) return tooManyRequests()
+    const result = await claimTelegramPayment(env, user, telegramPaidMatch[1])
+    if (!result.ok) return error(result.error === 'not_found' ? 404 : 409, result.error)
+    return json(result)
   }
 
   // ---- Checkout: Lemon Squeezy (abroad) ----
@@ -2825,6 +2828,7 @@ async function handleApi(request, env, executionContext) {
         title: n.title,
         body: n.body,
         chatUserId: n.chat_user_id || null,
+        link: n.link || null,
         read: Boolean(n.read),
         createdAt: n.created_at,
       })),
@@ -3259,10 +3263,14 @@ async function handleApi(request, env, executionContext) {
         body: `${senderName}: ${text || `Fayl yuborildi: ${attachmentName}`}`.slice(0, 240),
         chatUserId: threadUserId,
       })
-      await notifyOwnerChat(env, {
+      await notifyOwnerSiteChat(env, {
+        userId: threadUserId,
         name: senderName,
         text,
+        attachmentKey,
         attachmentName,
+        attachmentMime,
+        attachmentSize,
       })
     }
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/useApp'
 import { replyPreview } from '../lib/chatReply'
+import TelegramPurchaseRequests from './TelegramPurchaseRequests'
 
 function pickFileFromClipboard(event) {
   const dt = event.clipboardData
@@ -284,6 +285,8 @@ export default function ChatCompose({
   }
 
   return (
+    <>
+    <TelegramPurchaseRequests compact />
     <form className="chat-compose chat-compose-telegram" onSubmit={onSubmit}>
       {reply ? (
         <div className="chat-compose-reply">
@@ -368,5 +371,6 @@ export default function ChatCompose({
         )}
       </div>
     </form>
+    </>
   )
 }

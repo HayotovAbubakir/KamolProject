@@ -1,4 +1,9 @@
 import { pushNotification } from './db.js'
+import {
+  ensureTelegramSalesSchema,
+  handleOwnerTelegramMessage,
+  handleSalesCallback,
+} from './telegram-sales.js'
 
 function welcomeText() {
   return [
@@ -459,12 +464,15 @@ export async function handleTelegramWebhook(request, env, fulfillPaidOrder) {
   }
 
   try {
+    await ensureTelegramSalesSchema(env)
     if (update?.callback_query) {
+      if (await handleSalesCallback(env, update.callback_query)) return new Response('ok')
       await finishPaymentReview(env, update.callback_query, fulfillPaidOrder)
       return new Response('ok')
     }
     const message = update?.message
     if (!message?.chat?.id) return new Response('ok')
+    if (await handleOwnerTelegramMessage(env, message)) return new Response('ok')
     const text = String(message.text || '').trim()
     const command = text.split(/\s+/)[0]
     if (command === '/start' || command.startsWith('/start@')) {

@@ -331,6 +331,14 @@ export function AppProvider({ children }) {
     }
   }, [])
 
+  const handoverSeenRef = useRef('')
+  useEffect(() => {
+    const latest = notifications.find((item) => String(item.link || '').includes('handover=1'))
+    if (!latest || latest.id === handoverSeenRef.current) return
+    handoverSeenRef.current = latest.id
+    void refreshPurchases()
+  }, [notifications, refreshPurchases])
+
   const applyWorkspace = useCallback((data, workspaceUser = data.user) => {
     setSavedIds(data.savedIds || [])
     setCartItems(workspaceUser?.role === 'owner' ? [] : data.cartItems || [])
@@ -432,7 +440,14 @@ export function AppProvider({ children }) {
         }
       } catch {
         if (alive) {
-          showToast('Cloud API ulanmadi. Wrangler/deploy tekshiring.', 'error')
+          if (import.meta.env.DEV) {
+            const localProjects = await loadProjectsForEnvironment([])
+            if (!alive) return
+            setProjects(localProjects)
+            writeCachedProjects(localProjects)
+          } else {
+            showToast('Cloud API ulanmadi. Wrangler/deploy tekshiring.', 'error')
+          }
         }
       }
       if (alive) {
@@ -831,6 +846,10 @@ export function AppProvider({ children }) {
               : provider === 'paynet'
                 ? await api.checkoutPaynet()
                 : await api.checkoutLemon()
+        if (provider === 'telegram' && data.ok && !data.url) {
+          refreshNotifications()
+          return { ok: true, requested: true, orderId: data.orderId, provider }
+        }
         if (data.url) {
           window.location.assign(data.url)
           return { ok: true, redirect: true, provider }
@@ -854,7 +873,7 @@ export function AppProvider({ children }) {
       }
       return { ok: false, error: code }
     }
-  }, [cartItems.length, locale, openAuth, runBusy, showToast, user])
+  }, [cartItems.length, locale, openAuth, refreshNotifications, runBusy, showToast, user])
 
   const hasPurchased = useCallback(
     (projectId) => {

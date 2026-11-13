@@ -6,6 +6,7 @@ import ModalPortal from '../components/ModalPortal'
 import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
 import Spinner from '../components/Spinner'
+import TelegramPurchaseRequests from '../components/TelegramPurchaseRequests'
 
 function formatMoney(value) {
   return new Intl.NumberFormat('en-US', {
@@ -52,6 +53,8 @@ export default function Cart() {
   const [searchParams] = useSearchParams()
   const [paying, setPaying] = useState('')
   const [payOpen, setPayOpen] = useState(false)
+  const [requestSent, setRequestSent] = useState(false)
+  const [requestsVersion, setRequestsVersion] = useState(0)
   const [pendingRemove, setPendingRemove] = useState(null)
   const [deleteWait, setDeleteWait] = useState(3)
   const deleteTimerRef = useRef(null)
@@ -87,20 +90,21 @@ export default function Cart() {
   }, [])
 
   useEffect(() => {
-    if (!pendingRemove && !payOpen) return undefined
+    if (!pendingRemove && !payOpen && !requestSent) return undefined
     document.body.classList.add('modal-open')
     const onKey = (event) => {
       if (event.key !== 'Escape') return
       if (paying) return
       setPendingRemove(null)
       setPayOpen(false)
+      setRequestSent(false)
     }
     window.addEventListener('keydown', onKey)
     return () => {
       document.body.classList.remove('modal-open')
       window.removeEventListener('keydown', onKey)
     }
-  }, [pendingRemove, payOpen, paying])
+  }, [pendingRemove, payOpen, paying, requestSent])
 
   if (isOwner) return <Navigate to="/owner" replace />
 
@@ -112,6 +116,10 @@ export default function Cart() {
     try {
       const result = await checkout(provider)
       if (!result.ok && result.error === 'auth') openAuth('login')
+      if (result.ok && result.requested) {
+        setRequestSent(true)
+        setRequestsVersion((version) => version + 1)
+      }
     } finally {
       setPaying('')
     }
@@ -138,6 +146,8 @@ export default function Cart() {
           </div>
         </Reveal>
       ) : null}
+
+      {isAuthenticated ? <TelegramPurchaseRequests refreshKey={requestsVersion} /> : null}
 
       {!isAuthenticated ? (
         <Reveal>
@@ -357,6 +367,36 @@ export default function Cart() {
               >
                 {t('owner.dismiss')}
               </button>
+            </div>
+          </div>
+        </ModalPortal>
+      ) : null}
+
+      {requestSent ? (
+        <ModalPortal>
+          <div className="modal-backdrop confirm-backdrop" onClick={() => setRequestSent(false)}>
+            <div
+              className="confirm-dialog tg-sent-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="tg-sent-title"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <span className="tg-sent-mark" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+                  <path d="m5 12.5 4.2 4.2L19 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </span>
+              <h2 id="tg-sent-title">{t('tgreq.sentTitle')}</h2>
+              <p>{t('tgreq.sentText')}</p>
+              <div className="confirm-actions">
+                <button type="button" className="btn btn-secondary" onClick={() => setRequestSent(false)}>
+                  {t('tgreq.close')}
+                </button>
+                <Link to="/messages" className="btn btn-primary">
+                  {t('tgreq.openChat')}
+                </Link>
+              </div>
             </div>
           </div>
         </ModalPortal>

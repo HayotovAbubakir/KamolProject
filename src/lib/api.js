@@ -115,6 +115,9 @@ export const api = {
   checkoutPaynet: () => request('/api/checkout/paynet', { method: 'POST' }),
   checkoutClick: () => request('/api/checkout/click', { method: 'POST' }),
   checkoutTelegram: () => request('/api/checkout/telegram', { method: 'POST' }),
+  getTelegramRequests: () => request('/api/checkout/telegram/requests'),
+  claimTelegramPayment: (orderId) =>
+    request(`/api/checkout/telegram/${encodeURIComponent(orderId)}/paid`, { method: 'POST' }),
   checkoutLemon: () => request('/api/checkout/lemonsqueezy', { method: 'POST' }),
   confirmCheckout: (orderId) =>
     request('/api/checkout/confirm', { method: 'POST', body: { orderId } }),

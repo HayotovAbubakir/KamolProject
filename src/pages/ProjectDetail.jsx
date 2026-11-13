@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import ProjectHandover from '../components/ProjectHandover'
+import TelegramPurchaseRequests from '../components/TelegramPurchaseRequests'
 import Reveal from '../components/Reveal'
 import ProjectVisual from '../components/ProjectVisual'
 import { useApp } from '../context/useApp'
@@ -67,6 +69,14 @@ export default function ProjectDetail() {
   const dragRef = useRef(null)
   const suppressClickRef = useRef(false)
   const purchased = Boolean(project && hasPurchased(project.id))
+  const [searchParams, setSearchParams] = useSearchParams()
+  const closeHandover = useCallback(() => {
+    setSearchParams((params) => {
+      const next = new URLSearchParams(params)
+      next.delete('handover')
+      return next
+    }, { replace: true })
+  }, [setSearchParams])
 
   const handleProjectLike = async () => {
     if (!project || isLiking) return
@@ -434,31 +444,15 @@ export default function ProjectDetail() {
               ${Number(project.price || 0).toLocaleString()}
             </strong>
             {purchased ? (
-              <section className="purchase-success" role="status">
-                <div className="purchase-success-icon" aria-hidden="true">✓</div>
-                <div className="purchase-success-content">
-                  <span className="purchase-success-label">{t('projects.purchased')}</span>
-                  <h2>{t('projects.purchaseReadyTitle')}</h2>
-                  <p>{t('projects.purchaseReadyText')}</p>
-                  <div className="purchase-success-counts">
-                    <span><strong>{purchaseImages.length}</strong> {t('projects.purchaseImages')}</span>
-                    <span>
-                      <strong>{projectAttachments(project).length}</strong>
-                      {' '}
-                      {t('projects.purchaseFiles')}
-                    </span>
-                  </div>
-                  <div className="purchase-success-actions">
-                    <a className="btn btn-primary" href="#project-downloads">
-                      {t('projects.openFiles')}
-                    </a>
-                    <Link className="btn btn-secondary" to="/purchases">
-                      {t('account.purchases')}
-                    </Link>
-                  </div>
-                </div>
-              </section>
+              <ProjectHandover
+                project={project}
+                imagesCount={purchaseImages.length}
+                filesCount={projectAttachments(project).length}
+                showModal={searchParams.get('handover') === '1'}
+                onCloseModal={closeHandover}
+              />
             ) : null}
+            {!purchased && !isOwner ? <TelegramPurchaseRequests projectId={project.id} /> : null}
             <p>{description}</p>
           </div>
         </Reveal>

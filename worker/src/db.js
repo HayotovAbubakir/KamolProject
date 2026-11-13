@@ -339,6 +339,11 @@ async function ensureNotificationChatUserId(env) {
   } catch (err) {
     if (!String(err?.message || err).toLowerCase().includes('duplicate column name')) throw err
   }
+  try {
+    await env.DB.prepare('ALTER TABLE notifications ADD COLUMN link TEXT').run()
+  } catch (err) {
+    if (!String(err?.message || err).toLowerCase().includes('duplicate column name')) throw err
+  }
 }
 
 async function ensureEmailAuth(env) {
@@ -590,7 +595,7 @@ export async function userOwnsPurchase(env, userId, projectId) {
   return Boolean(row)
 }
 
-export async function fulfillPaidOrder(env, orderId) {
+export async function fulfillPaidOrder(env, orderId, { notify = true } = {}) {
   const order = await env.DB.prepare('SELECT * FROM orders WHERE id = ?')
     .bind(orderId)
     .first()
@@ -625,6 +630,7 @@ export async function fulfillPaidOrder(env, orderId) {
     .bind(orderId)
     .run()
   if (Number(paid.meta?.changes || 0) === 0) return { ok: true, already: true }
+  if (!notify) return { ok: true }
   await pushNotification(env, order.user_id, {
     title: 'To‘lov muvaffaqiyatli',
     body: `Sotib oldingiz: ${purchasedNames.join(', ')}. Xaridlaringiz bo‘limidan loyihani ochib, fayllarni yuklab oling.`,
@@ -795,12 +801,12 @@ export async function destroySession(env, request) {
   }
 }
 
-export async function pushNotification(env, userId, { title, body, chatUserId }) {
+export async function pushNotification(env, userId, { title, body, chatUserId, link }) {
   await env.DB.prepare(
-    `INSERT INTO notifications (id, user_id, title, body, chat_user_id, read, created_at)
-     VALUES (?, ?, ?, ?, ?, 0, ?)`,
+    `INSERT INTO notifications (id, user_id, title, body, chat_user_id, link, read, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
   )
-    .bind(uid('n'), userId, title || '', body || '', chatUserId || null, nowIso())
+    .bind(uid('n'), userId, title || '', body || '', chatUserId || null, link || null, nowIso())
     .run()
 
   // Cap at 40

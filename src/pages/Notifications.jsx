@@ -4,6 +4,7 @@ import Reveal from '../components/Reveal'
 import { useApp } from '../context/useApp'
 
 function notificationHref(item) {
+  if (item.link && String(item.link).startsWith('/')) return item.link
   if (item.chatUserId) {
     return `/owner?tab=chat&user=${encodeURIComponent(item.chatUserId)}`
   }
@@ -76,7 +77,9 @@ export default function Notifications() {
                   <p>{item.body}</p>
                   <small>{new Date(item.createdAt).toLocaleString()}</small>
                   <span className="notif-item-action">
-                    {item.chatUserId ? t('chat.title') : t('purchases.openPurchases')}
+                    {item.chatUserId || item.link === '/messages'
+                      ? t('chat.title')
+                      : t('purchases.openPurchases')}
                   </span>
                 </Link>
               ) : (
