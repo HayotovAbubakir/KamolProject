@@ -1543,7 +1543,7 @@ export function AppProvider({ children }) {
     return chatThreads[userId] || []
   }, [chatThreads])
 
-  const openChatThread = useCallback(async (userId) => {
+  const openChatThread = useCallback(async (userId, { settledId = '' } = {}) => {
     if (!userId || !user) return []
     try {
       const data = await api.getChat(userId)
@@ -1554,8 +1554,11 @@ export function AppProvider({ children }) {
         return { ...message, text: decoded.text, reply: decoded.reply }
       })
       setChatThreads((prev) => {
-        if (sameChatMessages(prev[userId] || [], messages)) return prev
-        return { ...prev, [userId]: messages }
+        const pendingMessages = (prev[userId] || [])
+          .filter((message) => message.pending && message.id !== settledId)
+        const next = pendingMessages.length ? [...messages, ...pendingMessages] : messages
+        if (sameChatMessages(prev[userId] || [], next)) return prev
+        return { ...prev, [userId]: next }
       })
       if (user.role !== 'owner') await refreshChatUnread()
       return messages
@@ -1589,15 +1592,42 @@ export function AppProvider({ children }) {
     if ((!packed && !file) || !user) return { ok: false, error: 'validation' }
     const threadUserId = isOwner ? targetUserId : user.id
     if (!threadUserId) return { ok: false, error: 'validation' }
+    const pendingId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const dropPending = () => {
+      setChatThreads((prev) => ({
+        ...prev,
+        [threadUserId]: (prev[threadUserId] || []).filter((message) => message.id !== pendingId),
+      }))
+    }
+    setChatThreads((prev) => ({
+      ...prev,
+      [threadUserId]: [
+        ...(prev[threadUserId] || []),
+        {
+          id: pendingId,
+          pending: true,
+          fromId: user.id,
+          fromRole: isOwner ? 'owner' : 'user',
+          fromName: [user.firstName, user.lastName].filter(Boolean).join(' ') || user.login,
+          text: text || (file ? `📎 ${file.name}` : ''),
+          reply: reply || null,
+          read: false,
+          reactions: [],
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    }))
     try {
       await api.sendChat(
         { text: packed, targetUserId: isOwner ? targetUserId : undefined },
         file,
       )
-      await openChatThread(threadUserId)
-      if (user) await refreshNotifications()
+      await openChatThread(threadUserId, { settledId: pendingId })
+      dropPending()
+      if (user) void refreshNotifications()
       return { ok: true }
     } catch (err) {
+      dropPending()
       return { ok: false, error: err.code || 'validation' }
     }
   }, [isOwner, openChatThread, refreshNotifications, user])

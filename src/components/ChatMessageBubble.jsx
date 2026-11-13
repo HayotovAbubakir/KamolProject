@@ -264,7 +264,7 @@ export default function ChatMessageBubble({
   return (
     <div
       ref={rowRef}
-      className={`chat-row ${isMine ? 'is-mine' : ''} ${selecting ? 'is-selecting' : ''} ${selected ? 'is-selected' : ''} ${toolsOpen ? 'is-tools-open' : ''} ${menuOpen || reactOpen ? 'is-menu-open' : ''}`}
+      className={`chat-row ${isMine ? 'is-mine' : ''} ${message.pending ? 'is-pending' : ''} ${selecting ? 'is-selecting' : ''} ${selected ? 'is-selected' : ''} ${toolsOpen ? 'is-tools-open' : ''} ${menuOpen || reactOpen ? 'is-menu-open' : ''}`}
       data-select-id={canAct ? message.id : undefined}
       data-reply-id={!isMine && !message.deleted && !editing ? message.id : undefined}
     >

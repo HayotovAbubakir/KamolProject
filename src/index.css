@@ -10217,6 +10217,11 @@ body.chat-fullscreen-open .back-to-top {
   background: var(--accent);
 }
 
+.chat-row.is-pending {
+  opacity: 0.7;
+  pointer-events: none;
+}
+
 @keyframes chat-jump-in {
   from { opacity: 0; transform: translateY(8px) scale(0.9); }
   to { opacity: 1; transform: none; }

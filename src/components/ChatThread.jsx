@@ -47,10 +47,12 @@ export default function ChatThread({ messages, mineRole, emptyLabel, onEdit, onD
     }
     const hasNewMessage = lastMessageId && lastMessageId !== previousLastMessageRef.current
     previousLastMessageRef.current = lastMessageId
-    if (hasNewMessage && nearBottomRef.current) {
+    const ownMessage = messages.at(-1)?.fromRole === mineRole
+    if (hasNewMessage && (nearBottomRef.current || ownMessage)) {
+      nearBottomRef.current = true
       el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
     }
-  }, [messages, selecting])
+  }, [messages, mineRole, selecting])
 
   useEffect(() => {
     if (!pending) return undefined

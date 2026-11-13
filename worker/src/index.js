@@ -3267,7 +3267,7 @@ async function handleApi(request, env, executionContext) {
         body: `${senderName}: ${text || `Fayl yuborildi: ${attachmentName}`}`.slice(0, 240),
         chatUserId: threadUserId,
       })
-      await notifyOwnerSiteChat(env, {
+      const telegramNotice = notifyOwnerSiteChat(env, {
         userId: threadUserId,
         name: senderName,
         text,
@@ -3275,7 +3275,11 @@ async function handleApi(request, env, executionContext) {
         attachmentName,
         attachmentMime,
         attachmentSize,
+      }).catch((err) => {
+        console.warn('telegram_site_chat_notify_failed', err instanceof Error ? err.message : 'send_failed')
       })
+      if (executionContext?.waitUntil) executionContext.waitUntil(telegramNotice)
+      else await telegramNotice
     }
 
     return json({ ok: true })
