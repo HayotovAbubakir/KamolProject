@@ -11905,7 +11905,7 @@ body.chat-drag-select * {
 
 .project-detail-layout {
   display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   gap: 1.6rem;
   align-items: start;
 }
@@ -12342,7 +12342,7 @@ body.chat-drag-select * {
 
 @media (max-width: 900px) {
   .project-detail-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       'media'
       'info'
@@ -14357,6 +14357,39 @@ html[data-theme='dark'] .account-language > div {
   height: 100%;
   object-fit: cover;
   animation: handover-cover 1.4s var(--ease-out) both;
+}
+
+.project-detail-actions .handover-card {
+  margin: 0 0 1.6rem;
+}
+
+@media (min-width: 900px) {
+  .handover-card.is-wide {
+    grid-template-columns: minmax(0, 1.1fr) minmax(300px, 0.9fr);
+    column-gap: clamp(2rem, 4vw, 3.5rem);
+    padding: clamp(1.8rem, 3vw, 2.4rem) clamp(1.8rem, 3.5vw, 2.8rem);
+  }
+
+  .handover-card.is-wide > * {
+    grid-column: 1;
+  }
+
+  .handover-card.is-wide > .handover-meta {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    align-self: start;
+    margin: 0;
+  }
+
+  .handover-card.is-wide > .handover-actions {
+    grid-column: 2;
+    grid-row: 4 / span 2;
+    align-self: end;
+  }
+
+  .handover-card.is-wide .handover-head {
+    justify-content: flex-start;
+  }
 }
 
 .handover-card.is-dialog {

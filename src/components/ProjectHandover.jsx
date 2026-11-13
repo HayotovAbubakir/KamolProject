@@ -110,7 +110,7 @@ export default function ProjectHandover({ project, imagesCount, filesCount, show
 
   return (
     <>
-      <section className="handover-card" aria-label={t('handover.kicker')}>
+      <section className="handover-card is-wide" aria-label={t('handover.kicker')}>
         <HandoverBody
           project={project}
           purchase={purchase}

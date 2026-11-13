@@ -444,15 +444,6 @@ export default function ProjectDetail() {
             <strong className="project-detail-price">
               ${Number(project.price || 0).toLocaleString()}
             </strong>
-            {purchased ? (
-              <ProjectHandover
-                project={project}
-                imagesCount={purchaseImages.length}
-                filesCount={projectAttachments(project).length}
-                showModal={searchParams.get('handover') === '1'}
-                onCloseModal={closeHandover}
-              />
-            ) : null}
             {!purchased && !isOwner ? (
               <TelegramPurchaseRequests projectId={project.id} onOpenChange={setRequestOpen} />
             ) : null}
@@ -556,6 +547,15 @@ export default function ProjectDetail() {
 
         <Reveal className="project-detail-actions-column">
           <div className="project-detail-actions">
+            {purchased ? (
+              <ProjectHandover
+                project={project}
+                imagesCount={purchaseImages.length}
+                filesCount={projectAttachments(project).length}
+                showModal={searchParams.get('handover') === '1'}
+                onCloseModal={closeHandover}
+              />
+            ) : null}
             {visibleAttachments.length + purchaseImages.length ? (
             <section id="project-downloads" className="purchase-downloads">
               <h2>
@@ -605,7 +605,7 @@ export default function ProjectDetail() {
                 <Link to="/owner?tab=projects" className="btn btn-dark">
                   {t('owner.tabProjects')}
                 </Link>
-              ) : requestOpen && !purchased ? (
+              ) : purchased ? null : requestOpen ? (
                 <Link to="/messages" className="btn btn-dark">
                   {t('tgreq.openChat')}
                 </Link>
@@ -625,17 +625,11 @@ export default function ProjectDetail() {
                       })
                     }
                   >
-                    {purchased ? t('projects.addCart') : t('projects.buy')}
+                    {t('projects.buy')}
                   </button>
-                  {!purchased ? (
-                    <Link to="/cart" className="btn btn-secondary">
-                      {t('toast.viewCart')}
-                    </Link>
-                  ) : (
-                    <Link to="/purchases" className="btn btn-secondary">
-                      {t('account.purchases')}
-                    </Link>
-                  )}
+                  <Link to="/cart" className="btn btn-secondary">
+                    {t('toast.viewCart')}
+                  </Link>
                 </>
               )}
               <button type="button" className="btn btn-secondary" onClick={() => toggleSaved(project.id)}>
