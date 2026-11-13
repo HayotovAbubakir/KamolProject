@@ -6,6 +6,7 @@ import { useApp } from '../context/useApp'
 import { api } from '../lib/api'
 import { isPreviewable, projectAttachments, fileChipLabel } from '../lib/projectFiles'
 import { styleLabel } from '../lib/styles'
+import { withImageWidth } from '../lib/imageVariants'
 import SocialRail from '../components/SocialRail'
 
 const galleryImageCache = new Map()
@@ -103,7 +104,7 @@ export default function ProjectDetail() {
     }
   }, [fromList, id])
 
-  const gallery = useMemo(() => {
+  const gallerySources = useMemo(() => {
     if (!project) return []
     const extras = (project.gallery || [])
       .filter((item) => item.showBeforePurchase !== false || purchased || isOwner)
@@ -112,6 +113,10 @@ export default function ProjectDetail() {
     const cover = project.coverImage ? [project.coverImage] : []
     return [...cover, ...extras.filter((url) => url !== project.coverImage)]
   }, [isOwner, project, purchased])
+  const gallery = useMemo(
+    () => gallerySources.map((url) => withImageWidth(url, 1280)),
+    [gallerySources],
+  )
   const purchaseImages = useMemo(() => {
     if (!project || (!purchased && !isOwner)) return []
     return [
@@ -130,8 +135,14 @@ export default function ProjectDetail() {
     ]
   }, [isOwner, project, purchased])
 
+  const visibleAttachments = project
+    ? projectAttachments(project).filter(
+      (file) => purchased || isOwner || (file.showBeforePurchase && isPreviewable(file)),
+    )
+    : []
+
   const description = project?.description?.[locale] || project?.description?.uz || ''
-  const current = gallery[active] || project?.coverImage || ''
+  const current = gallery[active] || withImageWidth(project?.coverImage, 1280) || ''
   const imageStatus = imageState.src === current ? imageState.status : 'loading'
   const imageAttempt = imageState.src === current ? imageState.attempt : 0
   const imageSrc = imageAttempt
@@ -247,13 +258,12 @@ export default function ProjectDetail() {
 
   useEffect(() => {
     if (imageStatus !== 'loaded' || gallery.length < 2) return undefined
-    const adjacent = [
-      gallery[(active + 1) % gallery.length],
-      gallery[(active - 1 + gallery.length) % gallery.length],
-    ].filter((url, index, urls) => url && url !== current && urls.indexOf(url) === index)
-    adjacent.forEach((url) => {
-      void preloadGalleryImage(url)
-    })
+    const ordered = gallery.map((_, offset) => gallery[(active + offset) % gallery.length])
+    ordered
+      .filter((url, index, urls) => url && url !== current && urls.indexOf(url) === index)
+      .forEach((url) => {
+        void preloadGalleryImage(url)
+      })
     return undefined
   }, [active, current, gallery, imageStatus])
 
@@ -307,6 +317,7 @@ export default function ProjectDetail() {
             }}
             aria-roledescription="carousel"
           >
+            <div className="project-detail-stage">
             {current ? (
               <>
                 {isDragging && dragDirection ? (
@@ -343,13 +354,6 @@ export default function ProjectDetail() {
                     setImageState({ src: current, status: 'error', attempt: imageAttempt })
                   }}
                 />
-                {!purchased && !isOwner ? (
-                  <div className="project-preview-watermark" aria-hidden="true">
-                    {Array.from({ length: 12 }, (_, index) => (
-                      <span key={index}>KAMOL PROJECT · PREVIEW</span>
-                    ))}
-                  </div>
-                ) : null}
                 {imageStatus !== 'loaded' ? (
                   <div
                     className={`project-detail-image-status${imageStatus === 'error' ? ' is-error' : ''}`}
@@ -379,10 +383,10 @@ export default function ProjectDetail() {
                 <button type="button" onClick={() => goTo(active + 1, 1)} aria-label="Next image">›</button>
               </div>
             ) : null}
+            </div>
             {gallery.length > 1 ? (
               <div className="project-detail-thumbs">
-                <span className="project-detail-thumbs-label">{t('projects.gallery')}</span>
-                {gallery.map((_, index) => (
+                {gallerySources.map((src, index) => (
                   <button
                     key={`image-${index}`}
                     type="button"
@@ -391,7 +395,13 @@ export default function ProjectDetail() {
                     aria-label={`${t('projects.gallery')} ${index + 1}`}
                     aria-current={index === active ? 'true' : undefined}
                   >
-                    <span>{index + 1}</span>
+                    <img
+                      src={withImageWidth(src, 640)}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      draggable="false"
+                    />
                   </button>
                 ))}
               </div>
@@ -399,7 +409,7 @@ export default function ProjectDetail() {
           </div>
         </Reveal>
 
-        <Reveal>
+        <Reveal className="project-detail-info-column">
           <div className="project-detail-copy">
             <span className="section-kicker">
               {styleLabel(project.style) || project.category}
@@ -450,7 +460,11 @@ export default function ProjectDetail() {
               </section>
             ) : null}
             <p>{description}</p>
+          </div>
+        </Reveal>
 
+        <Reveal className="project-detail-extras-column">
+          <div className="project-detail-extras">
             <div className="plan-specs">
               {project.areaSqm ? (
                 <span>
@@ -540,13 +554,20 @@ export default function ProjectDetail() {
                 })}
               </section>
             ) : null}
+          </div>
+        </Reveal>
 
+        <Reveal className="project-detail-actions-column">
+          <div className="project-detail-actions">
+            {visibleAttachments.length + purchaseImages.length ? (
             <section id="project-downloads" className="purchase-downloads">
-              <h2>{t(purchased ? 'projects.purchaseFilesTitle' : 'projects.purchaseFiles')}</h2>
+              <h2>
+                {purchased
+                  ? t('projects.purchaseFilesTitle')
+                  : `${visibleAttachments.length + purchaseImages.length} ${t('projects.purchaseFiles')}`}
+              </h2>
               <div className="purchase-download-grid">
-                {projectAttachments(project)
-                .filter((file) => purchased || isOwner || (file.showBeforePurchase && isPreviewable(file)))
-                .map((file) => (
+                {visibleAttachments.map((file) => (
                   <button
                     key={file.id}
                     type="button"
@@ -579,10 +600,8 @@ export default function ProjectDetail() {
                   </button>
                 ))}
               </div>
-              {!projectAttachments(project).length && !purchaseImages.length ? (
-                <p className="purchase-download-empty">{t('projects.purchaseNoFiles')}</p>
-              ) : null}
             </section>
+            ) : null}
 
             <div className="inline-actions">
               {isOwner ? (

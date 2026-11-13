@@ -17,6 +17,7 @@ import {
   pushNotification,
   sanitizeCartItems,
   setCart,
+  totalProjectLikes,
   userOwnsPurchase,
 } from './db.js'
 import {
@@ -1427,7 +1428,7 @@ async function handleApi(request, env, executionContext) {
       liked = Number(inserted.meta?.changes || 0) > 0
     }
     const summary = await env.DB.prepare(
-      `SELECT s.initial_likes + COUNT(l.user_id) AS likes_count
+      `SELECT s.initial_likes, s.created_at, COUNT(l.user_id) AS real_likes
        FROM project_social s
        LEFT JOIN project_likes l ON l.project_id = s.project_id
        WHERE s.project_id = ?
@@ -1438,7 +1439,7 @@ async function handleApi(request, env, executionContext) {
     return json({
       ok: true,
       liked,
-      likesCount: Number(summary?.likes_count || 50),
+      likesCount: totalProjectLikes(projectId, summary),
     })
   }
 

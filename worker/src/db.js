@@ -202,6 +202,48 @@ async function ensureSocialSchema(env) {
   }
 }
 
+const ORGANIC_LIKES_EPOCH = Date.parse('2026-11-13T00:00:00Z')
+const DAY_MS = 86_400_000
+
+function hashUnit(value) {
+  let hash = 2166136261
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  hash ^= hash >>> 16
+  hash = Math.imul(hash, 0x85ebca6b)
+  hash ^= hash >>> 13
+  hash = Math.imul(hash, 0xc2b2ae35)
+  hash ^= hash >>> 16
+  return (hash >>> 0) / 4294967296
+}
+
+// Each like k "arrives" when the expected curve passes k - 0.5 + u_k, so likes appear
+// one by one at irregular moments and the total never exceeds the project's 5000–5999 ceiling.
+export function organicLikes(projectId, initialLikes, createdAt, now = Date.now()) {
+  const start = Math.max(ORGANIC_LIKES_EPOCH, Date.parse(createdAt || '') || ORGANIC_LIKES_EPOCH)
+  const days = (now - start) / DAY_MS
+  if (!(days > 0)) return 0
+  const ceiling = 5000 + Math.floor(hashUnit(`${projectId}:ceiling`) * 1000)
+  const room = Math.max(0, ceiling - Number(initialLikes || 0))
+  if (!room) return 0
+  const timeConstant = 300 + hashUnit(`${projectId}:pace`) * 200
+  const expected = room * (1 - Math.exp(-days / timeConstant))
+  const boundary = Math.floor(expected + 0.5)
+  if (boundary < 1) return 0
+  const arrived = hashUnit(`${projectId}:like:${boundary}`) <= expected - boundary + 0.5
+  return Math.min(room, boundary - 1 + (arrived ? 1 : 0))
+}
+
+export function totalProjectLikes(projectId, social) {
+  if (!social) return 50
+  const initial = Number(social.initial_likes || 0)
+  return initial
+    + Number(social.real_likes || 0)
+    + organicLikes(projectId, initial, social.created_at)
+}
+
 async function seedProjectLikes(env, projectId) {
   const initialLikes = Math.floor(Math.random() * 1651) + 50
   await env.DB.prepare(
@@ -895,7 +937,7 @@ export async function mapProject(env, row, userId = '') {
       .bind(row.id)
       .all(),
     env.DB.prepare(
-      `SELECT s.initial_likes + COUNT(l.user_id) AS likes_count
+      `SELECT s.initial_likes, s.created_at, COUNT(l.user_id) AS real_likes
        FROM project_social s
        LEFT JOIN project_likes l ON l.project_id = s.project_id
        WHERE s.project_id = ?
@@ -911,7 +953,7 @@ export async function mapProject(env, row, userId = '') {
   ])
   return {
     ...assembleProject(row, translations.results || [], files.results || []),
-    likesCount: Number(social?.likes_count || 50),
+    likesCount: totalProjectLikes(row.id, social),
     likedByUser: Boolean(liked),
   }
 }
@@ -953,7 +995,7 @@ export async function listProjects(env, userId = '') {
     ),
     queryByIds(
       env,
-      `SELECT s.project_id, s.initial_likes + COUNT(l.user_id) AS likes_count
+      `SELECT s.project_id, s.initial_likes, s.created_at, COUNT(l.user_id) AS real_likes
        FROM project_social s
        LEFT JOIN project_likes l ON l.project_id = s.project_id
        WHERE s.project_id IN (__IN__)
@@ -981,7 +1023,7 @@ export async function listProjects(env, userId = '') {
     list.push(item)
     filesById.set(item.project_id, list)
   }
-  const socialById = new Map(socialRows.map((item) => [item.project_id, Number(item.likes_count || 0)]))
+  const socialById = new Map(socialRows.map((item) => [item.project_id, totalProjectLikes(item.project_id, item)]))
   const likedIds = new Set(likedRows.map((item) => item.project_id))
   return rows.map((row) =>
     ({
