@@ -1,0 +1,18 @@
+{
+  "skill": "aria-specialist",
+  "scope": [
+    "src/components/HeroRenderCarousel.jsx",
+    "src/components/ConstructionFilm.jsx",
+    "src/pages/Home.jsx"
+  ],
+  "findings": [],
+  "passed": [
+    "Selection buttons use native button semantics and update aria-pressed from selectedBackgroundId.",
+    "The carousel has a named region with aria-roledescription=\"carousel\".",
+    "The live announcement now distinguishes images using the slide number.",
+    "ConstructionFilm hides its decorative backdrop from assistive technology with aria-hidden=\"true\"."
+  ],
+  "notes": [
+    "The initial identical-announcement finding was fixed by including the slide number."
+  ]
+}

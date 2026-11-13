@@ -1,0 +1,16 @@
+{
+  "skill": "live-region-controller",
+  "scope": [
+    "src/components/HeroRenderCarousel.jsx",
+    "src/components/ConstructionFilm.jsx"
+  ],
+  "findings": [],
+  "passed": [
+    "Background selection updates a pre-existing polite status message, while aria-pressed exposes the selected button state.",
+    "Carousel navigation updates a concise polite slide-position status; it does not announce the background-selection message.",
+    "ConstructionFilm hides decorative background visuals from assistive technology, avoiding duplicate announcements."
+  ],
+  "notes": [
+    "Static source review only; screen-reader behavior was not runtime-tested."
+  ]
+}

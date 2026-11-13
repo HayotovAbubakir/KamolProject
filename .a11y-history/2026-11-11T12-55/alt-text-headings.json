@@ -1,0 +1,38 @@
+{
+  "skill": "alt-text-headings",
+  "scope": [
+    "src/pages/Home.jsx",
+    "src/components/ConstructionFilm.jsx",
+    "src/lib/projectPhotos.js"
+  ],
+  "findings": [
+    {
+      "rule": "IMG-ALT-CONTENT",
+      "wcag": "1.1.1 A",
+      "severity": "moderate",
+      "confidence": "medium",
+      "location": "src/lib/projectPhotos.js:6",
+      "summary": "Project render alternatives use only the project name, which may not convey the render’s visual content when the image is presented as content.",
+      "fix": "Provide an authored, accurate render description (for example, a localized coverImageAlt) when the render is informative. If it is decorative beside a visible project title, use alt=\"\" and ensure the link has a clear name.",
+      "evidence": "alt: project.name"
+    },
+    {
+      "rule": "IMG-ALT-REDUNDANT",
+      "wcag": "1.1.1 A",
+      "severity": "minor",
+      "confidence": "medium",
+      "location": "src/pages/Home.jsx:166-169",
+      "summary": "The path illustration’s alt repeats its category title, which is also presented in the selected tab and detail heading.",
+      "fix": "Use alt=\"\" if the image is illustrative and the adjacent title and copy provide its context; otherwise provide a concise description of the specific render rather than the category name.",
+      "evidence": "alt={t(`home.path.${activePath}.title`)}"
+    }
+  ],
+  "passed": [
+    "Home.jsx has one H1 and a sequential H2/H3 outline.",
+    "ConstructionFilm’s background stages are hidden from assistive technology; the phase controls provide text labels for the stages."
+  ],
+  "notes": [
+    "photoForCategory returns fallback images with alt=\"\"; this is appropriate only when the fallback is decorative and its surrounding content names the link. If a fallback render is informative, provide an accurate alternative.",
+    "Runtime-supplied project cover images could not be visually verified, so descriptions must be checked against each actual render."
+  ]
+}

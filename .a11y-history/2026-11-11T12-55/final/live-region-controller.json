@@ -1,0 +1,17 @@
+{
+  "skill": "live-region-controller",
+  "scope": [
+    "src/pages/Home.jsx",
+    "src/components/HeroRenderCarousel.jsx",
+    "src/components/ConstructionFilm.jsx"
+  ],
+  "findings": [],
+  "passed": [
+    "Manual carousel navigation updates a persistent role=status region with the current slide count.",
+    "The hero carousel does not autoplay, avoiding repetitive announcements.",
+    "Construction phase playback has a pause control and respects reduced-motion preference."
+  ],
+  "notes": [
+    "The accessibility MCP live-region scan could not run because Playwright is unavailable in that environment."
+  ]
+}

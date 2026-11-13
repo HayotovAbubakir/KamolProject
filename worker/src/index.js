@@ -2823,6 +2823,7 @@ async function handleApi(request, env, executionContext) {
         id: n.id,
         title: n.title,
         body: n.body,
+        chatUserId: n.chat_user_id || null,
         read: Boolean(n.read),
         createdAt: n.created_at,
       })),
@@ -3255,6 +3256,7 @@ async function handleApi(request, env, executionContext) {
       await pushNotification(env, owner.id, {
         title: 'Yangi chat',
         body: `${senderName}: ${text || `Fayl yuborildi: ${attachmentName}`}`.slice(0, 240),
+        chatUserId: threadUserId,
       })
       await notifyOwnerChat(env, {
         name: senderName,

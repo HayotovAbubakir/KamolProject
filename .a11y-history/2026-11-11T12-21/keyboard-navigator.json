@@ -1,0 +1,38 @@
+{
+  "skill": "keyboard-navigator",
+  "scope": [
+    "src\\pages\\Notifications.jsx",
+    "src\\pages\\Owner.jsx"
+  ],
+  "findings": [
+    {
+      "rule": "KB-LINK-001",
+      "wcag": "2.1.1 A",
+      "severity": "moderate",
+      "location": "src/pages/Notifications.jsx:77",
+      "summary": "Non-purchase notifications, including chat alerts, remain inert articles and cannot open a conversation by keyboard.",
+      "fix": "Render actionable chat notifications as React Router Links to /owner?tab=chat&user=<encoded-user-id>; keep non-actionable notifications as articles.",
+      "evidence": "The fallback branch renders <article className={`notif-item ...`}>.",
+      "component": "Notifications"
+    },
+    {
+      "rule": "KB-TAB-001",
+      "wcag": "2.1.1 A",
+      "severity": "moderate",
+      "location": "src/pages/Owner.jsx:366-378",
+      "summary": "The owner controls expose tablist/tab semantics but do not implement arrow-key navigation or tab-to-panel relationships.",
+      "fix": "Implement the tab keyboard pattern with arrow-key navigation, roving tabindex, and associated tabpanel semantics; alternatively, use navigation links if these controls are route navigation.",
+      "evidence": "Tab buttons have role=\"tab\" and aria-selected, but no arrow-key handling or aria-controls.",
+      "component": "Owner"
+    }
+  ],
+  "passed": [
+    "Existing purchase notification links are semantic React Router links with a large, padded activation area.",
+    "No CSS rule suppressing the notification link's native keyboard focus indicator was found.",
+    "Owner reads both tab and user query parameters, enabling a direct link to a selected chat thread."
+  ],
+  "notes": [
+    "Static source review only; keyboard behavior and focus visibility were not runtime-tested.",
+    "Ensure each chat notification's user identifier maps to the intended owner thread."
+  ]
+}

@@ -4,6 +4,10 @@ import Reveal from '../components/Reveal'
 import { useApp } from '../context/useApp'
 
 function notificationHref(item) {
+  if (item.chatUserId) {
+    return `/owner?tab=chat&user=${encodeURIComponent(item.chatUserId)}`
+  }
+
   const title = String(item.title || '').toLocaleLowerCase()
   if (
     title.includes('лойиҳа берилди') ||
@@ -71,7 +75,9 @@ export default function Notifications() {
                   <strong>{item.title}</strong>
                   <p>{item.body}</p>
                   <small>{new Date(item.createdAt).toLocaleString()}</small>
-                  <span className="notif-item-action">{t('purchases.openPurchases')}</span>
+                  <span className="notif-item-action">
+                    {item.chatUserId ? t('chat.title') : t('purchases.openPurchases')}
+                  </span>
                 </Link>
               ) : (
                 <article className={`notif-item ${item.read ? '' : 'is-unread'}`}>

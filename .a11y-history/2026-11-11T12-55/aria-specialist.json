@@ -1,0 +1,56 @@
+{
+  "skill": "aria-specialist",
+  "scope": [
+    "src/pages/Home.jsx",
+    "src/components/ConstructionFilm.jsx",
+    "src/index.css",
+    "src/lib/projectPhotos.js"
+  ],
+  "findings": [
+    {
+      "rule": "HOME-CAROUSEL-MISSING",
+      "wcag": "n/a",
+      "severity": "moderate",
+      "location": "src/pages/Home.jsx:55-80",
+      "summary": "The hero has no floating project-image cards, leaving the requested minimum of 15 project links unavailable.",
+      "fix": "Add at least 15 semantic project links over the hero, using render images where available and existing intro imagery as needed; omit visible title overlays. For a static set, use a list of links and images without extra carousel ARIA.",
+      "evidence": "<ConstructionFilm /> is followed by hero copy and a projects CTA; no project-card list is rendered."
+    },
+    {
+      "rule": "PROJECT-IMAGE-SOURCE",
+      "wcag": "n/a",
+      "severity": "moderate",
+      "location": "src/lib/projectPhotos.js:1-8",
+      "summary": "The project preview helper selects coverImage rather than a project render, so it cannot supply the requested carousel imagery.",
+      "fix": "Use a carousel-specific selector for project render images and intro fallbacks; keep this shared helper unchanged if its other callers still need covers. Preserve each project's link and provide a meaningful image alt name without rendering a title overlay.",
+      "evidence": "const src = project?.coverImage"
+    },
+    {
+      "rule": "ARIA-SECTION-NAME",
+      "wcag": "2.4.6 AA",
+      "severity": "minor",
+      "location": "src/pages/Home.jsx:55",
+      "summary": "The hero section's hard-coded Uzbek aria-label does not match its localized visible heading and can give assistive-technology users a conflicting section name.",
+      "fix": "Give the h1 an id and label the section with aria-labelledby pointing to it, or remove the section label if the region does not need a separate name.",
+      "evidence": "<section className=\"home-hero editorial-hero\" aria-label=\"Kamol Project bosh sahifasi\">"
+    },
+    {
+      "rule": "ARIA-TAB-PANEL-RELATIONSHIP",
+      "wcag": "1.3.1 A",
+      "severity": "moderate",
+      "location": "src/components/ConstructionFilm.jsx:80-96",
+      "summary": "The phase controls use tablist and tab roles but have no associated tabpanel or aria-controls relationship.",
+      "fix": "Either implement the complete tab pattern, including a labelled panel, valid aria-controls references, and expected tab keyboard behavior, or use a labelled native radio group for choosing one construction phase.",
+      "evidence": "role=\"tablist\" contains role=\"tab\" buttons with aria-selected, but no tabpanel is rendered."
+    },
+    {
+      "rule": "ARIA-TAB-PANEL-RELATIONSHIP",
+      "wcag": "1.3.1 A",
+      "severity": "moderate",
+      "location": "src/pages/Home.jsx:174-202",
+      "summary": "The paths tablist changes the displayed content but its tabs are not programmatically associated with a tabpanel.",
+      "fix": "Add a tabpanel with an id and aria-labelledby, connect each tab using aria-controls, and implement tab keyboard navigation; alternatively, use native buttons without tab roles.",
+      "evidence": "role=\"tablist\" and role=\"tab\"/aria-selected buttons update the path detail, which has no tabpanel role or association."
+    }
+  ]
+}
