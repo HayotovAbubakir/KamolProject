@@ -1,5 +1,9 @@
 import { pushNotification } from './db.js'
 import {
+  isAllowedOwnerTelegramUser,
+  ownerNotifyChatIds,
+} from './telegram-owner.js'
+import {
   ensureTelegramSalesSchema,
   ensureWebhookReceivesButtons,
   handleOwnerTelegramMessage,
@@ -123,35 +127,34 @@ export async function getTelegramBotUsername(env) {
   return String(bot.username)
 }
 
-export function isAuthorizedPaymentCallback(callback, ownerChatId, ownerUserId = '') {
+export function isAuthorizedPaymentCallback(env, callback) {
   const message = callback?.message
-  const expectedUserId = String(ownerUserId || (
-    message?.chat?.type === 'private' ? ownerChatId : ''
-  )).trim()
-  return Boolean(
-    message
-    && String(message.chat?.id || '') === String(ownerChatId || '')
-    && expectedUserId
-    && String(callback?.from?.id || '') === expectedUserId,
-  )
+  if (!message) return false
+  const chats = new Set(ownerNotifyChatIds(env))
+  if (!chats.has(String(message.chat?.id || ''))) return false
+  const allowed = isAllowedOwnerTelegramUser(env, callback?.from?.id)
+  if (allowed === true) return true
+  if (allowed === false) return false
+  return message.chat?.type !== 'private' && !callback?.from?.is_bot
+}
+
+async function notifyOwnerChats(env, text) {
+  const token = String(env.TELEGRAM_BOT_TOKEN || '').trim()
+  for (const chatId of ownerNotifyChatIds(env)) {
+    await sendTelegram(token, chatId, text)
+  }
 }
 
 export async function notifyProjectOrder(env, order) {
-  const token = String(env.TELEGRAM_BOT_TOKEN || '').trim()
-  const chatId = String(env.TELEGRAM_CHAT_ID || '').trim()
-  await sendTelegram(token, chatId, orderText(order))
+  await notifyOwnerChats(env, orderText(order))
 }
 
 export async function notifyOwnerContact(env, contact) {
-  const token = String(env.TELEGRAM_BOT_TOKEN || '').trim()
-  const chatId = String(env.TELEGRAM_CHAT_ID || '').trim()
-  await sendTelegram(token, chatId, contactText(contact))
+  await notifyOwnerChats(env, contactText(contact))
 }
 
 export async function notifyOwnerChat(env, message) {
-  const token = String(env.TELEGRAM_BOT_TOKEN || '').trim()
-  const chatId = String(env.TELEGRAM_CHAT_ID || '').trim()
-  await sendTelegram(token, chatId, chatText(message))
+  await notifyOwnerChats(env, chatText(message))
 }
 
 async function handlePaymentStart(env, token, message) {
@@ -251,8 +254,8 @@ async function handlePaymentStart(env, token, message) {
 
 async function notifyOwnerOfReceipt(env, payment) {
   if (payment.owner_notified_at) return
-  const ownerChatId = String(env.TELEGRAM_CHAT_ID || '').trim()
-  if (!ownerChatId) throw new Error('telegram_owner_chat_not_configured')
+  const chats = ownerNotifyChatIds(env)
+  if (!chats.length) throw new Error('telegram_owner_chat_not_configured')
 
   const order = await env.DB.prepare(
     `SELECT o.id, o.total, o.payload, u.public_id, u.first_name, u.last_name, u.login, u.phone
@@ -289,12 +292,14 @@ async function notifyOwnerOfReceipt(env, payment) {
     ]],
   }
   const method = payment.receipt_kind === 'photo' ? 'sendPhoto' : 'sendDocument'
-  await telegramCall(env.TELEGRAM_BOT_TOKEN, method, {
-    chat_id: ownerChatId,
-    [payment.receipt_kind === 'photo' ? 'photo' : 'document']: payment.receipt_file_id,
-    caption: ownerText.slice(0, 1000),
-    reply_markup: keyboard,
-  })
+  for (const chatId of chats) {
+    await telegramCall(env.TELEGRAM_BOT_TOKEN, method, {
+      chat_id: chatId,
+      [payment.receipt_kind === 'photo' ? 'photo' : 'document']: payment.receipt_file_id,
+      caption: ownerText.slice(0, 1000),
+      reply_markup: keyboard,
+    })
+  }
   await env.DB.prepare(
     'UPDATE manual_payment_requests SET owner_notified_at = ? WHERE order_id = ? AND owner_notified_at IS NULL',
   )
@@ -387,7 +392,7 @@ async function finishPaymentReview(env, callback, fulfillPaidOrder) {
     !action
     || !ownerChatId
     || callbackChatId !== ownerChatId
-    || !isAuthorizedPaymentCallback(callback, ownerChatId, env.TELEGRAM_OWNER_USER_ID)
+    || !isAuthorizedPaymentCallback(env, callback)
   ) {
     await answerCallback(token, callback, 'Tasdiqlash huquqi yo‘q.')
     return

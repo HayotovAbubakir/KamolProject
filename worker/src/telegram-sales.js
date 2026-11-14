@@ -1,5 +1,10 @@
 import { fulfillPaidOrder, pushNotification } from './db.js'
 import { getUsdToUzsRate } from './exchange.js'
+import {
+  isAllowedOwnerTelegramUser,
+  ownerNotifyChatIds,
+  primaryOwnerChatId,
+} from './telegram-owner.js'
 import { OWNER_LOGIN, nowIso, safeDownloadName, uid } from './utils.js'
 
 const SITE_ORIGIN = 'https://kamolproject.com'
@@ -16,7 +21,7 @@ function botToken(env) {
 }
 
 function ownerChatId(env) {
-  return String(env.TELEGRAM_CHAT_ID || '').trim()
+  return primaryOwnerChatId(env)
 }
 
 function money(value) {
@@ -278,20 +283,26 @@ function chatKeyboard(env, userId, extraRows = []) {
 }
 
 async function sendOwnerText(env, userId, text, keyboard) {
-  const chatId = ownerChatId(env)
-  if (!botToken(env) || !chatId) {
+  const chats = ownerNotifyChatIds(env)
+  if (!botToken(env) || !chats.length) {
     console.warn('telegram_not_configured')
     return null
   }
+  let primarySent = null
   try {
-    const sent = await telegramCall(env, 'sendMessage', {
-      chat_id: chatId,
-      text: text.slice(0, 4000),
-      disable_web_page_preview: true,
-      reply_markup: keyboard,
-    })
-    await rememberLink(env, chatId, sent?.message_id, userId)
-    return sent
+    for (const chatId of chats) {
+      const sent = await telegramCall(env, 'sendMessage', {
+        chat_id: chatId,
+        text: text.slice(0, 4000),
+        disable_web_page_preview: true,
+        reply_markup: keyboard,
+      })
+      if (chatId === chats[0]) {
+        primarySent = sent
+        await rememberLink(env, chatId, sent?.message_id, userId)
+      }
+    }
+    return primarySent
   } catch (err) {
     console.warn('telegram_owner_send_failed', err instanceof Error ? err.message : 'send_failed')
     return null
@@ -850,8 +861,9 @@ export async function notifyOwnerSiteChat(env, { userId, name, text, attachmentK
 function isOwnerMessage(env, message) {
   const chatId = ownerChatId(env)
   if (!chatId || String(message?.chat?.id || '') !== chatId) return false
-  const ownerUserId = String(env.TELEGRAM_OWNER_USER_ID || '').trim()
-  if (ownerUserId) return String(message?.from?.id || '') === ownerUserId
+  const allowed = isAllowedOwnerTelegramUser(env, message?.from?.id)
+  if (allowed === false) return false
+  if (allowed === true) return true
   return message.chat.type === 'private' || !message.from?.is_bot
 }
 
@@ -1133,9 +1145,12 @@ async function markCallbackMessage(env, callback, note) {
 
 function isOwnerCallback(env, callback) {
   const chatId = ownerChatId(env)
-  if (!chatId || String(callback?.message?.chat?.id || '') !== chatId) return false
-  const ownerUserId = String(env.TELEGRAM_OWNER_USER_ID || '').trim()
-  if (ownerUserId) return String(callback?.from?.id || '') === ownerUserId
+  const messageChatId = String(callback?.message?.chat?.id || '')
+  const notifyChats = new Set(ownerNotifyChatIds(env))
+  if (!chatId || !notifyChats.has(messageChatId)) return false
+  const allowed = isAllowedOwnerTelegramUser(env, callback?.from?.id)
+  if (allowed === false) return false
+  if (allowed === true) return true
   return !callback?.from?.is_bot
 }
 
