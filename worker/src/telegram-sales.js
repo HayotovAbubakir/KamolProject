@@ -297,10 +297,8 @@ async function sendOwnerText(env, userId, text, keyboard) {
         disable_web_page_preview: true,
         reply_markup: keyboard,
       })
-      if (chatId === chats[0]) {
-        primarySent = sent
-        await rememberLink(env, chatId, sent?.message_id, userId)
-      }
+      if (chatId === chats[0]) primarySent = sent
+      await rememberLink(env, chatId, sent?.message_id, userId)
     }
     return primarySent
   } catch (err) {
@@ -386,23 +384,27 @@ function parsePayload(raw) {
 }
 
 async function sendOwnerWithReceipt(env, userId, text, keyboard, receipt) {
-  const chatId = ownerChatId(env)
-  if (!receipt || !chatId || !botToken(env) || Number(receipt.size || 0) > TELEGRAM_UPLOAD_LIMIT) {
+  const chats = ownerNotifyChatIds(env)
+  if (!receipt || !chats.length || !botToken(env) || Number(receipt.size || 0) > TELEGRAM_UPLOAD_LIMIT) {
     return sendOwnerText(env, userId, text, keyboard)
   }
   try {
     const isImage = /^image\/(jpeg|png|webp)$/i.test(String(receipt.mime || ''))
     const blob = new Blob([receipt.body], { type: receipt.mime || 'application/octet-stream' })
-    const sent = await telegramUpload(
-      env,
-      isImage ? 'sendPhoto' : 'sendDocument',
-      isImage ? 'photo' : 'document',
-      blob,
-      receipt.name || 'chek',
-      { chat_id: chatId, caption: text.slice(0, 1000), reply_markup: keyboard },
-    )
-    await rememberLink(env, chatId, sent?.message_id, userId)
-    return sent
+    let primarySent = null
+    for (const chatId of chats) {
+      const sent = await telegramUpload(
+        env,
+        isImage ? 'sendPhoto' : 'sendDocument',
+        isImage ? 'photo' : 'document',
+        blob,
+        receipt.name || 'chek',
+        { chat_id: chatId, caption: text.slice(0, 1000), reply_markup: keyboard },
+      )
+      if (chatId === chats[0]) primarySent = sent
+      await rememberLink(env, chatId, sent?.message_id, userId)
+    }
+    return primarySent
   } catch (err) {
     console.warn('telegram_receipt_upload_failed', err instanceof Error ? err.message : 'send_failed')
     return sendOwnerText(env, userId, text, keyboard)
@@ -826,10 +828,10 @@ export async function notifyOwnerSiteChat(env, { userId, name, text, attachmentK
   if (body) lines.push('', body.slice(0, 3000))
   lines.push('', 'Javob berish uchun shu xabarga reply qiling.')
   const keyboard = chatKeyboard(env, userId)
-  const chatId = ownerChatId(env)
+  const chats = ownerNotifyChatIds(env)
   if (
     attachmentKey
-    && chatId
+    && chats.length
     && botToken(env)
     && Number(attachmentSize || 0) > 0
     && Number(attachmentSize) <= TELEGRAM_UPLOAD_LIMIT
@@ -839,15 +841,18 @@ export async function notifyOwnerSiteChat(env, { userId, name, text, attachmentK
       if (object) {
         const blob = new Blob([await object.arrayBuffer()], { type: attachmentMime || 'application/octet-stream' })
         const isImage = /^image\/(jpeg|png|webp)$/i.test(String(attachmentMime || ''))
-        const sent = await telegramUpload(
-          env,
-          isImage ? 'sendPhoto' : 'sendDocument',
-          isImage ? 'photo' : 'document',
-          blob,
-          attachmentName || 'file',
-          { chat_id: chatId, caption: lines.join('\n').slice(0, 1000), reply_markup: keyboard },
-        )
-        await rememberLink(env, chatId, sent?.message_id, userId)
+        const caption = lines.join('\n').slice(0, 1000)
+        for (const chatId of chats) {
+          const sent = await telegramUpload(
+            env,
+            isImage ? 'sendPhoto' : 'sendDocument',
+            isImage ? 'photo' : 'document',
+            blob,
+            attachmentName || 'file',
+            { chat_id: chatId, caption, reply_markup: keyboard },
+          )
+          await rememberLink(env, chatId, sent?.message_id, userId)
+        }
         return
       }
     } catch (err) {
@@ -859,8 +864,8 @@ export async function notifyOwnerSiteChat(env, { userId, name, text, attachmentK
 }
 
 function isOwnerMessage(env, message) {
-  const chatId = ownerChatId(env)
-  if (!chatId || String(message?.chat?.id || '') !== chatId) return false
+  const notifyChats = new Set(ownerNotifyChatIds(env))
+  if (!notifyChats.size || !notifyChats.has(String(message?.chat?.id || ''))) return false
   const allowed = isAllowedOwnerTelegramUser(env, message?.from?.id)
   if (allowed === false) return false
   if (allowed === true) return true
