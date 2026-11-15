@@ -589,13 +589,12 @@ async function handleApi(request, env, executionContext) {
     if (phone && await isRateLimited(env, `register-phone:${phone}`, 5, 3600)) {
       return tooManyRequests()
     }
-    if (!email) return error(400, 'invalid_email')
     if (!cleanLogin) return error(400, 'invalid_login')
     if (!/^[A-Z]{2}$/.test(country)) return error(400, 'country_required')
     if (!firstName || !lastName || password.length < 8) return error(400, 'validation')
-    if (country === 'UZ' && !phone) {
-      return error(400, 'phone')
-    }
+    const uzPhoneOnly = country === 'UZ'
+    if (uzPhoneOnly && !phone) return error(400, 'phone')
+    if (!uzPhoneOnly && !email) return error(400, 'invalid_email')
     if (rawPhone && country !== 'UZ') return error(400, 'phone_country_not_supported')
     if (rawPhone && !phone) return error(400, 'phone')
     if (phone && (!String(env.ESKIZ_EMAIL || '').trim() || !String(env.ESKIZ_PASSWORD || '').trim())) {
@@ -610,21 +609,24 @@ async function handleApi(request, env, executionContext) {
       .first()
     if (loginTaken) return error(409, 'login_exists')
 
+    const accountEmail = uzPhoneOnly && !email
+      ? `${phone.replace(/\D/g, '')}@phone.kamolproject.local`
+      : email
     const emailTaken = await env.DB.prepare(
       `SELECT id FROM users WHERE email = ? OR login = ?`,
     )
-      .bind(email, email)
+      .bind(accountEmail, accountEmail)
       .first()
     if (emailTaken) return error(409, 'email_exists')
 
-    const code = randomVerificationCode()
-    const codeHash = await hashVerificationCode(code, email)
+    const code = uzPhoneOnly ? '' : randomVerificationCode()
+    const codeHash = uzPhoneOnly ? '' : await hashVerificationCode(code, accountEmail)
     const passwordHash = await hashPassword(password)
     const pendingId = uid('rp')
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString()
     const createdAt = nowIso()
 
-    await env.DB.prepare('DELETE FROM registration_pending WHERE email = ?').bind(email).run()
+    await env.DB.prepare('DELETE FROM registration_pending WHERE email = ?').bind(accountEmail).run()
     await env.DB.prepare(
       `INSERT INTO registration_pending
         (id, email, login, first_name, last_name, phone, country, password_hash, code_hash, attempts, expires_at, created_at)
@@ -632,7 +634,7 @@ async function handleApi(request, env, executionContext) {
     )
       .bind(
         pendingId,
-        email,
+        accountEmail,
         cleanLogin,
         firstName,
         lastName,
@@ -645,10 +647,12 @@ async function handleApi(request, env, executionContext) {
       )
       .run()
 
-    const sent = await sendRegisterCodeEmail(env, { to: email, code, locale })
-    if (!sent.ok) {
-      await env.DB.prepare('DELETE FROM registration_pending WHERE id = ?').bind(pendingId).run()
-      return error(sent.error === 'email_not_configured' ? 503 : 502, sent.error)
+    if (!uzPhoneOnly) {
+      const sent = await sendRegisterCodeEmail(env, { to: accountEmail, code, locale })
+      if (!sent.ok) {
+        await env.DB.prepare('DELETE FROM registration_pending WHERE id = ?').bind(pendingId).run()
+        return error(sent.error === 'email_not_configured' ? 503 : 502, sent.error)
+      }
     }
     if (phone) {
       const sms = await issueSmsCode(env, {
@@ -663,7 +667,7 @@ async function handleApi(request, env, executionContext) {
       }
     }
 
-    return json({ ok: true, email })
+    return json({ ok: true, email: accountEmail, verifyPhone: Boolean(uzPhoneOnly && phone) })
   }
 
   if (path === '/api/auth/register/complete' && method === 'POST') {
@@ -671,7 +675,8 @@ async function handleApi(request, env, executionContext) {
     if (!body) return error(400, 'validation')
     const email = normalizeEmail(body.email)
     const code = String(body.code || '').trim()
-    if (!email || !/^\d{6}$/.test(code)) return error(400, 'validation')
+    const phoneCode = String(body.phoneCode || '').trim()
+    if (!email) return error(400, 'validation')
     if (await isRateLimited(env, `register-verify:${email}`, 12, 900)) {
       return tooManyRequests()
     }
@@ -680,6 +685,13 @@ async function handleApi(request, env, executionContext) {
       .bind(email)
       .first()
     if (!pending) return error(400, 'code_invalid')
+
+    const uzPhoneOnly = pending.country === 'UZ' && pending.phone && !pending.code_hash
+    if (uzPhoneOnly) {
+      if (!/^\d{6}$/.test(phoneCode)) return error(400, 'phone_code_invalid')
+    } else if (!/^\d{6}$/.test(code)) {
+      return error(400, 'validation')
+    }
     if (new Date(pending.expires_at).getTime() < Date.now()) {
       await env.DB.prepare('DELETE FROM registration_pending WHERE id = ?').bind(pending.id).run()
       return error(400, 'code_expired')
@@ -689,20 +701,8 @@ async function handleApi(request, env, executionContext) {
       return error(429, 'code_invalid')
     }
 
-    const codeHash = await hashVerificationCode(code, email)
-    if (codeHash !== pending.code_hash) {
-      await env.DB.prepare(
-        'UPDATE registration_pending SET attempts = attempts + 1 WHERE id = ?',
-      )
-        .bind(pending.id)
-        .run()
-      return error(400, 'code_invalid')
-    }
-
     let phoneVerifiedAt = null
-    if (pending.phone) {
-      const phoneCode = String(body.phoneCode || '').trim()
-      if (!/^\d{6}$/.test(phoneCode)) return error(400, 'phone_code_invalid')
+    if (uzPhoneOnly) {
       const phoneVerification = await consumeSmsCode(env, {
         phone: pending.phone,
         purpose: 'register',
@@ -710,6 +710,27 @@ async function handleApi(request, env, executionContext) {
       })
       if (!phoneVerification.ok) return error(400, phoneVerification.error)
       phoneVerifiedAt = nowIso()
+    } else {
+      const codeHash = await hashVerificationCode(code, email)
+      if (codeHash !== pending.code_hash) {
+        await env.DB.prepare(
+          'UPDATE registration_pending SET attempts = attempts + 1 WHERE id = ?',
+        )
+          .bind(pending.id)
+          .run()
+        return error(400, 'code_invalid')
+      }
+      if (pending.phone) {
+        const phoneCode = String(body.phoneCode || '').trim()
+        if (!/^\d{6}$/.test(phoneCode)) return error(400, 'phone_code_invalid')
+        const phoneVerification = await consumeSmsCode(env, {
+          phone: pending.phone,
+          purpose: 'register',
+          code: phoneCode,
+        })
+        if (!phoneVerification.ok) return error(400, phoneVerification.error)
+        phoneVerifiedAt = nowIso()
+      }
     }
 
     const loginTaken = await env.DB.prepare('SELECT id FROM users WHERE login = ?')

@@ -137,16 +137,28 @@ export default function MobileDock() {
                 ))}
               </div>
             ) : (
-              <button
-                type="button"
-                className="btn btn-primary btn-block"
-                onClick={() => {
-                  setMoreOpen(false)
-                  openAuth('login')
-                }}
-              >
-                {t('nav.signIn')}
-              </button>
+              <div className="account-guest-auth">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-block"
+                  onClick={() => {
+                    setMoreOpen(false)
+                    openAuth('register')
+                  }}
+                >
+                  {t('auth.register')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-block"
+                  onClick={() => {
+                    setMoreOpen(false)
+                    openAuth('login')
+                  }}
+                >
+                  {t('nav.signIn')}
+                </button>
+              </div>
             )}
           </div>
         </ModalPortal>

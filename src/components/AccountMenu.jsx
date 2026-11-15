@@ -117,16 +117,28 @@ export default function AccountMenu() {
             </div>
           </Link>
           ) : (
-            <button
-              type="button"
-              className="btn btn-primary btn-block account-guest-signin"
-              onClick={() => {
-                setOpen(false)
-                openAuth('login')
-              }}
-            >
-              {t('nav.signIn')}
-            </button>
+            <div className="account-guest-auth">
+              <button
+                type="button"
+                className="btn btn-secondary btn-block"
+                onClick={() => {
+                  setOpen(false)
+                  openAuth('register')
+                }}
+              >
+                {t('auth.register')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                onClick={() => {
+                  setOpen(false)
+                  openAuth('login')
+                }}
+              >
+                {t('nav.signIn')}
+              </button>
+            </div>
           )}
 
           {isAuthenticated ? (

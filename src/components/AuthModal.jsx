@@ -81,6 +81,7 @@ export default function AuthModal() {
   const [registerStep, setRegisterStep] = useState('details')
   const [pendingEmail, setPendingEmail] = useState('')
   const [pendingPhone, setPendingPhone] = useState('')
+  const [registerVerifyPhone, setRegisterVerifyPhone] = useState(false)
   const [resetStep, setResetStep] = useState('closed')
   const [resetPhone, setResetPhone] = useState('')
   const [resetCode, setResetCode] = useState('')
@@ -143,6 +144,7 @@ export default function AuthModal() {
     setRegisterStep('details')
     setPendingEmail('')
     setPendingPhone('')
+    setRegisterVerifyPhone(false)
     setResetStep('closed')
     setPhoneLoginStep('closed')
     switchAuthMode(mode)
@@ -255,7 +257,7 @@ export default function AuthModal() {
     if (registerStep === 'verify') {
       const result = await completeRegister({
         email: pendingEmail,
-        code: form.code,
+        code: registerVerifyPhone ? '' : form.code,
         phoneCode: form.phoneCode,
       })
       setBusy(false)
@@ -269,8 +271,9 @@ export default function AuthModal() {
       setError(mapRegisterError(result.error))
       return
     }
-    setPendingEmail(String(form.email || '').trim().toLowerCase())
+    setPendingEmail(String(result.email || form.email || '').trim().toLowerCase())
     setPendingPhone(registerPayload.phone)
+    setRegisterVerifyPhone(Boolean(result.verifyPhone))
     setRegisterStep('verify')
     setForm((prev) => ({ ...prev, code: '', phoneCode: '' }))
   }
@@ -323,6 +326,30 @@ export default function AuthModal() {
         </button>
 
         <img className="auth-logo" src="/kamol-project-logo.png" alt="Kamol Project" />
+        {!isReset && !isPhoneLogin ? (
+          <div className="auth-tabs" role="tablist" aria-label={t('auth.welcome')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isLogin}
+              className={isLogin ? 'is-active' : ''}
+              onClick={() => changeMode('login')}
+              disabled={busy}
+            >
+              {t('auth.loginButton')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isLogin}
+              className={!isLogin ? 'is-active' : ''}
+              onClick={() => changeMode('register')}
+              disabled={busy}
+            >
+              {t('auth.register')}
+            </button>
+          </div>
+        ) : null}
         <h2 id="auth-title" className="modal-title">
           {isReset
             ? t('auth.resetTitle')
@@ -339,8 +366,12 @@ export default function AuthModal() {
             : isLogin
             ? t('auth.loginSubtitle')
             : registerStep === 'verify'
-                ? t('auth.verifySubtitle').replace('{email}', pendingEmail)
-              : t('auth.registerSubtitle')}
+                ? registerVerifyPhone
+                  ? t('auth.verifyPhoneSubtitle').replace('{phone}', maskPhone(pendingPhone))
+                  : t('auth.verifySubtitle').replace('{email}', pendingEmail)
+              : requiresPhone
+                ? t('auth.registerSubtitleUz')
+                : t('auth.registerSubtitleAbroad')}
           </p>
         ) : phoneLoginStep === 'verify' ? (
           <p className="modal-subtitle auth-phone-code-info" aria-live="polite">
@@ -488,24 +519,8 @@ export default function AuthModal() {
 
           {!isReset && !isLogin && registerStep === 'verify' ? (
             <>
-              <div className="field">
-                <label htmlFor="auth-code">{t('auth.verifyCode')}</label>
-                <input
-                  id="auth-code"
-                  name="code"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  pattern="\d{6}"
-                  maxLength={6}
-                  value={form.code}
-                  onChange={setField('code')}
-                  placeholder="123456"
-                  required
-                />
-              </div>
-              {pendingPhone ? (
-                <div className="field">
+              {registerVerifyPhone ? (
+                <div className="field auth-phone-code-field">
                   <label htmlFor="auth-register-phone-code">{t('auth.verifyPhoneCode')}</label>
                   <input
                     id="auth-register-phone-code"
@@ -521,7 +536,24 @@ export default function AuthModal() {
                     required
                   />
                 </div>
-              ) : null}
+              ) : (
+                <div className="field">
+                  <label htmlFor="auth-code">{t('auth.verifyCode')}</label>
+                  <input
+                    id="auth-code"
+                    name="code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="\d{6}"
+                    maxLength={6}
+                    value={form.code}
+                    onChange={setField('code')}
+                    placeholder="123456"
+                    required
+                  />
+                </div>
+              )}
               <button
                 type="button"
                 className="auth-resend-link"
@@ -604,19 +636,21 @@ export default function AuthModal() {
                   />
                 </div>
               ) : null}
-              <div className="field">
-                <label htmlFor="auth-email">{t('auth.email')}</label>
-                <input
-                  id="auth-email"
-                  name="email"
-                  type="email"
-                  value={form.email}
-                  onChange={setField('email')}
-                  placeholder="siz@example.com"
-                  autoComplete="email"
-                  required
-                />
-              </div>
+              {!requiresPhone ? (
+                <div className="field">
+                  <label htmlFor="auth-email">{t('auth.email')}</label>
+                  <input
+                    id="auth-email"
+                    name="email"
+                    type="email"
+                    value={form.email}
+                    onChange={setField('email')}
+                    placeholder="siz@example.com"
+                    autoComplete="email"
+                    required
+                  />
+                </div>
+              ) : null}
               <div className="field">
                 <label htmlFor="auth-username">{t('auth.username')}</label>
                 <input
@@ -769,16 +803,6 @@ export default function AuthModal() {
                 : t('auth.sendCode')}
           </button>
         </form>
-        {!isReset && !isPhoneLogin ? <p className="auth-switch">
-          {isLogin ? t('auth.new') : t('auth.already')}
-          <button
-            type="button"
-            onClick={() => changeMode(isLogin ? 'register' : 'login')}
-            disabled={busy}
-          >
-            {isLogin ? t('auth.register') : t('auth.loginButton')}
-          </button>
-        </p> : null}
       </div>
     </div>
     </ModalPortal>

@@ -550,19 +550,25 @@ export function AppProvider({ children }) {
     const cleanPhone = phone ? normalizeUzPhone(phone) : null
     if (requiresPhone && !normalizeUzPhone(phone)) return { ok: false, error: 'phone' }
     if (phone && !cleanPhone) return { ok: false, error: 'phone' }
+    const cleanEmail = String(email || '').trim().toLowerCase()
+    if (!requiresPhone && !cleanEmail) return { ok: false, error: 'invalid_email' }
     return runBusy(async () => {
       try {
-        await api.registerStart({
+        const data = await api.registerStart({
           firstName,
           lastName,
           phone: cleanPhone || '',
           country: selectedCountry,
-          email,
+          email: requiresPhone ? '' : cleanEmail,
           login,
           password,
           locale,
         })
-        return { ok: true }
+        return {
+          ok: true,
+          email: String(data?.email || cleanEmail || '').trim().toLowerCase(),
+          verifyPhone: Boolean(data?.verifyPhone),
+        }
       } catch (err) {
         return { ok: false, error: err.code || 'validation' }
       }
