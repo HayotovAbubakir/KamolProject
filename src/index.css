@@ -11928,6 +11928,25 @@ body.chat-drag-select * {
     transform 0.55s var(--ease-out);
 }
 
+.project-detail-more {
+  margin-top: 3.5rem;
+  padding-top: 2rem;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+.project-detail-more-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.project-detail-more-head h2 {
+  margin: 0;
+  font-size: clamp(1.35rem, 2.5vw, 1.75rem);
+}
+
 .project-detail-back {
   display: inline-flex;
   align-items: center;

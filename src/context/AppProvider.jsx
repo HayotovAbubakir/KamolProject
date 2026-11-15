@@ -175,7 +175,7 @@ function withRole(user) {
 
 function userNeedsEmailCode(user) {
   if (!user || user.role === 'owner') return false
-  return user.provider === 'google' && (!user.hasPassword || !user.emailVerified)
+  return user.provider === 'google' && !user.hasPassword
 }
 
 export function AppProvider({ children }) {

@@ -10,6 +10,7 @@ import { isPreviewable, projectAttachments, fileChipLabel } from '../lib/project
 import { styleLabel } from '../lib/styles'
 import { withImageWidth } from '../lib/imageVariants'
 import SocialRail from '../components/SocialRail'
+import PlanCard from '../components/PlanCard'
 
 const galleryImageCache = new Map()
 
@@ -151,6 +152,33 @@ export default function ProjectDetail() {
       (file) => purchased || isOwner || (file.showBeforePurchase && isPreviewable(file)),
     )
     : []
+
+  const planCategoryCopy = useMemo(
+    () => ({
+      interior: t('home.path.interior.title'),
+      exterior: t('home.path.exterior.title'),
+      technical: t('home.path.technical.title'),
+    }),
+    [t],
+  )
+
+  const moreProjects = useMemo(() => {
+    if (!project) return []
+    const pool = projects.filter((item) => item.id !== project.id && item.category !== 'technical')
+    return pool
+      .map((item) => ({
+        item,
+        score:
+          (item.category === project.category ? 2 : 0)
+          + (item.style === project.style ? 1 : 0),
+      }))
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score
+        return Number(b.item.likesCount || 0) - Number(a.item.likesCount || 0)
+      })
+      .slice(0, 6)
+      .map((entry) => entry.item)
+  }, [project, projects])
 
   const description = project?.description?.[locale] || project?.description?.uz || ''
   const current = gallery[active] || withImageWidth(project?.coverImage, 1280) || ''
@@ -645,6 +673,43 @@ export default function ProjectDetail() {
           </div>
         </Reveal>
       </div>
+
+      {moreProjects.length ? (
+        <Reveal className="project-detail-more">
+          <div className="project-detail-more-head">
+            <h2>{t('projects.moreTitle')}</h2>
+            <Link to="/projects" className="text-arrow-link">
+              {t('projects.moreAll')}
+            </Link>
+          </div>
+          <div className="plan-grid">
+            {moreProjects.map((item) => (
+              <PlanCard
+                key={item.id}
+                project={item}
+                locale={locale}
+                t={t}
+                copy={planCategoryCopy}
+                saved={savedIds.includes(item.id)}
+                purchased={hasPurchased(item.id)}
+                isOwner={isOwner}
+                onAddCart={() =>
+                  addToCart({
+                    id: item.id,
+                    name: item.name,
+                    price: item.price || 1800,
+                    quantity: 1,
+                    tone: item.tone,
+                    coverImage: item.coverImage || '',
+                  })
+                }
+                onToggleSave={() => toggleSaved(item.id)}
+                onDownloadFile={(file) => downloadProjectFile(item, file)}
+              />
+            ))}
+          </div>
+        </Reveal>
+      ) : null}
     </div>
   )
 }

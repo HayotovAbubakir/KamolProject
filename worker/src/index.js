@@ -1012,11 +1012,12 @@ async function handleApi(request, env, executionContext) {
       .bind(profile.sub, loginKey)
       .first()
 
+    const oauthEmailVerified = profile.email_verified !== false ? 1 : 0
     if (!googleUser) {
       const id = `g-${profile.sub}`
       await env.DB.prepare(
         `INSERT INTO users (id, login, email, first_name, last_name, phone, country, password_hash, provider, role, picture, google_id, email_verified, created_at)
-         VALUES (?, ?, ?, ?, ?, '', ?, '', 'google', 'user', ?, ?, 0, ?)`,
+         VALUES (?, ?, ?, ?, ?, '', ?, '', 'google', 'user', ?, ?, ?, ?)`,
       )
         .bind(
           id,
@@ -1027,6 +1028,7 @@ async function handleApi(request, env, executionContext) {
           country || null,
           profile.picture || '',
           profile.sub,
+          oauthEmailVerified,
           nowIso(),
         )
         .run()
@@ -1039,7 +1041,8 @@ async function handleApi(request, env, executionContext) {
     } else {
       await env.DB.prepare(
         `UPDATE users SET google_id = ?, first_name = ?, last_name = ?, picture = ?, login = ?,
-           country = COALESCE(NULLIF(country, ''), ?)
+           country = COALESCE(NULLIF(country, ''), ?),
+           email_verified = CASE WHEN ? = 1 THEN 1 ELSE email_verified END
          WHERE id = ? AND login != ?`,
       )
         .bind(
@@ -1049,6 +1052,7 @@ async function handleApi(request, env, executionContext) {
           profile.picture || googleUser.picture || '',
           loginKey,
           country || null,
+          oauthEmailVerified,
           googleUser.id,
           OWNER_LOGIN,
         )
@@ -1059,23 +1063,18 @@ async function handleApi(request, env, executionContext) {
     }
 
     const session = await createSession(env, googleUser.id)
-    const needsPassword = !String(googleUser.password_hash || '').trim()
-    const needsEmailCode = Number(googleUser.email_verified) !== 1
-    let emailSent = true
-    let emailError = null
-    if (needsEmailCode && !needsPassword) {
-      const sent = await issueEmailCode(env, googleUser, String(body?.locale || 'uz'), { force: true })
-      emailSent = Boolean(sent.ok)
-      emailError = sent.ok ? null : sent.error || 'email_send_failed'
-    }
+    const refreshedUser = await env.DB.prepare('SELECT * FROM users WHERE id = ?')
+      .bind(googleUser.id)
+      .first()
+    const needsPassword = !String(refreshedUser.password_hash || '').trim()
     return json(
       {
         ok: true,
-        user: (await import('./utils.js')).safeUser(googleUser),
+        user: (await import('./utils.js')).safeUser(refreshedUser),
         needsPassword,
-        needsEmailCode,
-        emailSent,
-        emailError,
+        needsEmailCode: false,
+        emailSent: true,
+        emailError: null,
       },
       200,
       { 'Set-Cookie': sessionCookie(session.token, SESSION_DAYS * 86400, secure) },
