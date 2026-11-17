@@ -1201,10 +1201,25 @@ async function handleApi(request, env, executionContext) {
       return error(400, 'phone_verification_required')
     }
     const region = body?.region != null ? String(body.region).trim().slice(0, 80) : null
+    let nextLogin = null
+    if (body?.login != null && String(body.login).trim()) {
+      if (user.login === OWNER_LOGIN || user.role === 'owner') return error(400, 'validation')
+      const cleanLogin = normalizeLoginUsername(body.login)
+      if (!cleanLogin) return error(400, 'invalid_login')
+      if (cleanLogin === OWNER_LOGIN) return error(400, 'login_exists')
+      if (cleanLogin !== String(user.login || '').toLowerCase()) {
+        const taken = await env.DB.prepare('SELECT id FROM users WHERE login = ? AND id != ?')
+          .bind(cleanLogin, user.id)
+          .first()
+        if (taken) return error(409, 'login_exists')
+        nextLogin = cleanLogin
+      }
+    }
     await env.DB.prepare(
       `UPDATE users SET
         first_name = COALESCE(?, first_name),
         last_name = COALESCE(?, last_name),
+        login = COALESCE(?, login),
         phone = CASE WHEN ? THEN ? ELSE phone END,
         phone_verified_at = CASE WHEN ? THEN ? ELSE phone_verified_at END,
         region = COALESCE(?, region),
@@ -1214,6 +1229,7 @@ async function handleApi(request, env, executionContext) {
       .bind(
         body?.firstName != null ? String(body.firstName).trim() : null,
         body?.lastName != null ? String(body.lastName).trim() : null,
+        nextLogin,
         hasPhone ? 1 : 0,
         phone,
         updatePhoneVerification ? 1 : 0,

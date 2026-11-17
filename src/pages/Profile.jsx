@@ -37,6 +37,7 @@ function profileFormFromUser(user) {
     phone: user?.phone || '',
     region: user?.region || '',
     country: user?.country || (String(user?.phone || '').startsWith('+998') ? 'UZ' : browserCountryHint()),
+    login: String(user?.login || '').includes('@') ? '' : (user?.login || ''),
   }
 }
 
@@ -160,6 +161,7 @@ export default function Profile() {
 
     const result = await updateProfile({
       ...form,
+      login: String(form.login || '').trim(),
       phone: phoneRequired ? normalizedPhone || '' : undefined,
       phoneCode: phoneCodeValue,
     })
@@ -176,6 +178,10 @@ export default function Profile() {
             ? t('auth.errorPhoneExists')
             : result?.error === 'phone_verification_required'
               ? t('auth.errorPhoneVerificationRequired')
+              : result?.error === 'invalid_login'
+                ? t('auth.errorLoginFormat')
+                : result?.error === 'login_exists'
+                  ? t('auth.errorLoginExists')
                 : t('auth.errorValidation'),
       )
       return
@@ -254,6 +260,18 @@ export default function Profile() {
               />
             </label>
           </div>
+          <label className="field">
+            <span>{t('auth.username')}</span>
+            <input
+              value={form.login}
+              onChange={(e) => setForm((prev) => ({ ...prev, login: e.target.value }))}
+              placeholder={t('auth.usernamePlaceholder')}
+              autoComplete="username"
+              minLength={3}
+              maxLength={32}
+              required
+            />
+          </label>
           <div className={`field-row${phoneRequired ? '' : ' profile-contact-email-only'}`}>
             {phoneRequired ? (
               <label className="field">
