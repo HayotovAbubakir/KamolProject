@@ -318,18 +318,43 @@ export function AppProvider({ children }) {
     }
   }, [])
 
+  const upsertProject = useCallback((nextProject) => {
+    if (!nextProject?.id) return
+    setProjects((list) => {
+      const exists = list.some((item) => item.id === nextProject.id)
+      const merged = exists
+        ? list.map((item) => (item.id === nextProject.id ? nextProject : item))
+        : [nextProject, ...list]
+      writeCachedProjects(merged)
+      return merged
+    })
+  }, [])
+
+  const refreshPurchasedProjects = useCallback(async (ids) => {
+    const projectIds = [...new Set((ids || []).filter(Boolean))]
+    if (!projectIds.length) return
+    const results = await Promise.all(
+      projectIds.map((projectId) => api.project(projectId).catch(() => null)),
+    )
+    results.forEach((data) => {
+      if (data?.project) upsertProject(data.project)
+    })
+  }, [upsertProject])
+
   const refreshPurchases = useCallback(async () => {
     try {
       const data = await api.getPurchases()
+      const ids = data.ids || []
       setPurchases(data.purchases || [])
-      setPurchasedIds(data.ids || [])
+      setPurchasedIds(ids)
+      await refreshPurchasedProjects(ids)
       return data
     } catch {
       setPurchases([])
       setPurchasedIds([])
       return { purchases: [], ids: [] }
     }
-  }, [])
+  }, [refreshPurchasedProjects])
 
   const handoverSeenRef = useRef('')
   useEffect(() => {
@@ -1543,6 +1568,57 @@ export function AppProvider({ children }) {
     }
   }, [isOwner, locale, openAuth, purchasedIds, runBusy, showToast, user])
 
+  const downloadProjectBundle = useCallback(async (project) => {
+    if (!project?.id) return false
+    if (!user) {
+      openAuth('login')
+      showToast(translate(locale, 'toast.needAuth'), 'error')
+      return false
+    }
+    if (!purchasedIds.includes(project.id) && !isOwner) {
+      showToast(translate(locale, 'toast.purchaseRequired'), 'error')
+      return false
+    }
+    return runBusy(async () => {
+      try {
+        const res = await api.projectBundle(project.id)
+        if (!res.ok) {
+          let code = 'request_failed'
+          try {
+            const data = await res.json()
+            code = data?.error || code
+          } catch {
+            /* ignore */
+          }
+          if (code === 'bundle_too_large') {
+            showToast(translate(locale, 'projects.bundleTooLarge'), 'error')
+          } else if (code === 'purchase_required') {
+            showToast(translate(locale, 'toast.purchaseRequired'), 'error')
+          } else {
+            showToast(translate(locale, 'projects.noFile'), 'error')
+          }
+          return false
+        }
+        const blob = await res.blob()
+        const slug = String(project.name || 'loyiha').replace(/[^\w.-]+/g, '-').slice(0, 60)
+        const fileName = `${slug || 'loyiha'}-fayllar.zip`
+        const url = URL.createObjectURL(blob)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = fileName
+        document.body.appendChild(anchor)
+        anchor.click()
+        anchor.remove()
+        URL.revokeObjectURL(url)
+        showToast(translate(locale, 'projects.bundleReady'))
+        return true
+      } catch {
+        showToast(translate(locale, 'projects.noFile'), 'error')
+        return false
+      }
+    })
+  }, [isOwner, locale, openAuth, purchasedIds, runBusy, showToast, user])
+
   const listUsers = useCallback(() => {
     if (!isOwner) return []
     return adminUsers
@@ -1804,9 +1880,11 @@ export function AppProvider({ children }) {
     reorderProjectGallery,
     removeProject,
     downloadProjectFile,
+    downloadProjectBundle,
     filePreview,
     closeFilePreview,
     updateProject,
+    upsertProject,
     listUsers,
     grantProjectToUser,
     revokeProjectFromUser,
@@ -1884,9 +1962,11 @@ export function AppProvider({ children }) {
     reorderProjectGallery,
     removeProject,
     downloadProjectFile,
+    downloadProjectBundle,
     filePreview,
     closeFilePreview,
     updateProject,
+    upsertProject,
     listUsers,
     grantProjectToUser,
     revokeProjectFromUser,

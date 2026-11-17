@@ -68,6 +68,8 @@ export const api = {
 
   projects: () => request('/api/projects'),
   project: (id) => request(`/api/projects/${encodeURIComponent(id)}`),
+  projectBundle: (id) =>
+    fetch(`/api/projects/${encodeURIComponent(id)}/bundle`, { credentials: 'include' }),
   social: () => request('/api/social'),
   socialInteractions: (mediaId) =>
     request(`/api/social/media/${encodeURIComponent(mediaId)}/interactions`),

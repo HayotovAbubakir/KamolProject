@@ -13,6 +13,7 @@ export default function Purchases() {
     isOwner,
     openAuth,
     downloadProjectFile,
+    downloadProjectBundle,
     refreshPurchases,
     purchases,
     showToast,
@@ -152,6 +153,13 @@ export default function Purchases() {
                       </span>
                     </div>
                     {description ? <p className="price">{description}</p> : null}
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-block"
+                      onClick={() => downloadProjectBundle(project)}
+                    >
+                      {t('projects.downloadAll')}
+                    </button>
                     <div className="plan-card-files">
                       {projectAttachments(project).map((file) => (
                         <button

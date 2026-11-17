@@ -90,6 +90,7 @@ import {
 import { normalizePhone, normalizeUzPhone } from './phone.js'
 import { detectRequestCountry } from './country.js'
 import { filterProjectFiles, isRegisteredProjectCover } from './access.js'
+import { buildProjectBundle } from './project-bundle.js'
 import {
   expectedUploadPartCount,
   expectedUploadPartSize,
@@ -2052,6 +2053,28 @@ async function handleApi(request, env, executionContext) {
       .bind(upload.project_id)
       .first()
     return json({ ok: true, fileId, project: row ? await mapProject(env, row, user?.id || '') : null })
+  }
+
+  const projectBundle = path.match(/^\/api\/projects\/([^/]+)\/bundle$/)
+  if (projectBundle && method === 'GET') {
+    const denied = requireUser(user)
+    if (denied) return denied
+    const projectId = decodeURIComponent(projectBundle[1])
+    const built = await buildProjectBundle(env, projectId, user)
+    if (!built.ok) {
+      if (built.error === 'purchase_required') return error(403, built.error)
+      if (built.error === 'bundle_too_large') return error(413, built.error)
+      if (built.error === 'not_found') return error(404, built.error)
+      return error(400, built.error || 'validation')
+    }
+    return new Response(built.body, {
+      headers: {
+        'content-type': 'application/zip',
+        'content-disposition': `attachment; filename="${safeDownloadName(built.fileName)}"`,
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      },
+    })
   }
 
   const projectOne = path.match(/^\/api\/projects\/([^/]+)$/)

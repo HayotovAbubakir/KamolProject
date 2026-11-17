@@ -52,6 +52,8 @@ export default function ProjectDetail() {
     toggleSaved,
     savedIds,
     downloadProjectFile,
+    downloadProjectBundle,
+    upsertProject,
     hasPurchased,
     isOwner,
     ready,
@@ -60,7 +62,7 @@ export default function ProjectDetail() {
   } = useApp()
   const fromList = projects.find((item) => item.id === id)
   const [fetchedProject, setFetchedProject] = useState(null)
-  const project = fromList || (fetchedProject?.id === id ? fetchedProject : null)
+  const project = (fetchedProject?.id === id && fetchedProject) || fromList || null
   const [active, setActive] = useState(0)
   const [imageState, setImageState] = useState({ src: '', status: 'loading', attempt: 0 })
   const [isLiking, setIsLiking] = useState(false)
@@ -69,7 +71,8 @@ export default function ProjectDetail() {
   const [slideDirection, setSlideDirection] = useState(1)
   const dragRef = useRef(null)
   const suppressClickRef = useRef(false)
-  const purchased = Boolean(project && hasPurchased(project.id))
+  const owned = Boolean(id && hasPurchased(id))
+  const purchased = Boolean(project && (owned || isOwner))
   const [requestOpen, setRequestOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const closeHandover = useCallback(() => {
@@ -102,19 +105,33 @@ export default function ProjectDetail() {
   }
 
   useEffect(() => {
-    if (fromList) return undefined
+    if (!id) return undefined
+    const shouldFetch = owned || !fromList
+    if (!shouldFetch) return undefined
     let cancelled = false
-    api.project(id)
-      .then((data) => {
-        if (!cancelled) setFetchedProject(data.project || null)
-      })
-      .catch(() => {
-        if (!cancelled) setFetchedProject(null)
-      })
+    let retries = 0
+    const load = () => {
+      api.project(id)
+        .then((data) => {
+          if (cancelled || !data?.project) return
+          setFetchedProject(data.project)
+          upsertProject(data.project)
+        })
+        .catch(() => {
+          if (cancelled) return
+          if (owned && retries < 5) {
+            retries += 1
+            window.setTimeout(load, 900)
+          } else if (!fromList) {
+            setFetchedProject(null)
+          }
+        })
+    }
+    load()
     return () => {
       cancelled = true
     }
-  }, [fromList, id])
+  }, [fromList, id, owned, upsertProject])
 
   const gallerySources = useMemo(() => {
     if (!project) return []
@@ -591,6 +608,15 @@ export default function ProjectDetail() {
                   ? t('projects.purchaseFilesTitle')
                   : `${visibleAttachments.length + purchaseImages.length} ${t('projects.purchaseFiles')}`}
               </h2>
+              {purchased ? (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-block project-download-all"
+                  onClick={() => downloadProjectBundle(project)}
+                >
+                  {t('projects.downloadAll')}
+                </button>
+              ) : null}
               <div className="purchase-download-grid">
                 {visibleAttachments.map((file) => (
                   <button
