@@ -9969,6 +9969,12 @@ a.owner-icon-btn {
   background: var(--surface);
 }
 
+.owner-revoke-btn {
+  min-height: 36px;
+  padding: 0.4rem 0.75rem;
+  white-space: nowrap;
+}
+
 .owner-user-owned-thumb,
 .owner-grant-thumb {
   width: 72px;

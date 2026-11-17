@@ -33,7 +33,6 @@ function DetailView({ user, projects, locale }) {
   const [grantingId, setGrantingId] = useState('')
   const [pending, setPending] = useState(null)
   const [busyRevoke, setBusyRevoke] = useState(false)
-  const [wait, setWait] = useState(3)
 
   const owned = useMemo(() => user.purchases || [], [user.purchases])
   const catalog = useMemo(
@@ -50,14 +49,12 @@ function DetailView({ user, projects, locale }) {
 
   useEffect(() => {
     if (!pending) return undefined
-    const timer = window.setInterval(() => setWait((n) => Math.max(0, n - 1)), 1000)
     document.body.classList.add('modal-open')
     const onKey = (e) => {
       if (e.key === 'Escape' && !busyRevoke) setPending(null)
     }
     window.addEventListener('keydown', onKey)
     return () => {
-      window.clearInterval(timer)
       document.body.classList.remove('modal-open')
       window.removeEventListener('keydown', onKey)
     }
@@ -132,14 +129,10 @@ function DetailView({ user, projects, locale }) {
                     </div>
                     <button
                       type="button"
-                      className="owner-icon-btn is-danger"
-                      aria-label={t('owner.revokeTitle')}
-                      onClick={() => {
-                        setPending({ projectId: item.projectId, name })
-                        setWait(3)
-                      }}
+                      className="btn btn-danger owner-revoke-btn"
+                      onClick={() => setPending({ projectId: item.projectId, name })}
                     >
-                      ×
+                      {t('owner.revokeBtn')}
                     </button>
                   </li>
                 )
@@ -196,10 +189,7 @@ function DetailView({ user, projects, locale }) {
       {pending ? (
         <ModalPortal>
           <div className="modal-backdrop confirm-backdrop" onClick={() => {
-            if (!busyRevoke) {
-              setPending(null)
-              setWait(3)
-            }
+            if (!busyRevoke) setPending(null)
           }}>
             <div
               className="confirm-dialog"
@@ -215,20 +205,17 @@ function DetailView({ user, projects, locale }) {
                 {t('owner.revokeConfirm')} <strong>{pending.name}</strong>
               </p>
               <div className="confirm-actions">
-                <button type="button" className="btn btn-secondary" disabled={busyRevoke} onClick={() => {
-                  setPending(null)
-                  setWait(3)
-                }}>
+                <button type="button" className="btn btn-secondary" disabled={busyRevoke} onClick={() => setPending(null)}>
                   {t('owner.dismiss')}
                 </button>
                 <button
                   type="button"
                   className="btn btn-danger"
-                  disabled={wait > 0 || busyRevoke}
+                  disabled={busyRevoke}
                   onClick={confirmRevoke}
                 >
                   {busyRevoke ? <Spinner /> : null}
-                  {wait > 0 ? `${t('owner.deleteYes')} (${wait})` : t('owner.deleteYes')}
+                  {t('owner.revokeBtn')}
                 </button>
               </div>
             </div>
