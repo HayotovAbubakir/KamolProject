@@ -406,6 +406,10 @@ export default function Owner() {
               <span>{t('owner.statCustom')}</span>
             </article>
             <article>
+              <strong>{ownerStats?.soldProjects ?? 0}</strong>
+              <span>{t('owner.statSold')}</span>
+            </article>
+            <article>
               <strong>{ownerStats?.orders ?? 0}</strong>
               <span>{t('owner.statOrders')}</span>
             </article>

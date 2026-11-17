@@ -3471,6 +3471,7 @@ async function handleApi(request, env, executionContext) {
     ).first()
     const orders = await env.DB.prepare('SELECT COUNT(*) AS c FROM orders').first()
     const contact = await env.DB.prepare('SELECT COUNT(*) AS c FROM contact_messages').first()
+    const sold = await env.DB.prepare('SELECT COUNT(*) AS c FROM purchases').first()
     return json({
       ok: true,
       stats: {
@@ -3479,6 +3480,7 @@ async function handleApi(request, env, executionContext) {
         customProjects: Number(custom?.c || 0),
         orders: Number(orders?.c || 0),
         contactMessages: Number(contact?.c || 0),
+        soldProjects: Number(sold?.c || 0),
       },
     })
   }

@@ -1082,6 +1082,7 @@ export async function getWorkspace(env, user, catalog = []) {
         env.DB.prepare('SELECT COUNT(*) AS c FROM projects WHERE is_custom = 1').first(),
         env.DB.prepare('SELECT COUNT(*) AS c FROM orders').first(),
         env.DB.prepare('SELECT COUNT(*) AS c FROM contact_messages').first(),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM purchases').first(),
       ])
     : Promise.resolve(null)
 
@@ -1144,6 +1145,7 @@ export async function getWorkspace(env, user, catalog = []) {
           customProjects: Number(admin[3]?.c || 0),
           orders: Number(admin[4]?.c || 0),
           contactMessages: Number(admin[5]?.c || 0),
+          soldProjects: Number(admin[6]?.c || 0),
         }
       : null,
   }
