@@ -58,49 +58,113 @@ export default function Home() {
     const cursor = ctaCursorRef.current
     if (!section || !cursor || !ctaCursorEnabled()) return undefined
 
+    const MAGNET_MAX = 156
+    const HIT_PAD = { x: 72, top: 48, bottom: 160 }
+    let anchorX = 0
+    let anchorY = 0
     let x = 0
     let y = 0
     let targetX = 0
     let targetY = 0
+    let engaged = false
     let frame = 0
 
-    const render = () => {
-      x += (targetX - x) * 0.22
-      y += (targetY - y) * 0.22
-      cursor.style.transform = `translate3d(${x}px, ${y}px, 0)`
-      if (Math.abs(targetX - x) > 0.3 || Math.abs(targetY - y) > 0.3) {
-        frame = requestAnimationFrame(render)
-      } else {
-        frame = 0
-      }
-    }
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(render)
-    }
-    const handleMove = (event) => {
-      if (event.pointerType !== 'mouse') return
+    const syncAnchor = () => {
+      x = 0
+      y = 0
+      targetX = 0
+      targetY = 0
+      cursor.style.transform = ''
       const rect = cursor.getBoundingClientRect()
-      const restX = rect.left + rect.width / 2 - x
-      const restY = rect.top + rect.height / 2 - y
-      targetX = event.clientX - restX
-      targetY = event.clientY - restY
-      section.classList.add('is-cursor-active')
-      schedule()
+      anchorX = rect.left + rect.width / 2
+      anchorY = rect.top + rect.height / 2
     }
-    const handleLeave = () => {
+
+    const tick = () => {
+      x += (targetX - x) * 0.19
+      y += (targetY - y) * 0.19
+      cursor.style.transform = `translate3d(${x}px, ${y}px, 0)`
+      const settling =
+        Math.hypot(targetX - x, targetY - y) > 0.35 || Math.hypot(targetX, targetY) > 0.35
+      if (engaged || settling) frame = requestAnimationFrame(tick)
+      else frame = 0
+    }
+
+    const ensureTick = () => {
+      if (!frame) frame = requestAnimationFrame(tick)
+    }
+
+    const pointInside = (clientX, clientY) => {
+      const rect = section.getBoundingClientRect()
+      return (
+        clientX >= rect.left - HIT_PAD.x
+        && clientX <= rect.right + HIT_PAD.x
+        && clientY >= rect.top - HIT_PAD.top
+        && clientY <= rect.bottom + HIT_PAD.bottom
+      )
+    }
+
+    const aimAt = (clientX, clientY) => {
+      let dx = clientX - anchorX
+      let dy = clientY - anchorY
+      const distance = Math.hypot(dx, dy)
+      if (distance > MAGNET_MAX) {
+        const scale = MAGNET_MAX / distance
+        dx *= scale
+        dy *= scale
+      }
+      targetX = dx
+      targetY = dy
+      ensureTick()
+    }
+
+    const disengage = () => {
+      if (!engaged) return
+      engaged = false
       targetX = 0
       targetY = 0
       section.classList.remove('is-cursor-active')
-      schedule()
+      cursor.classList.remove('is-magnetic-active')
+      ensureTick()
     }
 
-    section.addEventListener('pointermove', handleMove)
-    section.addEventListener('pointerleave', handleLeave)
+    const onSectionEnter = (event) => {
+      if (event.pointerType !== 'mouse') return
+      engaged = true
+      syncAnchor()
+      section.classList.add('is-cursor-active')
+      cursor.classList.add('is-magnetic-active')
+      aimAt(event.clientX, event.clientY)
+    }
+
+    const onWindowMove = (event) => {
+      if (!engaged || event.pointerType !== 'mouse') return
+      if (!pointInside(event.clientX, event.clientY)) {
+        disengage()
+        return
+      }
+      if (Math.abs(event.clientX - anchorX) > 0.5 || Math.abs(event.clientY - anchorY) > 0.5) {
+        aimAt(event.clientX, event.clientY)
+      }
+    }
+
+    const onResize = () => {
+      if (!engaged) syncAnchor()
+      else disengage()
+    }
+
+    section.addEventListener('pointerenter', onSectionEnter)
+    window.addEventListener('pointermove', onWindowMove, { passive: true })
+    window.addEventListener('resize', onResize, { passive: true })
+    syncAnchor()
+
     return () => {
       cancelAnimationFrame(frame)
-      section.removeEventListener('pointermove', handleMove)
-      section.removeEventListener('pointerleave', handleLeave)
+      section.removeEventListener('pointerenter', onSectionEnter)
+      window.removeEventListener('pointermove', onWindowMove)
+      window.removeEventListener('resize', onResize)
       section.classList.remove('is-cursor-active')
+      cursor.classList.remove('is-magnetic-active')
       cursor.style.transform = ''
     }
   }, [])
@@ -328,6 +392,7 @@ export default function Home() {
               <div className="editorial-cta-bottom">
                 <p>{t('home.ctaCopy')}</p>
                 <div className="hero-circle-wrap" ref={ctaCursorRef}>
+                  <span className="hero-circle-halo" aria-hidden="true" />
                   <Link to={contactTo} className="hero-circle-link light">
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                       <path d="M7 17 17 7M9 7h8v8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
