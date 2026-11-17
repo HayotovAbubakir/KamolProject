@@ -439,10 +439,14 @@ export async function startTelegramPurchaseRequest(env, user, orderId, { total, 
   const names = items.map((item) => `«${item.name || 'Loyiha'}»`).join(', ')
   await insertOwnerChatMessage(env, user.id, {
     text: [
-      'Assalomu alaykum!',
-      `${names} bo‘yicha so‘rovingiz qabul qilindi.`,
-      'Tez orada shu chat orqali to‘lov ma’lumotlarini yuboramiz.',
-      'To‘lovni amalga oshirgach, saytdagi «To‘lov amalga oshirildi» tugmasini bosing.',
+      'So‘rovingiz qabul qilindi.',
+      '',
+      `Loyiha: ${names}`,
+      '1. Shu chatga karta raqami va aniq summa keladi.',
+      '2. O‘tkazmani qiling.',
+      '3. Chekni shu chatga yuboring va «To‘lov qildim» tugmasini bosing.',
+      '',
+      'Pul tasdiqlangach, loyiha fayllari shu chatda tugma bilan ochiladi.',
     ].join('\n'),
   })
   await pushNotification(env, user.id, {
@@ -599,8 +603,9 @@ export async function sendPaymentDetails(env, userId) {
   const target = await loadUser(env, userId)
   if (!target) return { ok: false, error: 'user_missing' }
   const request = await latestOpenRequest(env, userId)
-  const lines = ['To‘lov ma’lumotlari', '', `Karta: ${formatCardNumber(card.number)}`]
-  if (card.holder) lines.push(`Karta egasi: ${card.holder}`)
+  const lines = ['To‘lov uchun', '']
+  lines.push(`Karta: ${formatCardNumber(card.number)}`)
+  if (card.holder) lines.push(`Egasi: ${card.holder}`)
   if (request) {
     const fx = await salesRate(env)
     const amountUzs = Math.round(Number(request.total || 0) * fx.rate)
@@ -608,7 +613,6 @@ export async function sendPaymentDetails(env, userId) {
     lines.push(
       `Loyiha: ${items.map((item) => `«${item.name || 'Loyiha'}»`).join(', ')}`,
       `Summa: ${uzs(amountUzs)} (${money(request.total)})`,
-      `Kurs: 1$ = ${rateLabel(fx.rate)} so‘m`,
     )
     const payload = parsePayload(request.payload)
     await env.DB.prepare('UPDATE orders SET payload = ? WHERE id = ?')
@@ -617,7 +621,11 @@ export async function sendPaymentDetails(env, userId) {
   }
   lines.push(
     '',
-    'To‘lovni amalga oshirgach, saytdagi «To‘lov amalga oshirildi» tugmasini bosing va chekni biriktiring — tekshirib, loyihani darhol topshiramiz.',
+    '1. Shu summani shu kartaga o‘tkazing.',
+    '2. Chek rasmini shu chatga yuboring.',
+    '3. «To‘lov qildim» tugmasini bosing.',
+    '',
+    'Tasdiqlangach, fayllarni ochish tugmasi shu chatda chiqadi.',
   )
   await insertOwnerChatMessage(env, userId, { text: lines.join('\n') })
   await markPaymentDetailsSent(env, userId)
@@ -1193,16 +1201,22 @@ async function approvePurchase(env, orderId) {
   for (const item of items) {
     await pushNotification(env, request.user_id, {
       title: 'Loyiha sizga topshirildi',
-      body: `«${item.name || 'Loyiha'}» — barcha chizmalar va fayllar endi sizniki. Topshirish hujjatini ochib, fayllarni yuklab oling.`,
-      link: `/projects/${encodeURIComponent(item.item_id)}?handover=1`,
+      body: `«${item.name || 'Loyiha'}» sizniki. Ochish bilan fayllar yuklanadi.`,
+      link: `/projects/${encodeURIComponent(item.item_id)}?handover=1#project-downloads`,
     })
   }
   const names = items.map((item) => `«${item.name || 'Loyiha'}»`).join(', ')
+  const links = items
+    .map((item) => `→ /projects/${encodeURIComponent(item.item_id)}?handover=1#project-downloads`)
+    .join('\n')
   await insertOwnerChatMessage(env, request.user_id, {
     text: [
-      'To‘lovingiz tasdiqlandi. Rahmat!',
-      `${names} rasman sizga topshirildi — barcha chizmalar va fayllar profilingizdagi «Xaridlar» bo‘limida.`,
-      'Qurilish jarayonida savollar tug‘ilsa, shu chatga yozing — yordam beramiz.',
+      'To‘lov tasdiqlandi.',
+      '',
+      `${names} sizniki. Fayllar tayyor.`,
+      'Pastdagi tugmani bosing — loyiha ochiladi va yuklab olish boshlanadi.',
+      '',
+      links,
     ].join('\n'),
   })
   const owner = await ownerAccount(env)
@@ -1234,7 +1248,7 @@ async function rejectPurchase(env, orderId) {
     return { ok: false, message: 'Bu so‘rov tekshiruvda emas.' }
   }
   await insertOwnerChatMessage(env, request.user_id, {
-    text: 'To‘lovingiz hali kartaga tushmadi. Iltimos, o‘tkazmani tekshirib, chekni shu chatga yuboring — tekshirib, darhol javob beramiz.',
+    text: 'To‘lov hali ko‘rinmadi. Chekni shu chatga qayta yuboring — pul tushishi bilan loyihani ochamiz.',
   })
   await pushNotification(env, request.user_id, {
     title: 'To‘lov hali tasdiqlanmadi',

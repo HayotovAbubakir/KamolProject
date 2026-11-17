@@ -10596,11 +10596,17 @@ body.chat-fullscreen-open .back-to-top {
   box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
-.chat-bubble p {
+.chat-bubble p,
+.chat-bubble .chat-text {
   margin: 0;
   font-size: 0.92rem;
   line-height: 1.45;
   color: inherit;
+}
+
+.chat-project-link {
+  display: inline-flex;
+  margin-top: 0.75rem;
 }
 
 .chat-bubble-time {

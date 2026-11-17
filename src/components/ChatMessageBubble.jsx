@@ -1,8 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useApp } from '../context/useApp'
 import ModalPortal from './ModalPortal'
 import ChatImageViewer from './ChatImageViewer'
 import { encodeReply, replyPreview } from '../lib/chatReply'
+
+function ChatText({ text, stamp }) {
+  const { t } = useApp()
+  const lines = String(text || '').split('\n')
+  return (
+    <div className="chat-text">
+      {lines.map((line, index) => {
+        const open = line.match(/^→\s+(\/projects\/\S+)$/)
+        if (open) {
+          return (
+            <Link key={index} to={open[1]} className="btn btn-primary chat-project-link">
+              {t('chat.openFiles')}
+            </Link>
+          )
+        }
+        if (!line) return <br key={index} />
+        return (
+          <span key={index}>
+            {line}
+            {index < lines.length - 1 ? <br /> : null}
+          </span>
+        )
+      })}
+      {stamp}
+    </div>
+  )
+}
 
 const REACTIONS = ['👍', '❤️', '🔥', '😂', '😮', '😢', '👏']
 
@@ -451,10 +479,7 @@ export default function ChatMessageBubble({
               </div>
             ) : null}
             {message.text ? (
-              <p>
-                {message.text}
-                {stamp}
-              </p>
+              <ChatText text={message.text} stamp={stamp} />
             ) : stamp}
             {reactions.length ? (
               <div className="chat-reactions">

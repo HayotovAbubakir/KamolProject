@@ -60,8 +60,15 @@ function HandoverBody({ project, purchase, imagesCount, filesCount, onDownload }
         </div>
       </dl>
       <div className="handover-actions">
-        <a className="btn btn-primary" href="#project-downloads" onClick={onDownload}>
-          {t('handover.download')}
+        <a
+          className="btn btn-primary"
+          href="#project-downloads"
+          onClick={(event) => {
+            event.preventDefault()
+            onDownload?.()
+          }}
+        >
+          {t('projects.downloadAll')}
         </a>
         <Link className="btn btn-secondary" to="/purchases">
           {t('handover.purchases')}
@@ -75,7 +82,14 @@ function HandoverBody({ project, purchase, imagesCount, filesCount, onDownload }
   )
 }
 
-export default function ProjectHandover({ project, imagesCount, filesCount, showModal, onCloseModal }) {
+export default function ProjectHandover({
+  project,
+  imagesCount,
+  filesCount,
+  showModal,
+  onCloseModal,
+  onDownload,
+}) {
   const { t } = useApp()
   const [purchase, setPurchase] = useState(null)
 
@@ -116,6 +130,7 @@ export default function ProjectHandover({ project, imagesCount, filesCount, show
           purchase={purchase}
           imagesCount={imagesCount}
           filesCount={filesCount}
+          onDownload={onDownload}
         />
       </section>
 
@@ -140,7 +155,10 @@ export default function ProjectHandover({ project, imagesCount, filesCount, show
                   purchase={purchase}
                   imagesCount={imagesCount}
                   filesCount={filesCount}
-                  onDownload={onCloseModal}
+                  onDownload={() => {
+                    onCloseModal?.()
+                    onDownload?.()
+                  }}
                 />
                 <button type="button" className="handover-close-link" onClick={onCloseModal}>
                   {t('handover.close')} →

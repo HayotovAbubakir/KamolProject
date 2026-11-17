@@ -77,7 +77,9 @@ export default function Notifications() {
                   <p>{item.body}</p>
                   <small>{new Date(item.createdAt).toLocaleString()}</small>
                   <span className="notif-item-action">
-                    {item.link === '/owner/sales'
+                    {item.link?.includes('/projects/')
+                      ? t('chat.openFiles')
+                      : item.link === '/owner/sales'
                       ? t('sales.open')
                       : item.chatUserId || item.link === '/messages'
                         ? t('chat.title')

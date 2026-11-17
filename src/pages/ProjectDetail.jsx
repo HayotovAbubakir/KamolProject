@@ -133,6 +133,26 @@ export default function ProjectDetail() {
     }
   }, [fromList, id, owned, upsertProject])
 
+  useEffect(() => {
+    if (!project?.id || searchParams.get('handover') !== '1' || !purchased) return undefined
+    const key = `kp-handover-dl:${project.id}`
+    try {
+      if (sessionStorage.getItem(key)) return undefined
+    } catch {
+      /* ignore */
+    }
+    const timer = window.setTimeout(() => {
+      try {
+        sessionStorage.setItem(key, '1')
+      } catch {
+        /* ignore */
+      }
+      document.getElementById('project-downloads')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      downloadProjectBundle(project)
+    }, 700)
+    return () => window.clearTimeout(timer)
+  }, [downloadProjectBundle, project?.id, purchased, searchParams])
+
   const gallerySources = useMemo(() => {
     if (!project) return []
     const extras = (project.gallery || [])
@@ -599,6 +619,7 @@ export default function ProjectDetail() {
                 filesCount={projectAttachments(project).length}
                 showModal={searchParams.get('handover') === '1'}
                 onCloseModal={closeHandover}
+                onDownload={() => downloadProjectBundle(project)}
               />
             ) : null}
             {visibleAttachments.length + purchaseImages.length ? (
