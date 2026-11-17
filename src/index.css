@@ -5625,6 +5625,48 @@ html[data-theme='dark'] .editorial-cta .hero-circle-link.light:hover {
   transform: scale(1.06);
 }
 
+.editorial-cta-chat {
+  padding-bottom: clamp(4rem, 10vw, 6.5rem);
+}
+
+.editorial-cta-chat .home-chat-head h2 {
+  max-width: 14ch;
+  font-size: clamp(2.5rem, 7vw, 5.5rem);
+}
+
+.editorial-cta-chat .home-chat-copy {
+  max-width: 36rem;
+  margin: 1.25rem 0 0;
+  color: #68665f;
+}
+
+html[data-theme='dark'] .editorial-cta-chat .home-chat-copy {
+  color: var(--muted);
+}
+
+.editorial-cta-chat .home-chat-panel {
+  margin-top: 2rem;
+  max-width: 760px;
+}
+
+.editorial-cta-chat .home-chat-surface {
+  min-height: 300px;
+  max-height: min(58vh, 520px);
+  border-radius: 22px;
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  background: var(--surface);
+  box-shadow: 0 20px 50px rgb(11 15 20 / 8%);
+}
+
+.editorial-cta-chat .home-chat-open-full {
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+
+.editorial-cta-chat .home-chat-owner-actions {
+  margin-top: 1.75rem;
+}
+
 .hero-circle-wrap {
   flex: 0 0 auto;
   display: grid;

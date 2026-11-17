@@ -5,6 +5,7 @@ import ConstructionFilm from '../components/ConstructionFilm'
 import HeroRenderCarousel from '../components/HeroRenderCarousel'
 import ProjectSlider from '../components/ProjectSlider'
 import SocialRail from '../components/SocialRail'
+import HomeChatSection from '../components/HomeChatSection'
 import { useApp } from '../context/useApp'
 import { getProjectRenderImages } from '../lib/projectRenders'
 
@@ -47,8 +48,10 @@ function manifestoLines(text, togetherFrom = Infinity) {
 }
 
 export default function Home() {
-  const { projects, locale, t, theme, isOwner, socialContent } = useApp()
-  const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
+  const { projects, locale, t, theme, isOwner, isAuthenticated, socialContent } = useApp()
+  const contactTo = isOwner
+    ? '/owner?tab=chat'
+    : (isAuthenticated ? '/messages' : '/contact')
   const navigate = useNavigate()
   const ctaRef = useRef(null)
   const ctaCursorRef = useRef(null)
@@ -370,41 +373,45 @@ export default function Home() {
         </div>
       </section>
 
-      <section
-        ref={ctaRef}
-        className="editorial-cta"
-        onClick={(event) => {
-          if (!ctaCursorEnabled() || event.target.closest('a, button')) return
-          navigate(contactTo)
-        }}
-      >
-        <div className="editorial-cta-bleed" aria-hidden="true">
-          <div className="editorial-cta-orbit" />
-        </div>
-        <div className="container">
-          <Reveal variant="scale" delay={1}>
-            <div className="editorial-cta-inner">
-              <span className="manifesto-index">{t('home.next')}</span>
-              <h2>
-                {t('home.lets')}
-                <em>{t('home.build')}</em>
-              </h2>
-              <div className="editorial-cta-bottom">
-                <p>{t('home.ctaCopy')}</p>
-                <div className="hero-circle-wrap" ref={ctaCursorRef}>
-                  <span className="hero-circle-halo" aria-hidden="true" />
-                  <Link to={contactTo} className="hero-circle-link light">
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="M7 17 17 7M9 7h8v8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                    <span>{t('home.contact')}</span>
-                  </Link>
+      {isAuthenticated ? (
+        <HomeChatSection />
+      ) : (
+        <section
+          ref={ctaRef}
+          className="editorial-cta"
+          onClick={(event) => {
+            if (!ctaCursorEnabled() || event.target.closest('a, button')) return
+            navigate(contactTo)
+          }}
+        >
+          <div className="editorial-cta-bleed" aria-hidden="true">
+            <div className="editorial-cta-orbit" />
+          </div>
+          <div className="container">
+            <Reveal variant="scale" delay={1}>
+              <div className="editorial-cta-inner">
+                <span className="manifesto-index">{t('home.next')}</span>
+                <h2>
+                  {t('home.lets')}
+                  <em>{t('home.build')}</em>
+                </h2>
+                <div className="editorial-cta-bottom">
+                  <p>{t('home.ctaCopy')}</p>
+                  <div className="hero-circle-wrap" ref={ctaCursorRef}>
+                    <span className="hero-circle-halo" aria-hidden="true" />
+                    <Link to={contactTo} className="hero-circle-link light">
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M7 17 17 7M9 7h8v8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      <span>{t('home.contact')}</span>
+                    </Link>
+                  </div>
                 </div>
               </div>
-            </div>
-          </Reveal>
-        </div>
-      </section>
+            </Reveal>
+          </div>
+        </section>
+      )}
 
     </>
   )
