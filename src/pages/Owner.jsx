@@ -674,7 +674,11 @@ export default function Owner() {
                   type="button"
                   key={item.id}
                   className={item.id === resolvedUserId ? 'is-active' : ''}
-                  onClick={() => setActiveUserId(item.id)}
+                  onClick={() => {
+                    setActiveUserId(item.id)
+                    setChatReply(null)
+                    setSearchParams({ tab: 'chat', user: item.id })
+                  }}
                 >
                   <strong>
                     {`${item.firstName || ''} ${item.lastName || ''}`.trim() || item.login}
