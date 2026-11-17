@@ -61,6 +61,8 @@ export default function ProjectDetail() {
     toggleProjectLike,
   } = useApp()
   const fromList = projects.find((item) => item.id === id)
+  const fromListRef = useRef(fromList)
+  fromListRef.current = fromList
   const [fetchedProject, setFetchedProject] = useState(null)
   const project = (fetchedProject?.id === id && fetchedProject) || fromList || null
   const [active, setActive] = useState(0)
@@ -106,8 +108,7 @@ export default function ProjectDetail() {
 
   useEffect(() => {
     if (!id) return undefined
-    const shouldFetch = owned || !fromList
-    if (!shouldFetch) return undefined
+    if (!owned && fromListRef.current) return undefined
     let cancelled = false
     let retries = 0
     const load = () => {
@@ -122,7 +123,7 @@ export default function ProjectDetail() {
           if (owned && retries < 5) {
             retries += 1
             window.setTimeout(load, 900)
-          } else if (!fromList) {
+          } else if (!fromListRef.current) {
             setFetchedProject(null)
           }
         })
@@ -131,7 +132,7 @@ export default function ProjectDetail() {
     return () => {
       cancelled = true
     }
-  }, [fromList, id, owned, upsertProject])
+  }, [id, owned, upsertProject])
 
   useEffect(() => {
     if (!project?.id || searchParams.get('handover') !== '1' || !purchased) return undefined
