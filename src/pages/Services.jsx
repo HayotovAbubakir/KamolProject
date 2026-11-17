@@ -10,9 +10,9 @@ const FALLBACKS = {
 }
 
 export default function Services() {
-  const { locale, projects, t, isOwner } = useApp()
+  const { locale, projects, t, isOwner, isAuthenticated } = useApp()
   const copy = getPageContent(locale, 'services')
-  const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
+  const contactTo = isOwner ? '/owner?tab=chat' : isAuthenticated ? '/messages' : '/contact'
 
   return (
     <div className="container page-hero">
@@ -49,7 +49,7 @@ export default function Services() {
                   </Link>
                   {item.id !== 'technical' ? (
                     <Link to={contactTo} className="btn btn-secondary">
-                      {t('home.contact')}
+                      {t(isAuthenticated ? 'account.messages' : 'home.contact')}
                     </Link>
                   ) : null}
                 </div>

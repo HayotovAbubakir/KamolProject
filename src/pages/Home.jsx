@@ -226,7 +226,7 @@ export default function Home() {
                   <div className="inline-actions">
                     {activePath === 'technical' ? (
                       <Link to={contactTo} className="btn btn-primary">
-                        {t('home.contact')}
+                        {t(isAuthenticated ? 'account.messages' : 'home.contact')}
                       </Link>
                     ) : (
                       <>
@@ -237,7 +237,7 @@ export default function Home() {
                           {t('home.pathsCta')}
                         </Link>
                         <Link to={contactTo} className="btn btn-secondary">
-                          {t('home.contact')}
+                          {t(isAuthenticated ? 'account.messages' : 'home.contact')}
                         </Link>
                       </>
                     )}

@@ -66,7 +66,13 @@ export default function Navbar() {
         ...links.filter((link) => link.to !== '/contact'),
         { to: '/owner', label: 'nav.owner' },
       ]
-    : links
+    : isAuthenticated
+      ? links.map((link) => (
+          link.to === '/contact'
+            ? { to: '/messages', label: 'account.messages' }
+            : link
+        ))
+      : links
 
   return (
     <header

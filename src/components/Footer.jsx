@@ -34,7 +34,7 @@ export function InstagramLink({ href = INSTAGRAM_URL, label = '@kamolproject' })
 
 export default function Footer() {
   const year = new Date().getFullYear()
-  const { t, isOwner } = useApp()
+  const { t, isOwner, isAuthenticated } = useApp()
 
   return (
     <footer className="footer">
@@ -53,8 +53,8 @@ export default function Footer() {
           <Link to="/about">{t('nav.about')}</Link>
           <Link to="/studio">{t('nav.studio')}</Link>
           <Link to="/faq">{t('nav.faq')}</Link>
-          {isOwner ? (
-            <Link to="/owner?tab=chat">{t('owner.tabChat')}</Link>
+          {isAuthenticated ? (
+            <Link to={isOwner ? '/owner?tab=chat' : '/messages'}>{t('account.messages')}</Link>
           ) : (
             <Link to="/contact">{t('nav.contact')}</Link>
           )}

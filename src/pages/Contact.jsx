@@ -7,7 +7,7 @@ import { getPageContent } from '../i18n/translations'
 import PhoneField from '../components/PhoneField'
 
 export default function Contact() {
-  const { locale, submitContact, t, isOwner, user } = useApp()
+  const { locale, submitContact, t, isOwner, isAuthenticated, user } = useApp()
   const copy = getPageContent(locale, 'contact')
   const [form, setForm] = useState({ name: '', email: '', phone: '', message: '' })
   const [error, setError] = useState('')
@@ -22,6 +22,7 @@ export default function Contact() {
   }
 
   if (isOwner) return <Navigate to="/owner?tab=chat" replace />
+  if (isAuthenticated) return <Navigate to="/messages" replace />
 
   const onSubmit = async (e) => {
     e.preventDefault()

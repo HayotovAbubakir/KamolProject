@@ -5,10 +5,10 @@ import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
 
 export default function Faq() {
-  const { locale, isOwner, t } = useApp()
+  const { locale, isOwner, isAuthenticated, t } = useApp()
   const copy = getPageContent(locale, 'faq')
   const [open, setOpen] = useState(0)
-  const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
+  const contactTo = isOwner ? '/owner?tab=chat' : isAuthenticated ? '/messages' : '/contact'
 
   return (
     <div className="container page-hero">
@@ -41,7 +41,7 @@ export default function Faq() {
         <p>{copy.more}</p>
         <div className="inline-actions">
           <Link to={contactTo} className="btn btn-primary">
-            {t('home.contact')}
+            {t(isAuthenticated ? 'account.messages' : 'home.contact')}
           </Link>
           <Link to="/studio" className="btn btn-secondary">
             {t('nav.studio')}

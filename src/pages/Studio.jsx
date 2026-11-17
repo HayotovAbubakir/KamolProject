@@ -5,9 +5,9 @@ import { useApp } from '../context/useApp'
 import { getPageContent } from '../i18n/translations'
 
 export default function Studio() {
-  const { locale, t, isOwner } = useApp()
+  const { locale, t, isOwner, isAuthenticated } = useApp()
   const copy = getPageContent(locale, 'studio')
-  const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
+  const contactTo = isOwner ? '/owner?tab=chat' : isAuthenticated ? '/messages' : '/contact'
 
   return (
     <div className="container page-hero">
@@ -52,7 +52,7 @@ export default function Studio() {
                 {t('footer.maps')}
               </a>
               <Link to={contactTo} className="btn btn-secondary">
-                {t('home.contact')}
+                {t(isAuthenticated ? 'account.messages' : 'home.contact')}
               </Link>
             </div>
           </div>

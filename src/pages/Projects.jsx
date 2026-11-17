@@ -189,11 +189,12 @@ export default function Projects() {
     hasPurchased,
     ready,
     isOwner,
+    isAuthenticated,
   } = useApp()
   const pageCopy = getPageContent(locale, 'projects')
   const copy = uiCopy[locale] || uiCopy.uz
   const navigate = useNavigate()
-  const contactTo = isOwner ? '/owner?tab=chat' : '/contact'
+  const contactTo = isOwner ? '/owner?tab=chat' : isAuthenticated ? '/messages' : '/contact'
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedOrder = searchParams.get('order')
   const requestedCategory = searchParams.get('category')

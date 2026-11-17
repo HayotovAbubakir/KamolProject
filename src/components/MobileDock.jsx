@@ -60,7 +60,11 @@ export default function MobileDock() {
   const extraLinks = [
     { to: '/about', label: 'nav.about' },
     { to: '/faq', label: 'nav.faq' },
-    isOwner ? { to: '/owner', label: 'nav.owner' } : { to: '/contact', label: 'nav.contact' },
+    isOwner
+      ? { to: '/owner', label: 'nav.owner' }
+      : isAuthenticated
+        ? { to: '/messages', label: 'account.messages' }
+        : { to: '/contact', label: 'nav.contact' },
     ...(!isOwner ? [{ to: '/cart', label: 'nav.cart' }] : []),
   ]
 
