@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import Reveal from '../components/Reveal'
 import ConstructionFilm from '../components/ConstructionFilm'
 import HeroRenderCarousel from '../components/HeroRenderCarousel'
@@ -10,11 +10,6 @@ import { useApp } from '../context/useApp'
 import { getProjectRenderImages } from '../lib/projectRenders'
 
 const HERO_BACKGROUND_KEY = 'kp-hero-background'
-
-function ctaCursorEnabled() {
-  return window.matchMedia('(hover: hover) and (pointer: fine)').matches
-    && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
 
 const PATHS = [
   {
@@ -52,126 +47,6 @@ export default function Home() {
   const contactTo = isOwner
     ? '/owner?tab=chat'
     : (isAuthenticated ? '/messages' : '/contact')
-  const navigate = useNavigate()
-  const ctaRef = useRef(null)
-  const ctaCursorRef = useRef(null)
-
-  useEffect(() => {
-    const section = ctaRef.current
-    const cursor = ctaCursorRef.current
-    if (!section || !cursor || !ctaCursorEnabled()) return undefined
-
-    let frame = 0
-    let active = false
-    let x = 0
-    let y = 0
-    let targetX = 0
-    let targetY = 0
-    let restX = 0
-    let restY = 0
-
-    const place = () => {
-      const halfW = cursor.offsetWidth / 2
-      const halfH = cursor.offsetHeight / 2
-      cursor.style.transform = `translate3d(${x - halfW}px, ${y - halfH}px, 0)`
-    }
-
-    const tick = () => {
-      x += (targetX - x) * (active ? 0.72 : 0.22)
-      y += (targetY - y) * (active ? 0.72 : 0.22)
-      place()
-      if (Math.hypot(targetX - x, targetY - y) > 0.6) {
-        frame = requestAnimationFrame(tick)
-        return
-      }
-      x = targetX
-      y = targetY
-      place()
-      frame = 0
-      if (!active) {
-        cursor.style.position = ''
-        cursor.style.left = ''
-        cursor.style.top = ''
-        cursor.style.zIndex = ''
-        cursor.style.margin = ''
-        cursor.style.transform = ''
-        cursor.classList.remove('is-magnetic-active')
-        section.classList.remove('is-cursor-active')
-      }
-    }
-
-    const kick = () => {
-      if (!frame) frame = requestAnimationFrame(tick)
-    }
-
-    const rememberRest = () => {
-      cursor.style.position = ''
-      cursor.style.left = ''
-      cursor.style.top = ''
-      cursor.style.zIndex = ''
-      cursor.style.margin = ''
-      cursor.style.transform = ''
-      const rect = cursor.getBoundingClientRect()
-      restX = rect.left + rect.width / 2
-      restY = rect.top + rect.height / 2
-    }
-
-    const engage = (clientX, clientY) => {
-      rememberRest()
-      active = true
-      x = clientX
-      y = clientY
-      targetX = clientX
-      targetY = clientY
-      cursor.style.position = 'fixed'
-      cursor.style.left = '0'
-      cursor.style.top = '0'
-      cursor.style.margin = '0'
-      cursor.style.zIndex = '40'
-      section.classList.add('is-cursor-active')
-      cursor.classList.add('is-magnetic-active')
-      place()
-    }
-
-    const release = () => {
-      if (!active) return
-      active = false
-      targetX = restX
-      targetY = restY
-      kick()
-    }
-
-    const inside = (clientX, clientY) => {
-      const rect = section.getBoundingClientRect()
-      return clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom
-    }
-
-    const onMove = (event) => {
-      if (event.pointerType && event.pointerType !== 'mouse') return
-      if (!inside(event.clientX, event.clientY)) {
-        release()
-        return
-      }
-      if (!active) engage(event.clientX, event.clientY)
-      targetX = event.clientX
-      targetY = event.clientY
-      kick()
-    }
-
-    window.addEventListener('pointermove', onMove, { passive: true })
-    return () => {
-      cancelAnimationFrame(frame)
-      window.removeEventListener('pointermove', onMove)
-      section.classList.remove('is-cursor-active')
-      cursor.classList.remove('is-magnetic-active')
-      cursor.style.position = ''
-      cursor.style.left = ''
-      cursor.style.top = ''
-      cursor.style.zIndex = ''
-      cursor.style.margin = ''
-      cursor.style.transform = ''
-    }
-  }, [isAuthenticated])
   const [activePath, setActivePath] = useState('exterior')
   const [heroBackgroundImage, setHeroBackgroundImage] = useState(null)
   const [heroRandomSeed] = useState(() => Math.random())
@@ -377,39 +252,25 @@ export default function Home() {
       {isAuthenticated ? (
         <HomeChatSection />
       ) : (
-        <section
-          ref={ctaRef}
-          className="editorial-cta"
-          onClick={(event) => {
-            if (!ctaCursorEnabled() || event.target.closest('a, button')) return
-            navigate(contactTo)
-          }}
-        >
-          <div className="editorial-cta-bleed" aria-hidden="true">
-            <div className="editorial-cta-orbit" />
-          </div>
+        <section className="home-close">
           <div className="container">
-            <Reveal variant="scale" delay={1}>
-              <div className="editorial-cta-inner">
-                <span className="manifesto-index">{t('home.next')}</span>
+            <article className="home-close-card">
+              <div className="home-close-copy">
+                <span className="section-kicker">{t('home.next')}</span>
                 <h2>
                   {t('home.lets')}
+                  {' '}
                   <em>{t('home.build')}</em>
                 </h2>
-                <div className="editorial-cta-bottom">
-                  <p>{t('home.ctaCopy')}</p>
-                  <div className="hero-circle-wrap" ref={ctaCursorRef}>
-                    <span className="hero-circle-halo" aria-hidden="true" />
-                    <Link to={contactTo} className="hero-circle-link light">
-                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                        <path d="M7 17 17 7M9 7h8v8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                      <span>{t('home.contact')}</span>
-                    </Link>
-                  </div>
-                </div>
+                <p>{t('home.ctaCopy')}</p>
               </div>
-            </Reveal>
+              <Link to={contactTo} className="home-close-action hero-circle-link light">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M7 17 17 7M9 7h8v8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>{t('home.contact')}</span>
+              </Link>
+            </article>
           </div>
         </section>
       )}

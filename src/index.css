@@ -5439,6 +5439,97 @@ html[data-theme='dark'] .home-paths-visual {
   }
 }
 
+.home-close {
+  padding: clamp(2.5rem, 6vw, 4.5rem) 0 clamp(3.5rem, 8vw, 5.5rem);
+}
+
+.home-close-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(1.25rem, 3vw, 2.75rem);
+  padding: clamp(1.35rem, 2.6vw, 2.15rem);
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  border-radius: 28px;
+  background:
+    radial-gradient(420px 180px at 100% 0%, rgba(196, 240, 74, 0.16), transparent 68%),
+    var(--surface);
+}
+
+.home-close-card.is-chat {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.home-close-copy h2 {
+  margin: 0.4rem 0 0;
+  max-width: 16ch;
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 4.2vw, 3.35rem);
+  font-weight: 650;
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+}
+
+.home-close-copy h2 em {
+  font-style: italic;
+  color: var(--accent-ink);
+}
+
+.home-close-copy p {
+  max-width: 40rem;
+  margin: 0.85rem 0 0;
+  color: var(--muted);
+}
+
+.home-close-action.hero-circle-link {
+  width: 118px;
+  height: 118px;
+  flex: 0 0 118px;
+  display: flex;
+  flex-direction: column;
+  color: #0b0f0c;
+  background: radial-gradient(circle at 32% 26%, #ecffb0 0%, #d7ff69 52%, #c4f04a 100%);
+  box-shadow: 0 16px 36px rgba(196, 240, 74, 0.22);
+}
+
+.home-close-action.hero-circle-link span {
+  max-width: 5.5rem;
+  margin-top: 0.35rem;
+  font-size: 0.82rem;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  text-align: center;
+  text-transform: none;
+}
+
+.home-close-action.hero-circle-link svg {
+  position: static;
+  width: 20px;
+  height: 20px;
+}
+
+.home-close-owner-link,
+.home-close-copy .home-chat-open-full {
+  display: inline-flex;
+  margin-top: 1rem;
+}
+
+.home-close-card .home-chat-surface {
+  min-height: 280px;
+  max-height: min(52vh, 460px);
+  margin-top: 1.15rem;
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+@media (max-width: 720px) {
+  .home-close-card {
+    grid-template-columns: 1fr;
+    justify-items: start;
+  }
+}
+
 .editorial-cta {
   position: relative;
   padding: clamp(7rem, 13vw, 12rem) 0;
