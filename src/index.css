@@ -5614,15 +5614,16 @@ html[data-theme='dark'] .editorial-cta .hero-circle-link.light:hover {
 
 .editorial-cta.is-cursor-active,
 .editorial-cta.is-cursor-active * {
-  cursor: none;
+  cursor: none !important;
 }
 
-.editorial-cta.is-cursor-active .hero-circle-link.light {
-  transform: scale(1.03);
+.editorial-cta.is-cursor-active .hero-circle-wrap {
+  pointer-events: none;
 }
 
+.editorial-cta.is-cursor-active .hero-circle-link.light,
 .editorial-cta.is-cursor-active .hero-circle-link.light:hover {
-  transform: scale(1.06);
+  transform: none;
 }
 
 .editorial-cta-chat {

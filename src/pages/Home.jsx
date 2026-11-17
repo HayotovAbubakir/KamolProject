@@ -61,116 +61,117 @@ export default function Home() {
     const cursor = ctaCursorRef.current
     if (!section || !cursor || !ctaCursorEnabled()) return undefined
 
-    const MAGNET_MAX = 156
-    const HIT_PAD = { x: 72, top: 48, bottom: 160 }
-    let anchorX = 0
-    let anchorY = 0
+    let frame = 0
+    let active = false
     let x = 0
     let y = 0
     let targetX = 0
     let targetY = 0
-    let engaged = false
-    let frame = 0
+    let restX = 0
+    let restY = 0
 
-    const syncAnchor = () => {
-      x = 0
-      y = 0
-      targetX = 0
-      targetY = 0
-      cursor.style.transform = ''
-      const rect = cursor.getBoundingClientRect()
-      anchorX = rect.left + rect.width / 2
-      anchorY = rect.top + rect.height / 2
+    const place = () => {
+      const halfW = cursor.offsetWidth / 2
+      const halfH = cursor.offsetHeight / 2
+      cursor.style.transform = `translate3d(${x - halfW}px, ${y - halfH}px, 0)`
     }
 
     const tick = () => {
-      x += (targetX - x) * 0.19
-      y += (targetY - y) * 0.19
-      cursor.style.transform = `translate3d(${x}px, ${y}px, 0)`
-      const settling =
-        Math.hypot(targetX - x, targetY - y) > 0.35 || Math.hypot(targetX, targetY) > 0.35
-      if (engaged || settling) frame = requestAnimationFrame(tick)
-      else frame = 0
+      x += (targetX - x) * (active ? 0.72 : 0.22)
+      y += (targetY - y) * (active ? 0.72 : 0.22)
+      place()
+      if (Math.hypot(targetX - x, targetY - y) > 0.6) {
+        frame = requestAnimationFrame(tick)
+        return
+      }
+      x = targetX
+      y = targetY
+      place()
+      frame = 0
+      if (!active) {
+        cursor.style.position = ''
+        cursor.style.left = ''
+        cursor.style.top = ''
+        cursor.style.zIndex = ''
+        cursor.style.margin = ''
+        cursor.style.transform = ''
+        cursor.classList.remove('is-magnetic-active')
+        section.classList.remove('is-cursor-active')
+      }
     }
 
-    const ensureTick = () => {
+    const kick = () => {
       if (!frame) frame = requestAnimationFrame(tick)
     }
 
-    const pointInside = (clientX, clientY) => {
-      const rect = section.getBoundingClientRect()
-      return (
-        clientX >= rect.left - HIT_PAD.x
-        && clientX <= rect.right + HIT_PAD.x
-        && clientY >= rect.top - HIT_PAD.top
-        && clientY <= rect.bottom + HIT_PAD.bottom
-      )
+    const rememberRest = () => {
+      cursor.style.position = ''
+      cursor.style.left = ''
+      cursor.style.top = ''
+      cursor.style.zIndex = ''
+      cursor.style.margin = ''
+      cursor.style.transform = ''
+      const rect = cursor.getBoundingClientRect()
+      restX = rect.left + rect.width / 2
+      restY = rect.top + rect.height / 2
     }
 
-    const aimAt = (clientX, clientY) => {
-      let dx = clientX - anchorX
-      let dy = clientY - anchorY
-      const distance = Math.hypot(dx, dy)
-      if (distance > MAGNET_MAX) {
-        const scale = MAGNET_MAX / distance
-        dx *= scale
-        dy *= scale
-      }
-      targetX = dx
-      targetY = dy
-      ensureTick()
-    }
-
-    const disengage = () => {
-      if (!engaged) return
-      engaged = false
-      targetX = 0
-      targetY = 0
-      section.classList.remove('is-cursor-active')
-      cursor.classList.remove('is-magnetic-active')
-      ensureTick()
-    }
-
-    const onSectionEnter = (event) => {
-      if (event.pointerType !== 'mouse') return
-      engaged = true
-      syncAnchor()
+    const engage = (clientX, clientY) => {
+      rememberRest()
+      active = true
+      x = clientX
+      y = clientY
+      targetX = clientX
+      targetY = clientY
+      cursor.style.position = 'fixed'
+      cursor.style.left = '0'
+      cursor.style.top = '0'
+      cursor.style.margin = '0'
+      cursor.style.zIndex = '40'
       section.classList.add('is-cursor-active')
       cursor.classList.add('is-magnetic-active')
-      aimAt(event.clientX, event.clientY)
+      place()
     }
 
-    const onWindowMove = (event) => {
-      if (!engaged || event.pointerType !== 'mouse') return
-      if (!pointInside(event.clientX, event.clientY)) {
-        disengage()
+    const release = () => {
+      if (!active) return
+      active = false
+      targetX = restX
+      targetY = restY
+      kick()
+    }
+
+    const inside = (clientX, clientY) => {
+      const rect = section.getBoundingClientRect()
+      return clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom
+    }
+
+    const onMove = (event) => {
+      if (event.pointerType && event.pointerType !== 'mouse') return
+      if (!inside(event.clientX, event.clientY)) {
+        release()
         return
       }
-      if (Math.abs(event.clientX - anchorX) > 0.5 || Math.abs(event.clientY - anchorY) > 0.5) {
-        aimAt(event.clientX, event.clientY)
-      }
+      if (!active) engage(event.clientX, event.clientY)
+      targetX = event.clientX
+      targetY = event.clientY
+      kick()
     }
 
-    const onResize = () => {
-      if (!engaged) syncAnchor()
-      else disengage()
-    }
-
-    section.addEventListener('pointerenter', onSectionEnter)
-    window.addEventListener('pointermove', onWindowMove, { passive: true })
-    window.addEventListener('resize', onResize, { passive: true })
-    syncAnchor()
-
+    window.addEventListener('pointermove', onMove, { passive: true })
     return () => {
       cancelAnimationFrame(frame)
-      section.removeEventListener('pointerenter', onSectionEnter)
-      window.removeEventListener('pointermove', onWindowMove)
-      window.removeEventListener('resize', onResize)
+      window.removeEventListener('pointermove', onMove)
       section.classList.remove('is-cursor-active')
       cursor.classList.remove('is-magnetic-active')
+      cursor.style.position = ''
+      cursor.style.left = ''
+      cursor.style.top = ''
+      cursor.style.zIndex = ''
+      cursor.style.margin = ''
       cursor.style.transform = ''
     }
-  }, [])
+  }, [isAuthenticated])
   const [activePath, setActivePath] = useState('exterior')
   const [heroBackgroundImage, setHeroBackgroundImage] = useState(null)
   const [heroRandomSeed] = useState(() => Math.random())
