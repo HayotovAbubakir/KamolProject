@@ -49,10 +49,20 @@ export default function Saved() {
 
       {!savedProjects.length ? (
         <Reveal>
-          <div className="project-empty-state">
-            <p>{t('saved.empty')}</p>
-            <Link to="/projects" className="btn btn-primary">{t('nav.projects')}</Link>
-          </div>
+          <section className="project-empty-state" aria-labelledby="saved-empty-title">
+            <div className="project-empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 48 48" fill="none">
+                <path d="M14 10h20a2 2 0 0 1 2 2v26l-12-7-12 7V12a2 2 0 0 1 2-2Z" />
+              </svg>
+            </div>
+            <div className="project-empty-copy">
+              <h2 id="saved-empty-title">{t('saved.empty')}</h2>
+            </div>
+            <Link to="/projects" className="project-empty-reset">
+              {t('nav.projects')}
+              <span aria-hidden="true">↗</span>
+            </Link>
+          </section>
         </Reveal>
       ) : (
         <div className="plan-grid">

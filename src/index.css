@@ -6134,6 +6134,16 @@ html[data-theme='dark'] .editorial-cta-chat .home-chat-copy {
   text-transform: uppercase;
 }
 
+.project-empty-state:not(:has(.project-empty-icon)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.project-empty-state:not(:has(.project-empty-icon)) > .btn,
+.project-empty-state:not(:has(.project-empty-icon)) > a {
+  justify-self: start;
+  width: fit-content;
+}
+
 .project-empty-state {
   display: grid;
   grid-template-columns: 4.5rem minmax(0, 1fr) auto;
