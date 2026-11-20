@@ -13,6 +13,7 @@ import {
   saveProjectUpload,
 } from '../lib/projectUploadQueue'
 import { kindFromFileName, previewType, projectAttachments } from '../lib/projectFiles'
+import { zipProjectFiles } from '../lib/projectBundle'
 import { normalizePhone, normalizeUzPhone } from '../lib/phone'
 import {
   browserCountryHint,
@@ -1581,25 +1582,12 @@ export function AppProvider({ children }) {
     }
     return runBusy(async () => {
       try {
-        const res = await api.projectBundle(project.id)
-        if (!res.ok) {
-          let code = 'request_failed'
-          try {
-            const data = await res.json()
-            code = data?.error || code
-          } catch {
-            /* ignore */
-          }
-          if (code === 'bundle_too_large') {
-            showToast(translate(locale, 'projects.bundleTooLarge'), 'error')
-          } else if (code === 'purchase_required') {
-            showToast(translate(locale, 'toast.purchaseRequired'), 'error')
-          } else {
-            showToast(translate(locale, 'projects.noFile'), 'error')
-          }
+        const zipped = await zipProjectFiles(project)
+        if (!zipped) {
+          showToast(translate(locale, 'projects.noFile'), 'error')
           return false
         }
-        const blob = await res.blob()
+        const blob = new Blob([zipped], { type: 'application/zip' })
         const slug = String(project.name || 'loyiha').replace(/[^\w.-]+/g, '-').slice(0, 60)
         const fileName = `${slug || 'loyiha'}-fayllar.zip`
         const url = URL.createObjectURL(blob)
