@@ -153,27 +153,19 @@ export default function Purchases() {
                       </span>
                     </div>
                     {description ? <p className="price">{description}</p> : null}
+                  </div>
+                  <aside className="purchase-item-actions">
                     <button
                       type="button"
-                      className="btn btn-primary btn-block"
+                      className="btn btn-primary"
                       onClick={() => downloadProjectBundle(project)}
                     >
                       {t('projects.downloadAll')}
                     </button>
-                    <div className="plan-card-files">
-                      {projectAttachments(project).map((file) => (
-                        <button
-                          key={file.id}
-                          type="button"
-                          className="file-chip"
-                          onClick={() => downloadProjectFile(project, file)}
-                        >
-                          {fileChipLabel(file)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <aside className="purchase-item-actions">
+                    <Link to={`/projects/${project.id}`} className="purchase-open-link">
+                      <span>{t('purchases.openProject')}</span>
+                      <span className="purchase-open-arrow" aria-hidden="true">→</span>
+                    </Link>
                     <div className="purchase-meta">
                       {entry.price != null ? (
                         <strong className="purchase-paid">
@@ -190,10 +182,18 @@ export default function Purchases() {
                         {new Date(entry.createdAt).toLocaleDateString(locale)}
                       </span>
                     </div>
-                    <Link to={`/projects/${project.id}`} className="purchase-open-link">
-                      <span>{t('purchases.openProject')}</span>
-                      <span className="purchase-open-arrow" aria-hidden="true">→</span>
-                    </Link>
+                    <div className="plan-card-files">
+                      {projectAttachments(project).map((file) => (
+                        <button
+                          key={file.id}
+                          type="button"
+                          className="file-chip"
+                          onClick={() => downloadProjectFile(project, file)}
+                        >
+                          {fileChipLabel(file)}
+                        </button>
+                      ))}
+                    </div>
                   </aside>
                 </article>
               </Reveal>
