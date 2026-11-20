@@ -11,7 +11,7 @@ function documentNumber(purchase, project) {
   return `KP-${project?.projectCode || 'P'}-${tail || '000000'}`
 }
 
-function HandoverBody({ project, purchase, imagesCount, filesCount, onDownload }) {
+function HandoverBody({ project, purchase, imagesCount, filesCount, onDownload, downloadLabel }) {
   const { t, locale, user } = useApp()
   const ownerName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.login || '—'
   const date = purchase?.createdAt ? new Date(purchase.createdAt) : null
@@ -68,7 +68,7 @@ function HandoverBody({ project, purchase, imagesCount, filesCount, onDownload }
             onDownload?.()
           }}
         >
-          {t('projects.downloadAll')}
+          {downloadLabel || t('projects.downloadAll')}
         </a>
         <Link className="btn btn-secondary" to="/purchases">
           {t('handover.purchases')}
@@ -90,7 +90,8 @@ export default function ProjectHandover({
   onCloseModal,
   onDownload,
 }) {
-  const { t } = useApp()
+  const { t, bundleProgress } = useApp()
+  const downloadLabel = bundleProgress?.id === project?.id ? `${bundleProgress.percent}%` : ''
   const [purchase, setPurchase] = useState(null)
 
   useEffect(() => {
@@ -131,6 +132,7 @@ export default function ProjectHandover({
           imagesCount={imagesCount}
           filesCount={filesCount}
           onDownload={onDownload}
+          downloadLabel={downloadLabel}
         />
       </section>
 
@@ -159,6 +161,7 @@ export default function ProjectHandover({
                     onCloseModal?.()
                     onDownload?.()
                   }}
+                  downloadLabel={downloadLabel}
                 />
                 <button type="button" className="handover-close-link" onClick={onCloseModal}>
                   {t('handover.close')} →

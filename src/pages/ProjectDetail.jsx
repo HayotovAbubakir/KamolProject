@@ -53,6 +53,7 @@ export default function ProjectDetail() {
     savedIds,
     downloadProjectFile,
     downloadProjectBundle,
+    bundleProgress,
     upsertProject,
     hasPurchased,
     isOwner,
@@ -634,9 +635,12 @@ export default function ProjectDetail() {
                 <button
                   type="button"
                   className="btn btn-primary btn-block project-download-all"
+                  disabled={bundleProgress?.id === project.id}
                   onClick={() => downloadProjectBundle(project)}
                 >
-                  {t('projects.downloadAll')}
+                  {bundleProgress?.id === project.id
+                    ? `${bundleProgress.percent}%`
+                    : t('projects.downloadAll')}
                 </button>
               ) : null}
               <div className="purchase-download-grid">

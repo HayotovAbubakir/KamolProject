@@ -14,6 +14,7 @@ export default function Purchases() {
     openAuth,
     downloadProjectFile,
     downloadProjectBundle,
+    bundleProgress,
     refreshPurchases,
     purchases,
     showToast,
@@ -158,9 +159,12 @@ export default function Purchases() {
                     <button
                       type="button"
                       className="btn btn-primary"
+                      disabled={bundleProgress?.id === project.id}
                       onClick={() => downloadProjectBundle(project)}
                     >
-                      {t('projects.downloadAll')}
+                      {bundleProgress?.id === project.id
+                        ? `${bundleProgress.percent}%`
+                        : t('projects.downloadAll')}
                     </button>
                     <Link to={`/projects/${project.id}`} className="purchase-open-link">
                       <span>{t('purchases.openProject')}</span>

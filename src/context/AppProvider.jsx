@@ -183,6 +183,7 @@ export function AppProvider({ children }) {
   const cachedProjects = readCachedProjects()
   const [ready, setReady] = useState(false)
   const [pending, setPending] = useState(0)
+  const [bundleProgress, setBundleProgress] = useState(null)
   const [authOpen, setAuthOpen] = useState(false)
   const [authMode, setAuthMode] = useState('login')
   const [user, setUser] = useState(null)
@@ -1580,32 +1581,36 @@ export function AppProvider({ children }) {
       showToast(translate(locale, 'toast.purchaseRequired'), 'error')
       return false
     }
-    return runBusy(async () => {
-      try {
-        const zipped = await zipProjectFiles(project)
-        if (!zipped) {
-          showToast(translate(locale, 'projects.noFile'), 'error')
-          return false
-        }
-        const blob = new Blob([zipped], { type: 'application/zip' })
-        const slug = String(project.name || 'loyiha').replace(/[^\w.-]+/g, '-').slice(0, 60)
-        const fileName = `${slug || 'loyiha'}-fayllar.zip`
-        const url = URL.createObjectURL(blob)
-        const anchor = document.createElement('a')
-        anchor.href = url
-        anchor.download = fileName
-        document.body.appendChild(anchor)
-        anchor.click()
-        anchor.remove()
-        URL.revokeObjectURL(url)
-        showToast(translate(locale, 'projects.bundleReady'))
-        return true
-      } catch {
+    if (bundleProgress?.id === project.id) return false
+    setBundleProgress({ id: project.id, percent: 0 })
+    try {
+      const zipped = await zipProjectFiles(project, (percent) => {
+        setBundleProgress({ id: project.id, percent })
+      })
+      if (!zipped) {
         showToast(translate(locale, 'projects.noFile'), 'error')
         return false
       }
-    })
-  }, [isOwner, locale, openAuth, purchasedIds, runBusy, showToast, user])
+      const blob = new Blob([zipped], { type: 'application/zip' })
+      const slug = String(project.name || 'loyiha').replace(/[^\w.-]+/g, '-').slice(0, 60)
+      const fileName = `${slug || 'loyiha'}-fayllar.zip`
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = fileName
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      showToast(translate(locale, 'projects.bundleReady'))
+      return true
+    } catch {
+      showToast(translate(locale, 'projects.noFile'), 'error')
+      return false
+    } finally {
+      setBundleProgress(null)
+    }
+  }, [bundleProgress?.id, isOwner, locale, openAuth, purchasedIds, showToast, user])
 
   const listUsers = useCallback(() => {
     if (!isOwner) return []
@@ -1869,6 +1874,7 @@ export function AppProvider({ children }) {
     removeProject,
     downloadProjectFile,
     downloadProjectBundle,
+    bundleProgress,
     filePreview,
     closeFilePreview,
     updateProject,
@@ -1951,6 +1957,7 @@ export function AppProvider({ children }) {
     removeProject,
     downloadProjectFile,
     downloadProjectBundle,
+    bundleProgress,
     filePreview,
     closeFilePreview,
     updateProject,

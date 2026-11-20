@@ -41,21 +41,74 @@ export function bundleSources(project) {
   return sources
 }
 
-export async function zipProjectFiles(project) {
+async function readWithProgress(response, onFileProgress) {
+  const declared = Number(response.headers.get('content-length')) || 0
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    onFileProgress(bytes.byteLength, declared || bytes.byteLength)
+    return bytes
+  }
+
+  const reader = response.body.getReader()
+  const chunks = []
+  let received = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    chunks.push(value)
+    received += value.byteLength
+    onFileProgress(received, declared || received)
+  }
+
+  const bytes = new Uint8Array(received)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  onFileProgress(received, declared || received)
+  return bytes
+}
+
+export async function zipProjectFiles(project, onProgress) {
   const sources = bundleSources(project)
   if (!sources.length) return null
 
   const used = new Set()
   const entries = {}
-  for (const source of sources) {
-    const res = await fetch(fileDownloadUrl(source.id), { credentials: 'include' })
+  const share = 100 / sources.length
+  let lastPercent = -1
+  const report = (value) => {
+    const next = Math.max(0, Math.min(99, Math.round(value)))
+    if (next === lastPercent) return
+    lastPercent = next
+    onProgress?.(next)
+  }
+
+  report(0)
+  for (let index = 0; index < sources.length; index += 1) {
+    const source = sources[index]
+    const res = await fetch(fileDownloadUrl(source.id), {
+      credentials: 'include',
+      signal: AbortSignal.timeout ? AbortSignal.timeout(180000) : undefined,
+    })
     if (!res.ok) {
       const err = new Error('request_failed')
       err.status = res.status
       throw err
     }
-    entries[uniquePath(used, source.folder, source.name)] = new Uint8Array(await res.arrayBuffer())
+    entries[uniquePath(used, source.folder, source.name)] = await readWithProgress(
+      res,
+      (loaded, total) => {
+        const fraction = total > 0 ? Math.min(1, loaded / total) : 0
+        report(index * share + fraction * share)
+      },
+    )
+    report((index + 1) * share)
   }
 
-  return zipSync(entries, { level: 0 })
+  await new Promise((resolve) => window.setTimeout(resolve, 40))
+  const zipped = zipSync(entries, { level: 0 })
+  onProgress?.(100)
+  return zipped
 }
