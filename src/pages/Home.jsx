@@ -5,7 +5,6 @@ import ConstructionFilm from '../components/ConstructionFilm'
 import HeroRenderCarousel from '../components/HeroRenderCarousel'
 import ProjectSlider from '../components/ProjectSlider'
 import SocialRail from '../components/SocialRail'
-import HomeChatSection from '../components/HomeChatSection'
 import { useApp } from '../context/useApp'
 import { getProjectRenderImages } from '../lib/projectRenders'
 
@@ -249,9 +248,7 @@ export default function Home() {
         </div>
       </section>
 
-      {isAuthenticated ? (
-        <HomeChatSection />
-      ) : (
+      {isAuthenticated ? null : (
         <section className="home-close">
           <div className="container">
             <article className="home-close-card">
