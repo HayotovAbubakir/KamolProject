@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useApp } from '../context/useApp'
 import { imageSrcSet, withImageWidth } from '../lib/imageVariants'
@@ -12,7 +12,7 @@ const FALLBACK_MEDIA = {
 const FALLBACK_DEFAULT = '/kamol-modern-villa-day.png'
 const FALLBACK_IMAGES = [FALLBACK_MEDIA.interior, FALLBACK_DEFAULT]
 const VISIBLE_CARDS = 3
-const MIN_CARDS = 15
+const AUTOPLAY_MS = 3000
 
 function localizedText(value, locale) {
   if (typeof value === 'string') return value
@@ -49,6 +49,8 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
   const [selectedBackgroundId, setSelectedBackgroundId] = useState('')
   const [backgroundAnnouncement, setBackgroundAnnouncement] = useState('')
   const carouselRef = useRef(null)
+  const autoplayPausedRef = useRef(false)
+  const activeIndexRef = useRef(0)
 
   useEffect(() => {
     const carousel = carouselRef.current
@@ -101,10 +103,12 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
     }
     const handleEnter = () => {
       hovering = true
+      autoplayPausedRef.current = true
       window.clearTimeout(idleTimer)
     }
     const handleLeave = () => {
       hovering = false
+      autoplayPausedRef.current = false
       window.clearTimeout(idleTimer)
       idleTimer = window.setTimeout(lower, 1400)
     }
@@ -127,30 +131,11 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
     }
   }, [])
   const slides = useMemo(() => {
-    const projectSlides = (projects || []).flatMap((project, projectIndex) => {
-      const renderSlides = getProjectRenderImages(project).map((src, index) =>
-        makeProjectSlide(project, src, index, true),
-      )
-      const projectCards = [...renderSlides]
-      for (let index = 0; projectCards.length < 2; index += 1) {
-        projectCards.push(makeFallbackSlide(project, `${projectIndex}-${index}`))
-      }
-      return projectCards
-    })
-
-    const minimum = Math.max(MIN_CARDS, (projects || []).length * 2)
-    if (!(projects || []).length) {
-      return Array.from({ length: minimum }, (_, index) => makeFallbackSlide(null, index))
-    }
-
-    const paddedSlides = [...projectSlides]
-    let fallbackIndex = 0
-    while (paddedSlides.length < minimum) {
-      const project = projects[fallbackIndex % projects.length]
-      paddedSlides.push(makeFallbackSlide(project, `collection-${fallbackIndex}`))
-      fallbackIndex += 1
-    }
-    return paddedSlides
+    const renderSlides = (projects || []).flatMap((project) =>
+      getProjectRenderImages(project).map((src, index) => makeProjectSlide(project, src, index, true)),
+    )
+    if (renderSlides.length) return renderSlides
+    return Array.from({ length: 3 }, (_, index) => makeFallbackSlide(null, index))
   }, [projects])
 
   const matchingBackgroundIndex = slides.findIndex(
@@ -184,8 +169,9 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
     projectMeta.push(`${t('cart.projectId')} #${selectedProject.projectCode}`)
   }
 
-  const selectSlide = (index) => {
-    const nextIndex = (index + slides.length) % slides.length
+  const selectSlide = useCallback((index, { announce = true } = {}) => {
+    if (!slides.length) return
+    const nextIndex = ((index % slides.length) + slides.length) % slides.length
     const slide = slides[nextIndex]
     const projectName = localizedText(slide.projectName, locale)
     const description = t(slide.isRender ? 'home.heroRenderType' : 'home.heroFallbackType')
@@ -193,10 +179,40 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
     setActiveIndexOverride(nextIndex)
     setSelectedBackgroundId(slide.id)
     onSelectBackground(slide.src)
-    setBackgroundAnnouncement(
-      `${projectName || description}, ${nextIndex + 1} / ${slides.length}. ${t('home.heroBackgroundSelected')}`,
-    )
-  }
+    if (announce) {
+      setBackgroundAnnouncement(
+        `${projectName || description}, ${nextIndex + 1} / ${slides.length}. ${t('home.heroBackgroundSelected')}`,
+      )
+    }
+  }, [locale, onSelectBackground, slides, t])
+
+  activeIndexRef.current = activeIndex
+
+  useEffect(() => {
+    if (slides.length <= 1) return undefined
+    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return undefined
+    }
+
+    const advance = () => {
+      if (autoplayPausedRef.current || document.hidden) return
+      const next = (activeIndexRef.current + 1) % slides.length
+      selectSlide(next, { announce: false })
+    }
+
+    const timer = window.setInterval(advance, AUTOPLAY_MS)
+    return () => window.clearInterval(timer)
+  }, [selectSlide, slides.length])
+
+  useEffect(() => {
+    if (slides.length < 2) return undefined
+    const next = slides[(activeIndex + 1) % slides.length]
+    if (!next?.src) return undefined
+    const img = new Image()
+    img.decoding = 'async'
+    img.src = withImageWidth(next.src, 1280)
+    return undefined
+  }, [activeIndex, slides])
 
   const move = (direction) => {
     selectSlide(activeIndex + direction)
@@ -277,10 +293,10 @@ export default function HeroRenderCarousel({ initialBackgroundImage, onSelectBac
                   srcSet={imageSrcSet(slide.src)}
                   sizes="(max-width: 760px) 30vw, 200px"
                   alt=""
-                  loading="eager"
+                  loading={offset === 0 ? 'eager' : 'lazy'}
                   decoding="async"
                   draggable={false}
-                  fetchPriority={offset === 0 ? 'high' : 'auto'}
+                  fetchPriority={offset === 0 ? 'high' : 'low'}
                 />
               </button>
             )
