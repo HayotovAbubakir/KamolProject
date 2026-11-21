@@ -712,9 +712,6 @@ export default function ProjectDetail() {
                   </Link>
                 </>
               )}
-              <button type="button" className="btn btn-secondary" onClick={() => toggleSaved(project.id)}>
-                {savedIds.includes(project.id) ? t('projects.saved') : t('projects.save')}
-              </button>
             </div>
             <SocialRail
               content={socialContent.projects?.[project.id]}
